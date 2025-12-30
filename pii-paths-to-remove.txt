@@ -1,3 +1,0 @@
-resume_assistant/config/profiles/brian_sherwin/
-resume_assistant/config/profiles/casey_example/
-resume_assistant/config/profiles/dana_diederich/
