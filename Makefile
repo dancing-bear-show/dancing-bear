@@ -47,8 +47,16 @@ install: venv
 # summary and the OK/FAILED verdict under tens of thousands of lines. Failures
 # are reported identically either way -- name, file, line, and assertion message
 # all still appear -- so -v costs scrollback without adding diagnostics.
+#
+# TESTS narrows the run with the same pinned PYTHONPATH, passed straight to
+# `python -m unittest`:
+#   make test TESTS=tests.mail_tests.test_config_resolver
+#   make test TESTS="discover -s tests/mail_tests -t ."
+# Prefer this to a hand-typed `PYTHONPATH=... python3 -m unittest`: worktree-
+# isolated Claude Code sessions refuse any command prefixed with PYTHONPATH=.
+TESTS ?=
 test: venv check-tests
-	$(RUNPY) -m unittest
+	$(RUNPY) -m unittest $(TESTS)
 
 # Lint with the same ruff build CI uses (qlty's pinned tool cache) rather than
 # whatever `ruff` happens to be on PATH — there usually isn't one, and a bare
