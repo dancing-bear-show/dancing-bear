@@ -339,7 +339,8 @@ Always pass `-t .` with `-s tests/<pkg>` (the repo requires it anyway:
   take the numbers from the CI job's failure output, which prints them.
 
 **Testing:**
-- Run tests: `make test` (pins `PYTHONPATH` to this checkout — always prefer it)
+- Run tests: `make test` (pins `PYTHONPATH` to this checkout — always prefer it;
+  `make test TESTS=<unittest args>` narrows the run)
 - With coverage: `make cov`
 - Add targeted tests only for new CLI surfaces/behaviors
 - Never run tests that require network/secrets without explicit user approval
@@ -351,7 +352,15 @@ silently resolves `core`/`mail`/`worker` to the **main checkout's** source. Test
 then pass against unmodified code — a false green that looks identical to a real
 one, and only turns red once a newly added module is imported by name.
 
-- Use `make test`, or `PYTHONPATH="$PWD/src" python3 -m unittest discover -s tests -t .`
+- Use `make test`. To narrow it, pass `TESTS` (forwarded to `python -m unittest`
+  with the same pinned `PYTHONPATH`):
+  `make test TESTS=tests.mail_tests.test_config_resolver` or
+  `make test TESTS="discover -s tests/mail_tests -t ."`
+- Do **not** hand-type `PYTHONPATH="$PWD/src" python3 -m unittest ...` in a
+  worktree-isolated Claude Code session: the harness refuses any command
+  prefixed with `PYTHONPATH=` ("...configures what it loads or runs at
+  startup..."). Outside such a session it is still a correct fallback.
+  Skills and agent definitions that cite that form predate the refusal
 - `make check-env` verifies imports resolve to the current checkout and fails loudly if not
 - This applies to subagents too: an agent verifying with bare `python3` in an
   isolated worktree is not verifying anything
