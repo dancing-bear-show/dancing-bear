@@ -82,9 +82,14 @@ _GITHUB_CLI = frozenset({"github", "github_assistant", "github_assistant.cli"})
 _SHA_RE = re.compile(r"[0-9a-f]{40}")
 _PULLS_ENDPOINT = re.compile(r"(?:^|/)repos/[^/\s]+/[^/\s]+/pulls/?(?:[?#].*)?$", re.IGNORECASE)
 _GIT_ENV_OVERRIDES = (
-    "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_DISCOVERY_ACROSS_FILESYSTEM",
 )
 _UNKNOWN_CWD = None
 _REFUSE_HINT = "Run a plain `gh pr create` from the checkout instead"
@@ -98,20 +103,20 @@ class Unverifiable(Exception):
 class Target:
     """One PR-create found in the command."""
 
-    entry: str            # e.g. "gh pr create"
-    cwd: Path | None      # the directory it runs in; None = unknown
-    head: str | None      # branch named by --head, else None for HEAD
+    entry: str  # e.g. "gh pr create"
+    cwd: Path | None  # the directory it runs in; None = unknown
+    head: str | None  # branch named by --head, else None for HEAD
 
 
 @dataclass
 class Tok:
     """One word or operator of a command line."""
 
-    text: str                 # quotes removed; `$...` constructs kept verbatim
-    op: bool = False          # a control or redirection operator
-    quoted: bool = False      # some part was quoted or escaped
-    expands: bool = False     # the shell expands part of it at run time
-    fd: bool = False          # digits glued to a redirection (`2>`)
+    text: str  # quotes removed; `$...` constructs kept verbatim
+    op: bool = False  # a control or redirection operator
+    quoted: bool = False  # some part was quoted or escaped
+    expands: bool = False  # the shell expands part of it at run time
+    fd: bool = False  # digits glued to a redirection (`2>`)
     subs: list[str] = field(default_factory=list)  # command-substitution bodies
 
 
@@ -120,8 +125,21 @@ class Tok:
 # ---------------------------------------------------------------------------
 
 
-_ANSI_SIMPLE = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n",
-                "r": "\r", "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+_ANSI_SIMPLE = {
+    "a": "\a",
+    "b": "\b",
+    "e": "\x1b",
+    "E": "\x1b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "v": "\v",
+    "\\": "\\",
+    "'": "'",
+    '"': '"',
+    "?": "?",
+}
 _ANSI_RADIX = {"x": (16, 2), "u": (16, 4), "U": (16, 8)}
 _HEX = frozenset("0123456789abcdefABCDEF")
 
@@ -138,7 +156,7 @@ def _ansi_escape(body: str, i: int) -> tuple[str, int]:
             j += 1
         if j == i + 1:
             return "\\" + ch, i + 1
-        return chr(int(body[i + 1:j], 16)), j
+        return chr(int(body[i + 1 : j], 16)), j
     if ch in "01234567":
         j = i
         while j < len(body) and j - i < 3 and body[j] in "01234567":
@@ -187,7 +205,7 @@ def _ansi_step(command: str, i: int, state: str) -> tuple[str, int, str]:
     if state == "'":
         return ch, i + 1, ("" if ch == "'" else state)
     if ch == "\\" and i + 1 < len(command):
-        return command[i:i + 2], i + 2, state
+        return command[i : i + 2], i + 2, state
     if state == '"':
         return ch, i + 1, ("" if ch == '"' else state)
     if command.startswith("$'", i):
@@ -236,8 +254,11 @@ class _Lexer:
         return toks
 
     def _at_operator(self) -> bool:
-        return (self.i < len(self.s) and self.s[self.i] in _OPCHARS
-                and not self.s.startswith(_PROC_SUB, self.i))
+        return (
+            self.i < len(self.s)
+            and self.s[self.i] in _OPCHARS
+            and not self.s.startswith(_PROC_SUB, self.i)
+        )
 
     def _emit_operator(self, toks: list[Tok], depth: int, in_sub: bool) -> tuple[int, bool]:
         text, depth, closed = self._operator(depth, in_sub)
@@ -287,7 +308,7 @@ class _Lexer:
         while self.i < len(s):
             nl = s.find("\n", self.i)
             end = len(s) if nl < 0 else nl
-            line = s[self.i:end]
+            line = s[self.i : end]
             self.i = end + 1 if nl >= 0 else end
             if (line.lstrip("\t") if strip else line) == delim:
                 break
@@ -303,7 +324,7 @@ class _Lexer:
                 break
             parts.append(part)
         tok.text = "".join(parts)
-        tok.fd = tok.text.isdigit() and not tok.quoted and self.s[self.i:self.i + 1] in ("<", ">")
+        tok.fd = tok.text.isdigit() and not tok.quoted and self.s[self.i : self.i + 1] in ("<", ">")
         return tok
 
     def _word_part(self, tok: Tok) -> str | None:
@@ -316,11 +337,11 @@ class _Lexer:
             start = self.i
             tok.subs.append(self._sub(self.i + 2))
             tok.expands = True
-            return s[start:self.i]
+            return s[start : self.i]
         if ch == "\\":
             tok.quoted = True
             self.i += 2
-            return s[self.i - 1:self.i]
+            return s[self.i - 1 : self.i]
         if ch == "'":
             end = s.find("'", self.i + 1)
             if end < 0:
@@ -346,21 +367,21 @@ class _Lexer:
         self.i = start
         self.run(in_sub=True)
         self.pending, self.want_delim = saved
-        return self.s[start:self.i - 1]
+        return self.s[start : self.i - 1]
 
     def _dollar(self, tok: Tok, in_dquote: bool) -> str:
         s = self.s
         i = self.i
-        nxt = s[i + 1:i + 2]
+        nxt = s[i + 1 : i + 2]
         if nxt == "(":
             tok.subs.append(self._sub(i + 2))
             tok.expands = True
-            return s[i:self.i]
+            return s[i : self.i]
         if nxt == "{":
             self.i = i + 2
             self._brace(tok)
             tok.expands = True
-            return s[i:self.i]
+            return s[i : self.i]
         if not in_dquote and nxt == "'":
             text, self.i = _read_ansi_c(s, i + 2)
             tok.quoted = True
@@ -415,7 +436,7 @@ class _Lexer:
                 self.i = j + 1
                 tok.subs.append("".join(body))
                 tok.expands = True
-                return s[start:self.i]
+                return s[start : self.i]
             body.append(ch)
             j += 1
         raise ValueError("unterminated backtick")
@@ -510,8 +531,9 @@ def _cd_applies(op: str) -> bool | None:
 
 #: Shell reserved words that can precede a command in the same shell. Without
 #: stripping them, `{ cd /x; } && gh pr create` and `if cd /x; then ...` hid the cd.
-_RESERVED = frozenset({"{", "}", "!", "if", "then", "else", "elif", "fi", "do", "done",
-                       "while", "until", "time"})
+_RESERVED = frozenset(
+    {"{", "}", "!", "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "time"}
+)
 
 #: Shell keywords that open a compound command and increment the nesting depth used
 #: to detect conditional ``cd``/``pushd``/``popd`` calls.  Any such call inside a
@@ -593,20 +615,26 @@ def _next_word(words: list[str], k: int, flag: str) -> str:
     return words[k + 1]
 
 
-def _option_at(words: list[str], k: int, long: str, short: str | None, abbrev: bool) -> tuple[str | None, int]:
+def _option_at(
+    words: list[str], k: int, long: str, short: str | None, abbrev: bool
+) -> tuple[str | None, int]:
     """(value, words consumed) if ``words[k]`` sets ``long``/``short``, else (None, 1)."""
     w = words[k]
     name, eq, inline = w.partition("=")
-    if name.startswith("--") and (name == long or (abbrev and len(name) >= 4 and long.startswith(name))):
+    if name.startswith("--") and (
+        name == long or (abbrev and len(name) >= 4 and long.startswith(name))
+    ):
         return (inline, 1) if eq else (_next_word(words, k, long), 2)
     if short and w == short:
         return _next_word(words, k, short), 2
     if short and w.startswith(short) and not w.startswith("--"):
-        return w[len(short):], 1
+        return w[len(short) :], 1
     return None, 1
 
 
-def _option_toks(toks: list[Tok], long: str, short: str | None, *, abbrev: bool = False) -> list[tuple[str, bool]]:
+def _option_toks(
+    toks: list[Tok], long: str, short: str | None, *, abbrev: bool = False
+) -> list[tuple[str, bool]]:
     """Every (value, expands-at-run-time) given to ``long`` / ``short``."""
     words = [t.text for t in toks]
     values: list[tuple[str, bool]] = []
@@ -619,12 +647,16 @@ def _option_toks(toks: list[Tok], long: str, short: str | None, *, abbrev: bool 
     return values
 
 
-def _flag_values(words: list[str], long: str, short: str | None, *, abbrev: bool = False) -> list[str]:
+def _flag_values(
+    words: list[str], long: str, short: str | None, *, abbrev: bool = False
+) -> list[str]:
     """Every value given to ``long`` (``--head X``, ``--head=X``) or ``short`` (``-H X``, ``-HX``)."""
     return [v for v, _ in _option_toks([Tok(w) for w in words], long, short, abbrev=abbrev)]
 
 
-def _flag_value(words: list[str], long: str, short: str | None, *, abbrev: bool = False) -> str | None:
+def _flag_value(
+    words: list[str], long: str, short: str | None, *, abbrev: bool = False
+) -> str | None:
     """The last value given to the flag (the one the program uses), or None."""
     values = _flag_values(words, long, short, abbrev=abbrev)
     return values[-1] if values else None
@@ -636,7 +668,9 @@ _GH_GLOBAL_VALUED = frozenset({"-R", "--repo"})
 _GITHUB_GLOBAL_VALUED = frozenset({"--agentic-format", "--agentic-domain", "--repo"})
 # git options hub accepts before its verb. -C / --git-dir / --work-tree move the
 # repository being opened, which this analyser does not follow, so they fail closed.
-_HUB_GLOBAL_VALUED = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"})
+_HUB_GLOBAL_VALUED = frozenset(
+    {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
+)
 _HUB_MOVES_REPO = frozenset({"-C", "--git-dir", "--work-tree"})
 
 
@@ -649,19 +683,37 @@ def _gh(toks: list[Tok], pr_indices: set[int], gidx: list[int]) -> tuple[str, st
         j = _skip_options(words, j + 1, frozenset({"-R", "--repo"}))
         if _decisive(words, j, "gh pr subcommand") in ("create", "new"):
             pr_indices.add(gidx[pr_at])
-            return "gh pr create", _flag_value(words[j + 1:], "--head", "-H")
+            return "gh pr create", _flag_value(words[j + 1 :], "--head", "-H")
         return None
     if sub == "api":
-        return _gh_api(toks[j + 1:])
+        return _gh_api(toks[j + 1 :])
     return None
 
 
 # gh api's body-field flags: --raw-field/-f and --field/-F.
 _FIELD_FLAGS = (("--raw-field", "-f"), ("--field", "-F"))
 # gh api options that take the next word as their value.
-_API_VALUED = frozenset({"-X", "--method", "-f", "--raw-field", "-F", "--field", "-H", "--header",
-                         "--input", "-q", "--jq", "-t", "--template", "--hostname", "--cache",
-                         "-p", "--preview"})
+_API_VALUED = frozenset(
+    {
+        "-X",
+        "--method",
+        "-f",
+        "--raw-field",
+        "-F",
+        "--field",
+        "-H",
+        "--header",
+        "--input",
+        "-q",
+        "--jq",
+        "-t",
+        "--template",
+        "--hostname",
+        "--cache",
+        "-p",
+        "--preview",
+    }
+)
 
 
 def _api_endpoint(words: list[str]) -> str | None:
@@ -706,7 +758,9 @@ def _check_graphql_field(value: str, expands: bool, reads_files: bool) -> None:
     if key != "query":
         return
     if reads_files and body.startswith("@"):
-        raise Unverifiable(f"gh api graphql reads its query from {body!r}, which this hook cannot read")
+        raise Unverifiable(
+            f"gh api graphql reads its query from {body!r}, which this hook cannot read"
+        )
     if "createpullrequest" in body.lower():
         raise Unverifiable("gh api graphql createPullRequest cannot be matched to a commit")
 
@@ -727,20 +781,22 @@ def _gh_api(rest_toks: list[Tok]) -> tuple[str, str | None] | None:
     if not _posts(rest):
         return None
     fields = [v for long, short in _FIELD_FLAGS for v in _flag_values(rest, long, short)]
-    heads = {f[len("head="):] for f in fields if f.startswith("head=")}
+    heads = {f[len("head=") :] for f in fields if f.startswith("head=")}
     if len(heads) != 1:
         raise Unverifiable("gh api POST .../pulls without exactly one literal head= field")
     return "gh api POST pulls", heads.pop()
 
 
-def _github(words: list[str], pr_indices: set[int], gidx: list[int]) -> tuple[str, str | None] | None:
+def _github(
+    words: list[str], pr_indices: set[int], gidx: list[int]
+) -> tuple[str, str | None] | None:
     j = _skip_options(words, 1, _GITHUB_GLOBAL_VALUED)
     if _decisive(words, j, "github subcommand") == "pr":
         pr_at = j
         j = _skip_options(words, j + 1, _GITHUB_GLOBAL_VALUED)
         if _decisive(words, j, "github pr subcommand") == "create":
             pr_indices.add(gidx[pr_at])
-            return "github pr create", _flag_value(words[j + 1:], "--head", None, abbrev=True)
+            return "github pr create", _flag_value(words[j + 1 :], "--head", None, abbrev=True)
     return None
 
 
@@ -763,8 +819,10 @@ def _hub(words: list[str]) -> tuple[str, str | None] | None:
         return None
     moved = [w.split("=", 1)[0] for w in words[1:j] if w.split("=", 1)[0] in _HUB_MOVES_REPO]
     if moved:
-        raise Unverifiable(f"hub {moved[0]} opens a PR from another repository; it cannot be checked")
-    return "hub pull-request", _flag_value(words[j + 1:], "--head", "-h")
+        raise Unverifiable(
+            f"hub {moved[0]} opens a PR from another repository; it cannot be checked"
+        )
+    return "hub pull-request", _flag_value(words[j + 1 :], "--head", "-h")
 
 
 # ---------------------------------------------------------------------------
@@ -780,8 +838,21 @@ _TIMEOUT_VALUED = frozenset({"-s", "--signal", "-k", "--kill-after"})
 _TIMEOUT_FLAGS = frozenset({"--preserve-status", "--foreground", "-v", "--verbose", "-f", "-p"})
 #: Programs that run other commands from their arguments or stdin. Refused when
 #: their own words mention PR words or name a shell.
-_RUNNERS = frozenset({"xargs", "find", "parallel", "watch", "su", "script", "flock",
-                      "sudo", "doas", "tmux", "screen"})
+_RUNNERS = frozenset(
+    {
+        "xargs",
+        "find",
+        "parallel",
+        "watch",
+        "su",
+        "script",
+        "flock",
+        "sudo",
+        "doas",
+        "tmux",
+        "screen",
+    }
+)
 #: Builtins whose effect on the rest of the command this does not model. Refused
 #: when the command mentions PR words.
 _OPAQUE_BUILTINS = frozenset({"source", ".", "alias", "function", "trap"})
@@ -811,7 +882,11 @@ def _timeout_options(words: list[str], k: int) -> int:
             break
         if w in _TIMEOUT_VALUED:
             k += 2
-        elif w in _TIMEOUT_FLAGS or w.startswith(("--signal=", "--kill-after=")) or w[:2] in ("-s", "-k"):
+        elif (
+            w in _TIMEOUT_FLAGS
+            or w.startswith(("--signal=", "--kill-after="))
+            or w[:2] in ("-s", "-k")
+        ):
             k += 1
         else:
             raise Unverifiable(f"timeout {w} is not modelled")
@@ -873,7 +948,11 @@ _WRAPPERS = frozenset({"exec", "nohup", "env", "timeout", "nice"})
 def _after_reserved(toks: list[Tok]) -> int | None:
     """Index after the leading reserved words; None for a compound-command header."""
     k = 0
-    while k < len(toks) and not toks[k].quoted and (toks[k].text in _RESERVED or toks[k].text in _NEST_OPENERS):
+    while (
+        k < len(toks)
+        and not toks[k].quoted
+        and (toks[k].text in _RESERVED or toks[k].text in _NEST_OPENERS)
+    ):
         if toks[k].text in _HEADER_OPENERS:
             return None
         k += 1
@@ -938,7 +1017,11 @@ def _cd_target(prog: str, words: list[str], cwd: Path | None) -> Path | None:
     if not operands:
         return Path.home()
     arg = operands[0]
-    if _dynamic(arg) or arg == "-" or (arg.startswith("~") and not (arg == "~" or arg.startswith("~/"))):
+    if (
+        _dynamic(arg)
+        or arg == "-"
+        or (arg.startswith("~") and not (arg == "~" or arg.startswith("~/")))
+    ):
         return _UNKNOWN_CWD
     target = Path(os.path.expanduser(arg))
     if target.is_absolute():
@@ -1025,7 +1108,7 @@ class _Walk:
     """State shared across the simple commands of one ``find_targets`` call."""
 
     depth: int
-    vocab: bool                 # the command text mentions PR words
+    vocab: bool  # the command text mentions PR words
     targets: list[Target] = field(default_factory=list)
     pr_indices: set[int] = field(default_factory=set)
 
@@ -1074,8 +1157,12 @@ def _strip_redirects(cmd: list[tuple[int, Tok]]) -> list[tuple[int, Tok]]:
 
 
 def _walk_command(
-    cmd: list[tuple[int, Tok]], op: str, cwd: Path | None, walk: _Walk,
-    nest: int = 0, prev_op: str = "",
+    cmd: list[tuple[int, Tok]],
+    op: str,
+    cwd: Path | None,
+    walk: _Walk,
+    nest: int = 0,
+    prev_op: str = "",
 ) -> Path | None:
     """Collect targets in one simple command; return the cwd for the commands after it.
 
@@ -1104,7 +1191,9 @@ def _walk_command(
         found = _targets_at(toks, i, gidx, cwd, walk, i == lead)
         if found and i != lead:
             runner = repr(words[lead]) if lead is not None else "no program"
-            raise Unverifiable(f"{found[0].entry} runs under {runner}, which this hook does not model")
+            raise Unverifiable(
+                f"{found[0].entry} runs under {runner}, which this hook does not model"
+            )
         walk.targets.extend(found)
     return cwd
 
@@ -1120,7 +1209,9 @@ def _check_substitutions(cmd: list[tuple[int, Tok]], cwd: Path | None, walk: _Wa
                 )
 
 
-def _cd_effect(prog: str, words: list[str], op: str, cwd: Path | None, conditional: bool) -> Path | None:
+def _cd_effect(
+    prog: str, words: list[str], op: str, cwd: Path | None, conditional: bool
+) -> Path | None:
     """The cwd after a ``cd``/``pushd``/``popd`` ended by separator ``op``.
 
     ``conditional`` covers a cd that may not run (inside a compound command, after
@@ -1138,13 +1229,15 @@ def _check_opaque(prog: str, toks: list[Tok], lead: int, walk: _Walk) -> None:
     """Refuse a program word whose effect this does not model when PR creation could be involved."""
     words = [t.text for t in toks]
     if prog in _OPAQUE_BUILTINS and walk.vocab:
-        raise Unverifiable(f"`{words[lead]}` runs code or changes the shell in ways this hook does not model")
+        raise Unverifiable(
+            f"`{words[lead]}` runs code or changes the shell in ways this hook does not model"
+        )
     if prog in _RUNNERS and (
-        _mentions_pr(" ".join(words[lead:])) or any(_prog(w) in _SHELLS for w in words[lead + 1:])
+        _mentions_pr(" ".join(words[lead:])) or any(_prog(w) in _SHELLS for w in words[lead + 1 :])
     ):
         raise Unverifiable(f"`{words[lead]}` runs a command this hook cannot read")
     if prog == "eval":
-        operands = toks[lead + 1:]
+        operands = toks[lead + 1 :]
         if any(t.expands for t in operands):
             raise Unverifiable("eval runs text that is not known until the shell runs")
         if walk.vocab:
@@ -1152,7 +1245,12 @@ def _check_opaque(prog: str, toks: list[Tok], lead: int, walk: _Walk) -> None:
 
 
 def _targets_at(
-    toks: list[Tok], i: int, gidx: list[int], cwd: Path | None, walk: _Walk, is_lead: bool,
+    toks: list[Tok],
+    i: int,
+    gidx: list[int],
+    cwd: Path | None,
+    walk: _Walk,
+    is_lead: bool,
 ) -> list[Target]:
     words = [t.text for t in toks]
     prog = _prog(words[i])
@@ -1169,7 +1267,7 @@ def _targets_at(
     elif prog in _SHELLS:
         return _shell_targets(toks[i:], cwd, walk, is_lead)
     elif prog == "eval" and is_lead and i + 1 < len(words):
-        if find_targets(" ".join(words[i + 1:]), cwd, walk.depth + 1):
+        if find_targets(" ".join(words[i + 1 :]), cwd, walk.depth + 1):
             raise Unverifiable("eval re-parses its arguments; this hook does not model it")
         return []
     if found is None:
@@ -1188,7 +1286,9 @@ def _shell_targets(toks: list[Tok], cwd: Path | None, walk: _Walk, is_lead: bool
             )
         return find_targets(operand.text, cwd, walk.depth + 1)
     if is_lead and walk.vocab and (operand is None or operand.text == "-"):
-        raise Unverifiable(f"{toks[0].text} reads its commands from stdin, which this hook cannot read")
+        raise Unverifiable(
+            f"{toks[0].text} reads its commands from stdin, which this hook cannot read"
+        )
     return []
 
 
@@ -1197,7 +1297,11 @@ def _check_dynamic(words: list[str], pr_indices: set[int]) -> None:
     if not any(_dynamic(t) for t in words):
         return
     for k, w in enumerate(words):
-        if w == "pr" and k not in pr_indices and any(x in ("create", "new") for x in words[k + 1:]):
+        if (
+            w == "pr"
+            and k not in pr_indices
+            and any(x in ("create", "new") for x in words[k + 1 :])
+        ):
             raise Unverifiable("a program name is not known until the shell runs")
 
 
@@ -1210,7 +1314,12 @@ def _git(cwd: Path, *args: str) -> str:
     env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_OVERRIDES}
     try:
         proc = subprocess.run(  # nosec B603 B607 - fixed argv, no shell
-            ["git", *args], cwd=str(cwd), env=env, capture_output=True, text=True, check=False,
+            ["git", *args],
+            cwd=str(cwd),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
         )
     except OSError as exc:
         raise Unverifiable(f"git could not run in {cwd}: {exc}") from None
@@ -1271,7 +1380,7 @@ def _advice(sha: str | None) -> str:
     head = sha or "<40-hex sha>"
     return (
         "Run the local concern swarm first (via /open-pr), or record a waiver:\n"
-        f"  ./bin/workflow sweep-record waive --head {head} --reason \"<why>\""
+        f'  ./bin/workflow sweep-record waive --head {head} --reason "<why>"'
     )
 
 
@@ -1294,7 +1403,9 @@ def evaluate(payload: dict) -> int:
             cwd, sha = resolve_commit(target)
             path = record_path(cwd, sha)
         except Unverifiable as exc:
-            return _block(f"{target.entry}: cannot determine the commit being opened: {exc}.\n{_advice(None)}")
+            return _block(
+                f"{target.entry}: cannot determine the commit being opened: {exc}.\n{_advice(None)}"
+            )
         if not has_record(path, sha):
             return _block(
                 f"{target.entry} would open a PR for {sha}, which has no concern-sweep "

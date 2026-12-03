@@ -259,7 +259,10 @@ Always pass `-t .` with `-s tests/<pkg>` (the repo requires it anyway:
   runs ruff from qlty's own pinned tool cache — so `ruff check <file>` fails as
   "command not found", and a `pip install ruff` would drift from the version CI
   enforces. `bin/ruff-resolve.sh` resolves the qlty-pinned build (override with
-  `RUFF_BIN=`), and `make lint` wraps it over `src/`, `tests/`, and `bin/`
+  `RUFF_BIN=`), and `make lint`/`fmt` wrap it over `RUFF_PATHS` in the
+  Makefile. That list must cover every tracked `.py` CI lints — a directory
+  left out (`.claude/hooks/` and `configs/` once were) passes locally and
+  fails only in CI
 - This matters because a bare `ruff` may not exist, and a missing tool is not a
   passing lint. (The companion trap — `qlty check` in a worktree silently
   scanning zero files — was fixed by narrowing the exclusion to

@@ -48,8 +48,8 @@ import os
 import re
 import sys
 
-MAX_DEPTH = 32          # nested substitutions / eval before we refuse
-MAX_BRACE_WORDS = 256   # brace-expansion fan-out before we refuse
+MAX_DEPTH = 32  # nested substitutions / eval before we refuse
+MAX_BRACE_WORDS = 256  # brace-expansion fan-out before we refuse
 MAX_GLOB_MATCHES = 200  # glob matches classified before we refuse
 
 # Kinds of run-time value, as they appear in refusal messages.
@@ -163,9 +163,9 @@ def _match_brace(items, start):
 
 def _brace_alternatives(items, start, end, commas):
     if not commas:
-        return _brace_sequence(items[start + 1:end])
+        return _brace_sequence(items[start + 1 : end])
     bounds = [start] + commas + [end]
-    return [items[a + 1:b] for a, b in zip(bounds, bounds[1:])]
+    return [items[a + 1 : b] for a, b in zip(bounds, bounds[1:])]
 
 
 _SEQ_INT = re.compile(r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?")
@@ -190,7 +190,9 @@ def _brace_sequence(inner):
         a, b = m.group(1), m.group(2)
         padded = a.lstrip("-").startswith("0") or b.lstrip("-").startswith("0")
         width = max(len(a), len(b)) if padded else 0
-        return [[(c, True) for c in str(n).zfill(width)] for n in _seq_range(int(a), int(b), m.group(3))]
+        return [
+            [(c, True) for c in str(n).zfill(width)] for n in _seq_range(int(a), int(b), m.group(3))
+        ]
     m = _SEQ_CHR.fullmatch(text)
     if m:
         return [[(chr(n), True)] for n in _seq_range(ord(m.group(1)), ord(m.group(2)), m.group(3))]
@@ -207,7 +209,7 @@ def brace_expand(items):
             continue
         out = []
         for alt in alts:
-            out.extend(brace_expand(items[:i] + alt + items[end + 1:]))
+            out.extend(brace_expand(items[:i] + alt + items[end + 1 :]))
             if len(out) > MAX_BRACE_WORDS:
                 raise ParseError("brace expansion produces too many words to check")
         return out
@@ -235,7 +237,7 @@ def tilde_expand(items):
         name.append(items[k][0])
         k += 1
     if k < len(items) and bare(items[k]) is None:
-        return items              # a quoted tilde-prefix is not expanded
+        return items  # a quoted tilde-prefix is not expanded
     login = "".join(name)
     if login in ("+", "-"):
         return [Unknown("a ~+ / ~- directory")] + items[k:]
@@ -251,7 +253,7 @@ def has_glob(items) -> bool:
         ch = bare(it)
         if ch in ("*", "?"):
             return True
-        if ch == "[" and any(bare(x) == "]" for x in items[i + 1:]):
+        if ch == "[" and any(bare(x) == "]" for x in items[i + 1 :]):
             return True
     return False
 
@@ -292,7 +294,7 @@ class Sink:
                 continue
             text = "".join(ch for ch, _ in word)
             if text == "":
-                continue          # the shell errors out on an empty name
+                continue  # the shell errors out on an empty name
             if bare(word[0]) == "=":
                 # zsh expands a leading `=cmd` to that command's path.
                 self.refuse(f"{what} starts with '=', which zsh expands to a command path")
@@ -337,27 +339,43 @@ _CASE_ENDS = (";;", ";&", ";;&")
 _FD_PREFIX = re.compile(r"\d+(?=[<>])|\{[A-Za-z_]\w*\}(?=[<>])", re.ASCII)
 _NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 _OCTAL = re.compile(r"[0-7]{1,3}")
-_HEX = {e: re.compile(r"[0-9A-Fa-f]{1,%d}" % n) for e, n in (("x", 2), ("u", 4), ("U", 8))}
-_ANSI_SIMPLE = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n",
-                "r": "\r", "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+_HEX = {e: re.compile(rf"[0-9A-Fa-f]{{1,{n}}}") for e, n in (("x", 2), ("u", 4), ("U", 8))}
+_ANSI_SIMPLE = {
+    "a": "\a",
+    "b": "\b",
+    "e": "\x1b",
+    "E": "\x1b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "v": "\v",
+    "\\": "\\",
+    "'": "'",
+    '"': '"',
+    "?": "?",
+}
 
 # Words that, at the start of a command, open or continue a compound command rather
 # than naming a program. `do rm -rf src` is `rm`, not a command called `do`.
 _KEEP_START = {"!", "{", "then", "do", "else", "elif", "if", "while", "until", "time", "coproc"}
 # Keyword -> parser state it moves to when met at the start of a command.
 _START_STATES = {
-    "}": "after", "fi": "after", "done": "after",
-    "for": "skip", "select": "skip",       # header words are not commands
+    "}": "after",
+    "fi": "after",
+    "done": "after",
+    "for": "skip",
+    "select": "skip",  # header words are not commands
     "case": "casesubj",
-    "function": "skipone",                 # the function's name
-    "[[": "dbracket",                      # < and > compare inside [[ ]]
+    "function": "skipone",  # the function's name
+    "[[": "dbracket",  # < and > compare inside [[ ]]
 }
 
 WRITE_REDIRECTS = {">", ">>", ">|", "&>", "&>>", "<>", ">&"}
 
 
 class Word:
-    __slots__ = ("items", "start", "end")
+    __slots__ = ("end", "items", "start")
 
     def __init__(self, start: int) -> None:
         self.items = []
@@ -384,14 +402,14 @@ class Parser:
         self.sink = sink
         self.depth = depth
         self.closer = closer
-        self.heredocs = []      # (delimiter, strip_tabs, quoted) awaiting the next newline
-        self.case_stack = []    # "pattern" | "body"
+        self.heredocs = []  # (delimiter, strip_tabs, quoted) awaiting the next newline
+        self.case_stack = []  # "pattern" | "body"
         self.paren_depth = 0
         self.words = []
         self.state = "start"
         self.time_seen = False
 
-    def _nested(self, pos: int, closer=None) -> "Parser":
+    def _nested(self, pos: int, closer=None) -> Parser:
         return Parser(self.s, self.sink, self.depth + 1, pos, closer)
 
     def parse_string(self, code: str) -> None:
@@ -431,7 +449,7 @@ class Parser:
             if not s.startswith(op, j):
                 continue
             if op in ("<", ">") and fd is None and s.startswith("(", j + 1):
-                return None       # <(...) / >(...) is process substitution, a word
+                return None  # <(...) / >(...) is process substitution, a word
             self.i = j + len(op)
             return ("redir", op)
         return None
@@ -491,7 +509,7 @@ class Parser:
 
     def _read_backslash(self, j: int, items) -> int:
         if self.s.startswith("\n", j + 1):
-            return j + 2          # line continuation
+            return j + 2  # line continuation
         if j + 1 < self.n:
             items.append((self.s[j + 1], True))
             return j + 2
@@ -533,7 +551,7 @@ class Parser:
         raise ParseError("unterminated double quote")
 
     def _dquote_backslash(self, j: int, items) -> int:
-        nxt = self.s[j + 1:j + 2]
+        nxt = self.s[j + 1 : j + 2]
         if nxt == "\n":
             return j + 2
         if nxt in ("$", "`", '"', "\\"):
@@ -544,7 +562,7 @@ class Parser:
 
     def _read_backtick(self, j: int, items, in_dquote: bool) -> int:
         s = self.s
-        escapable = "$`\\\"" if in_dquote else "$`\\"
+        escapable = '$`\\"' if in_dquote else "$`\\"
         body = []
         while j < self.n and s[j] != "`":
             if s[j] == "\\" and j + 1 < self.n and s[j + 1] in escapable:
@@ -562,14 +580,14 @@ class Parser:
         opener = self._dollar_opener(j, in_dquote)
         if opener is not None:
             return opener(j, items)
-        nxt = self.s[j + 1:j + 2]
+        nxt = self.s[j + 1 : j + 2]
         m = _NAME.match(self.s, j + 1)
         if m:
             kind, end = "a variable", m.end()
         elif nxt and nxt in "@*#?-$!0123456789":
             kind, end = "a special parameter", j + 2
         else:
-            items.append(("$", in_dquote))   # a lone `$` is literal
+            items.append(("$", in_dquote))  # a lone `$` is literal
             return j + 1
         items.append(Unknown(kind))
         return end
@@ -577,9 +595,9 @@ class Parser:
     def _dollar_opener(self, j: int, in_dquote: bool):
         if self.s.startswith("$((", j):
             return self._dollar_arith
-        nxt = self.s[j + 1:j + 2]
+        nxt = self.s[j + 1 : j + 2]
         if in_dquote and nxt in ("'", '"'):
-            return None                         # `$'` inside "..." is literal
+            return None  # `$'` inside "..." is literal
         return {
             "(": self._dollar_command,
             "{": self._dollar_param,
@@ -610,7 +628,7 @@ class Parser:
         return self._read_ansi_c(j + 2, items)
 
     def _dollar_locale(self, j: int, items) -> int:
-        return self._read_dquote(j + 2, items)   # $"..." is a translatable "..."
+        return self._read_dquote(j + 2, items)  # $"..." is a translatable "..."
 
     def _read_ansi_c(self, j: int, items) -> int:
         """`$'...'` -- decoded, because `$'\\x73rc'` is `src` to the shell."""
@@ -712,7 +730,7 @@ class Parser:
         lines = []
         while self.i < self.n:
             nl = self.s.find("\n", self.i)
-            line = self.s[self.i:] if nl == -1 else self.s[self.i:nl]
+            line = self.s[self.i :] if nl == -1 else self.s[self.i : nl]
             self.i = self.n if nl == -1 else nl + 1
             if (line.lstrip("\t") if strip_tabs else line) == delim:
                 break
@@ -790,7 +808,7 @@ class Parser:
     def _arith_command(self) -> None:
         if self.state == "start":
             self.state = "after"
-        elif self.state != "skip":        # `for ((...))` keeps its header state
+        elif self.state != "skip":  # `for ((...))` keeps its header state
             raise ParseError("unexpected (( in the middle of a command")
 
     def _operator(self, op: str) -> bool:
@@ -819,7 +837,7 @@ class Parser:
 
     def _open_paren(self) -> None:
         if self.state == "start":
-            self.paren_depth += 1         # a subshell
+            self.paren_depth += 1  # a subshell
             return
         if self.state == "args" and len(self.words) == 1:
             # name ( ) -- a function definition; its body follows.
@@ -870,15 +888,15 @@ class Parser:
         if kind != "word":
             raise ParseError(f"redirect {op} has no target")
         if op in ("<<", "<<-"):
-            raw = self.s[word.start:word.end]
+            raw = self.s[word.start : word.end]
             quoted = any(ch in raw for ch in "'\"\\")
             delim = re.sub(r"\\(.)", r"\1", raw).replace("'", "").replace('"', "")
             self.heredocs.append((delim, op == "<<-", quoted))
             return
         if op not in WRITE_REDIRECTS:
-            return                    # <, <<<, <& read
+            return  # <, <<<, <& read
         if op == ">&" and re.fullmatch(r"\d+-?|-", text_of(word.items) or ""):
-            return                    # 2>&1, >&-: duplicates or closes a descriptor
+            return  # 2>&1, >&-: duplicates or closes a descriptor
         self.sink.target(word.items, strict=True, what=f"the target of '{op}'")
 
     def _end_command(self) -> None:
@@ -901,9 +919,9 @@ class ParsedArgs:
     """A getopt-style reading of one command's arguments."""
 
     def __init__(self) -> None:
-        self.opts = []      # (name, value items or None)
+        self.opts = []  # (name, value items or None)
         self.operands = []  # item lists
-        self.opaque = []    # unknown words that could be options: `"$X"` may be `-t`
+        self.opaque = []  # unknown words that could be options: `"$X"` may be `-t`
 
     def has(self, *names) -> bool:
         return any(n in names for n, _ in self.opts)
@@ -984,7 +1002,7 @@ class _OptReader:
         lit = literal_prefix(a)
         if lit.startswith("--") and "=" in lit:
             raw = lit[2:].split("=", 1)[0]
-            self.out.opts.append(("--" + _long_name(raw, self.known_long), a[len(raw) + 3:]))
+            self.out.opts.append(("--" + _long_name(raw, self.known_long), a[len(raw) + 3 :]))
         elif _could_be_option(a):
             self.out.opaque.append(a)
         else:
@@ -994,7 +1012,7 @@ class _OptReader:
         raw, eq, _ = t[2:].partition("=")
         name = _long_name(raw, self.known_long)
         if eq:
-            value = a[len(raw) + 3:]
+            value = a[len(raw) + 3 :]
         elif name in self.long_val:
             value = self._next_value()
         else:
@@ -1005,11 +1023,11 @@ class _OptReader:
         for k in range(1, len(t)):
             ch = t[k]
             if ch in self.short_val:
-                value = a[k + 1:] if k + 1 < len(t) else self._next_value()
+                value = a[k + 1 :] if k + 1 < len(t) else self._next_value()
                 self.out.opts.append(("-" + ch, value))
                 return
             if ch in self.attached_opt:
-                self.out.opts.append(("-" + ch, a[k + 1:]))
+                self.out.opts.append(("-" + ch, a[k + 1 :]))
                 return
             self.out.opts.append(("-" + ch, None))
 
@@ -1033,7 +1051,7 @@ def command_name(items):
     for k, it in enumerate(items):
         if not isinstance(it, Unknown) and it[0] == "/":
             last_slash = k
-    tail = items[last_slash + 1:]
+    tail = items[last_slash + 1 :]
     t = text_of(tail)
     if t is None or has_glob(tail) or (last_slash == -1 and text_of(items) is None):
         return None
@@ -1106,7 +1124,9 @@ _TDIR = ("-t", "--target-directory")
 
 def h_mv(name, args, parser):
     # mv REMOVES its sources, so every operand is a target, not only the destination.
-    o = parse_opts(args, short_val="St", long_val=("suffix", "target-directory"), long_opt=("backup",))
+    o = parse_opts(
+        args, short_val="St", long_val=("suffix", "target-directory"), long_opt=("backup",)
+    )
     if _refuse_opaque(name, o, parser.sink):
         return
     tdir = o.value(*_TDIR)
@@ -1125,9 +1145,12 @@ def _dest(name, o: ParsedArgs, sink: Sink) -> None:
 
 
 def h_cp(name, args, parser):
-    o = parse_opts(args, short_val="St",
-                   long_val=("suffix", "target-directory", "sparse", "no-preserve"),
-                   long_opt=("backup", "reflink", "preserve", "context"))
+    o = parse_opts(
+        args,
+        short_val="St",
+        long_val=("suffix", "target-directory", "sparse", "no-preserve"),
+        long_opt=("backup", "reflink", "preserve", "context"),
+    )
     if not _refuse_opaque(name, o, parser.sink):
         _dest(name, o, parser.sink)
 
@@ -1136,19 +1159,24 @@ def h_install(name, args, parser):
     # Union of GNU and BSD value-taking letters. Over-reading a flag as taking a value
     # can only move a word from "operand" to "value"; the -t/last-operand rule still
     # finds the destination.
-    o = parse_opts(args, short_val="gmoStBfhlNT",
-                   long_val=("mode", "owner", "group", "suffix", "target-directory", "strip-program"),
-                   long_opt=("backup", "context"))
+    o = parse_opts(
+        args,
+        short_val="gmoStBfhlNT",
+        long_val=("mode", "owner", "group", "suffix", "target-directory", "strip-program"),
+        long_opt=("backup", "context"),
+    )
     if _refuse_opaque(name, o, parser.sink):
         return
     if o.has("-d", "--directory"):
-        _targets(name, o.operands, parser.sink, strict=True)   # creates each directory
+        _targets(name, o.operands, parser.sink, strict=True)  # creates each directory
     else:
         _dest(name, o, parser.sink)
 
 
 def h_ln(name, args, parser):
-    o = parse_opts(args, short_val="St", long_val=("suffix", "target-directory"), long_opt=("backup",))
+    o = parse_opts(
+        args, short_val="St", long_val=("suffix", "target-directory"), long_opt=("backup",)
+    )
     sink = parser.sink
     if _refuse_opaque(name, o, sink):
         return
@@ -1173,16 +1201,25 @@ def h_ln(name, args, parser):
 
 
 def h_sed(name, args, parser):
-    o = parse_opts(args, short_val="efl", attached_opt="i",
-                   long_val=("expression", "file", "line-length"), long_opt=("in-place",))
+    o = parse_opts(
+        args,
+        short_val="efl",
+        attached_opt="i",
+        long_val=("expression", "file", "line-length"),
+        long_opt=("in-place",),
+    )
     if not o.has("-i", "--in-place") and not o.opaque:
-        return                          # sed without -i reads and prints
+        return  # sed without -i reads and prints
     files = list(o.operands)
     if not o.opaque and not o.has("-e", "-f", "--expression", "--file") and files:
         first = text_of(files[0])
-        if o.value("-i") == [] and len(files) >= 2 and (first == "" or (first or "").startswith(".")):
-            files = files[1:]           # BSD `sed -i '' ...` / `-i .bak`: the suffix
-        files = files[1:]               # the script
+        if (
+            o.value("-i") == []
+            and len(files) >= 2
+            and (first == "" or (first or "").startswith("."))
+        ):
+            files = files[1:]  # BSD `sed -i '' ...` / `-i .bak`: the suffix
+        files = files[1:]  # the script
     # With an opaque word, it may be `-i` and it may be the script; judge every operand.
     _targets(name, files, parser.sink, strict=False)
 
@@ -1198,16 +1235,31 @@ def h_dd(name, args, parser):
 
 
 def h_patch(name, args, parser):
-    o = parse_opts(args, short_val="BdDFgioprVYz",
-                   long_val=("directory", "input", "output", "strip", "reject-file",
-                             "prefix", "basename-prefix", "suffix", "fuzz", "ifdef"),
-                   long_opt=("backup-if-mismatch",))
+    o = parse_opts(
+        args,
+        short_val="BdDFgioprVYz",
+        long_val=(
+            "directory",
+            "input",
+            "output",
+            "strip",
+            "reject-file",
+            "prefix",
+            "basename-prefix",
+            "suffix",
+            "fuzz",
+            "ifdef",
+        ),
+        long_opt=("backup-if-mismatch",),
+    )
     sink = parser.sink
     if o.has("--dry-run"):
         return
     out = o.value("-o", "--output")
     if out is None:
-        sink.refuse("patch writes the files named INSIDE the diff, which the command line does not show")
+        sink.refuse(
+            "patch writes the files named INSIDE the diff, which the command line does not show"
+        )
         return
     sink.target(out, True, "patch's output file")
     rej = o.value("-r", "--reject-file")
@@ -1263,14 +1315,14 @@ def h_simple_wrapper(name, args, parser):
     if o is None:
         return
     if name == "command" and o.has("-v", "-V"):
-        return                          # lookup only
+        return  # lookup only
     _run_rest(o.operands, parser, name)
 
 
 def h_timeout(name, args, parser):
     o = _wrapped(args, parser, name, short_val="sk", long_val=("signal", "kill-after"))
     if o is not None:
-        _run_rest(o.operands[1:], parser, name)   # first operand is the duration
+        _run_rest(o.operands[1:], parser, name)  # first operand is the duration
 
 
 def h_time(name, args, parser):
@@ -1284,8 +1336,13 @@ def h_time(name, args, parser):
 
 
 def h_sudo(name, args, parser):
-    o = _wrapped(args, parser, name, short_val="ugCDhprtTUc",
-                 long_val=("user", "group", "chdir", "host", "prompt", "role", "type", "other-user"))
+    o = _wrapped(
+        args,
+        parser,
+        name,
+        short_val="ugCDhprtTUc",
+        long_val=("user", "group", "chdir", "host", "prompt", "role", "type", "other-user"),
+    )
     if o is None:
         return
     if o.has("-e", "--edit") or name == "sudoedit":
@@ -1295,10 +1352,22 @@ def h_sudo(name, args, parser):
 
 
 def h_xargs(name, args, parser):
-    o = _wrapped(args, parser, name, short_val="IELnPsda", attached_opt="eil",
-                 long_val=("arg-file", "delimiter", "max-args", "max-procs", "max-chars",
-                           "process-slot-var"),
-                 long_opt=("eof", "replace", "max-lines"))
+    o = _wrapped(
+        args,
+        parser,
+        name,
+        short_val="IELnPsda",
+        attached_opt="eil",
+        long_val=(
+            "arg-file",
+            "delimiter",
+            "max-args",
+            "max-procs",
+            "max-chars",
+            "process-slot-var",
+        ),
+        long_opt=("eof", "replace", "max-lines"),
+    )
     if o is None:
         return
     rest = list(o.operands) or [[(c, False) for c in "echo"]]
@@ -1416,14 +1485,17 @@ def _drop_plus_options(args):
 
 def h_shell(name, args, parser):
     """`bash -c 'STRING'` is shell code in a string: parse the string."""
-    o = _wrapped(_drop_plus_options(args), parser, name,
-                 short_val="oO", long_val=("rcfile", "init-file"))
+    o = _wrapped(
+        _drop_plus_options(args), parser, name, short_val="oO", long_val=("rcfile", "init-file")
+    )
     if o is None:
         return
     if not o.has("-c"):
         if o.has("-s") or not o.operands:
-            parser.sink.refuse(f"{name} with no script reads its program from stdin, "
-                               "which cannot be inspected here")
+            parser.sink.refuse(
+                f"{name} with no script reads its program from stdin, "
+                "which cannot be inspected here"
+            )
         # `bash script.sh` runs a file: command semantics, out of reach (module doc).
         return
     if not o.operands:
@@ -1442,14 +1514,34 @@ for _n in _ACT_SPECS:
     HANDLERS[_n] = h_act
 for _n in _SIMPLE_WRAPPERS:
     HANDLERS[_n] = h_simple_wrapper
-HANDLERS.update({
-    "mv": h_mv, "cp": h_cp, "install": h_install, "ln": h_ln, "sed": h_sed, "gsed": h_sed,
-    "dd": h_dd, "patch": h_patch,
-    "env": h_env, "timeout": h_timeout, "gtimeout": h_timeout, "time": h_time,
-    "sudo": h_sudo, "sudoedit": h_sudo, "doas": h_sudo, "xargs": h_xargs, "find": h_find,
-    "eval": h_eval, "trap": h_trap,
-    "sh": h_shell, "bash": h_shell, "zsh": h_shell, "dash": h_shell, "ksh": h_shell,
-})
+HANDLERS.update(
+    {
+        "mv": h_mv,
+        "cp": h_cp,
+        "install": h_install,
+        "ln": h_ln,
+        "sed": h_sed,
+        "gsed": h_sed,
+        "dd": h_dd,
+        "patch": h_patch,
+        "env": h_env,
+        "timeout": h_timeout,
+        "gtimeout": h_timeout,
+        "time": h_time,
+        "sudo": h_sudo,
+        "sudoedit": h_sudo,
+        "doas": h_sudo,
+        "xargs": h_xargs,
+        "find": h_find,
+        "eval": h_eval,
+        "trap": h_trap,
+        "sh": h_shell,
+        "bash": h_shell,
+        "zsh": h_shell,
+        "dash": h_shell,
+        "ksh": h_shell,
+    }
+)
 
 
 # ---------------------------------------------------------------------------
