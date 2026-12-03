@@ -54,20 +54,20 @@ test: venv check-tests
 # whatever `ruff` happens to be on PATH — there usually isn't one, and a bare
 # `ruff check` then fails as "command not found" or, worse, runs a drifted
 # version. bin/ruff-resolve.sh handles the lookup and explains the fix if the
-# cache is cold. Note `qlty check` from a worktree under .claude/ scans zero
-# files and reports "No issues", so it is not a substitute for this target.
-# `workflows` is in the path list because CI's `qlty check` lints it but this
-# target did not, so a defect in workflows/code/scripts/ passed `make lint`
-# locally and only failed at CI. Verified by probe: an injected `import os` +
-# `eval()` under workflows/code/scripts/ produced no output here and four qlty
-# findings.
+# cache is cold.
+# RUFF_PATHS must cover every tracked .py that CI's `qlty check` lints. A
+# directory missing here passes `make lint`/`fmt-check` locally and fails only
+# at CI: first workflows/code/scripts/, then .claude/hooks/ and configs/, which
+# sat unformatted with lint findings until added. Check for stragglers with
+#   git ls-files '*.py' | grep -vE '^(src|tests|bin|workflows|\.claude/hooks|configs)/'
+RUFF_PATHS := $(SRC) tests bin workflows .claude/hooks configs
 .PHONY: lint
 lint:
-	@bin/ruff-resolve.sh check $(SRC) tests bin workflows
+	@bin/ruff-resolve.sh check $(RUFF_PATHS)
 
 .PHONY: lint-fix
 lint-fix:
-	@bin/ruff-resolve.sh check --fix $(SRC) tests bin workflows
+	@bin/ruff-resolve.sh check --fix $(RUFF_PATHS)
 
 # Companion to `lint`: shellcheck over every tracked bash script, found by shebang.
 # qlty skips extensionless scripts (most of bin/), so `lint` and `qlty check` miss them.
@@ -80,11 +80,11 @@ shellcheck:
 # .githooks/ runs both lint-fix and fmt on staged files (`make hooks`).
 .PHONY: fmt
 fmt:
-	@bin/ruff-resolve.sh format $(SRC) tests bin workflows
+	@bin/ruff-resolve.sh format $(RUFF_PATHS)
 
 .PHONY: fmt-check
 fmt-check:
-	@bin/ruff-resolve.sh format --check $(SRC) tests bin workflows
+	@bin/ruff-resolve.sh format --check $(RUFF_PATHS)
 
 # A test directory without __init__.py is skipped silently by `unittest discover`,
 # so its tests never run and the module it covers reports 0% as if untested. Same
