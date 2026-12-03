@@ -6,13 +6,14 @@ Fires every 20th prompt using claude -p.
 Install: copy to ~/.claude/hooks/tmux-session-namer.py
 Wire up: add to ~/.claude/settings.json (see .claude/skills/install-tmux-namer/SKILL.md)
 """
+
 import json
-import sys
 import os
-import stat
-import subprocess
 import re
 import shutil
+import stat
+import subprocess
+import sys
 
 try:
     d = json.load(sys.stdin)
@@ -51,7 +52,10 @@ def _detect_pr_number() -> str:
         env = {**os.environ, "GITHUB_TOKEN": "", "GH_TOKEN": ""}
         result = subprocess.run(  # nosec B603 B607 - fixed args from shutil.which-validated path
             ["gh", "pr", "view", "--json", "number", "-q", ".number"],
-            capture_output=True, text=True, timeout=5, env=env,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            env=env,
         )
         if result.returncode != 0:
             return ""
@@ -249,15 +253,21 @@ if count is not None and count % 20 == 0:
     pr_number = _detect_pr_number()
     pr_hint = (
         f"\n\nCurrent PR: #{pr_number} (prefer 'pr-{pr_number}-<topic>' format)"
-        if pr_number else ""
+        if pr_number
+        else ""
     )
     try:
         result = subprocess.run(  # nosec B603 B607 - fixed args from shutil.which-validated path
-            ["claude", "-p",
-             "Reply with ONLY a tmux session name: 2-4 words, lowercase, hyphens instead of spaces, "
-             "no punctuation, max 30 chars. Capture what the user is working on, not how. "
-             f"Recent prompts:\n{recent}{pr_hint}"],
-            capture_output=True, text=True, timeout=15
+            [
+                "claude",
+                "-p",
+                "Reply with ONLY a tmux session name: 2-4 words, lowercase, hyphens instead of spaces, "
+                "no punctuation, max 30 chars. Capture what the user is working on, not how. "
+                f"Recent prompts:\n{recent}{pr_hint}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
         )
         name = result.stdout.strip()
         name = re.sub(r"[^a-z0-9-]", "-", name.lower())
@@ -275,7 +285,9 @@ if count is not None and count % 20 == 0:
             try:
                 tty_result = subprocess.run(  # nosec B603 B607 - fixed args from shutil.which-validated path
                     ["tmux", "display-message", "-p", "#{client_tty}"],
-                    capture_output=True, text=True, timeout=5,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
                 )
                 client_tty = tty_result.stdout.strip() if tty_result.returncode == 0 else ""
                 if client_tty:
