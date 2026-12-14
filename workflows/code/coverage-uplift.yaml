@@ -134,7 +134,7 @@ stages:
       Step 1 — run test suite with coverage (main branch baseline).
       Run via ./bin/py or the run measures the wrong checkout:
         ./bin/py -m coverage run -m unittest discover -s tests -t . -q || true
-        coverage json -o {workspace}/analysis/coverage-raw.json
+        ./bin/py -m coverage json -o {workspace}/analysis/coverage-raw.json
 
         Always run against the current main branch state. This is the
         authoritative pre-work baseline. The delta stage (coverage-delta, G23)
@@ -773,7 +773,7 @@ stages:
       the coverage-discover baseline (via ./bin/py, same discover root),
       otherwise the before/after delta compares two different measurements:
         ./bin/py -m coverage run -m unittest discover -s tests -t . -q || true
-        coverage json -o {workspace}/analysis/coverage-current.json
+        ./bin/py -m coverage json -o {workspace}/analysis/coverage-current.json
 
       Step 3 — compute delta:
         For each file in the baseline that was targeted in design/targets.json:

@@ -51,6 +51,8 @@ trigger:
     min_coverage: "80"     # coverage threshold (percent, no % sign)
     auth_domains: "github"
     skip_review: "false"   # set "true" to bypass Phase 1 if review already ran
+  param_rules:
+    test_path: '(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_./-]*'
 
 workspace_dir: "{work_dir}/review-and-fix-{pr_number}"
 
@@ -214,6 +216,10 @@ stages:
            unittest run can resolve imports from an inherited
            main-checkout PYTHONPATH and pass without ever executing your code:
              Bash tool: {test_cmd}
+           If test_cmd is blank, run
+           `./bin/py -m unittest discover -s {test_path} -t . -f -q`.
+           If it starts with a bare interpreter name rather than ./bin/py,
+           swap that first word for ./bin/py so imports stay pinned.
            Confirm the `Ran N tests` line; an exit code alone is not evidence
            the suite ran. Record pass/fail.
         6. Commit your edits on the worktree branch (see the isolation note
@@ -724,7 +730,9 @@ stages:
         Record pass/fail. If test_cmd is blank, run, via ./bin/py (pins imports to this checkout so an
         inherited PYTHONPATH cannot resolve them to a different
         tree and pass without exercising these fixes):
-          ./bin/py -m unittest {test_path} -f -q
+          ./bin/py -m unittest discover -s {test_path} -t . -f -q
+        If test_cmd starts with a bare interpreter name rather than ./bin/py,
+        swap that first word for ./bin/py so imports stay pinned.
         If test_path is also blank, skip and mark as "no test_cmd provided".
         Confirm the `Ran N tests` line in the output — unittest writes it to
         stderr, and an exit code of 0 from a suite that executed nothing is
