@@ -218,7 +218,10 @@ stages:
              Bash tool: {test_cmd}
            If test_cmd is blank, run
            `./bin/py -m unittest discover -s {test_path} -t . -f -q`.
-           If it starts with a bare interpreter name rather than ./bin/py,
+           If test_path is also blank, skip the run and record "no test_cmd
+           provided" — not a failure; an empty `-s` is an argument error, not
+           a test result.
+           If test_cmd starts with a bare interpreter name rather than ./bin/py,
            swap that first word for ./bin/py so imports stay pinned.
            Confirm the `Ran N tests` line; an exit code alone is not evidence
            the suite ran. Record pass/fail.
