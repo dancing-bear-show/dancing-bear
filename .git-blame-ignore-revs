@@ -1,0 +1,11 @@
+# Mechanical bulk rewrites (ruff format / ruff --fix) for git blame to skip.
+# GitHub's blame view reads this file automatically. Locally, run once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# Only add commits whose changes are tool-generated, never hand edits.
+
+# style: ruff-format test_core_github_paginate.py (#505)
+a09d89f5a6fcac4f32c27dfbd325366cf291c3af
+
+# chore(lint): configure ruff rules, auto-fix, ruff format, pre-commit hook (#489)
+096b195f085300c7152d57479c6ff5e9a3bb7f86
+
