@@ -176,7 +176,7 @@ stages:
       After writing, run ONLY this file (never whole-dir discover) and fix until
       green, up to 3 cycles. Compute the module path from {test_file}
       (strip .py, "/"->"."), e.g.:
-        PYTHONPATH="$PWD/src" python3 -m unittest tests.test_charts_cli -q
+        ./bin/py -m unittest tests.test_charts_cli -q
 
       Write a summary to outputs/added/{file_slug}.json UNDER YOUR OWN CWD
       (an absolute path inside your worktree — you cannot write the shared
@@ -266,8 +266,8 @@ stages:
       or weakened existing tests). Do not accept it.
 
       Step 4 — run each touched file individually (module path form, NOT
-      discover): PYTHONPATH="$PWD/src" python3 -m unittest tests.<module> -q — the
-      PYTHONPATH prefix is required in a worktree or imports resolve to the main
+      discover): ./bin/py -m unittest tests.<module> -q —
+      ./bin/py is required in a worktree or imports resolve to the main
       checkout and tests falsely pass. All must pass; up to 3
       fix cycles per file for import/assertion breakage in the ADDED tests only.
       Never weaken an assertion to make a test pass.

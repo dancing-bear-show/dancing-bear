@@ -1390,7 +1390,7 @@ stages:
             signature and a stub body returning a terminal "not implemented"
             string, plus the REGISTRY line. Verify:
 
-              PYTHONPATH="$PWD/src" python3 -c "import worker, worker.handlers as h; print(worker.__file__); print(sorted(h.REGISTRY))"
+              ./bin/py -c "import worker, worker.handlers as h; print(worker.__file__); print(sorted(h.REGISTRY))"
 
             "{job_type}" must appear, AND the printed worker.__file__ must be
             under YOUR worktree.
@@ -2714,13 +2714,13 @@ stages:
       Then run the real gates, in this order, and record verbatim output:
 
         1. Prove imports resolve to THIS checkout before trusting any result.
-           An inline import of `worker` with no PYTHONPATH prefix, run from a
+           An inline import of `worker` with no isolation, run from a
            worktree, resolves to the MAIN CHECKOUT's src — verified by probe on 2026-09-22, with no
            inherited PYTHONPATH involved; the active editable install simply
            points there. An inherited PYTHONPATH is a second way to get the
            same false green. Both are defeated by prepending this tree:
              make check-env
-             PYTHONPATH="$PWD/src" python3 -c "import worker, core; print(worker.__file__); print(core.__file__)"
+             ./bin/py -c "import worker, core; print(worker.__file__); print(core.__file__)"
            Both paths must be under this worktree. If not, stop and report —
            nothing below this line means anything otherwise. Do not "simplify"
            this to a bare python3, and do not reach for -E/-I/-P: those strip
@@ -3440,7 +3440,7 @@ stages:
            prefix, run from a worktree, resolves to the MAIN CHECKOUT (probe-verified
            2026-09-22, no inherited PYTHONPATH needed), and an inherited
            PYTHONPATH can redirect it elsewhere again:
-             PYTHONPATH="$PWD/src" python3 -c "import worker; print(worker.__file__)"
+             ./bin/py -c "import worker; print(worker.__file__)"
            The path must be under this worktree's src/. If it is not, stop:
            nothing below proves anything about this run's code.
 

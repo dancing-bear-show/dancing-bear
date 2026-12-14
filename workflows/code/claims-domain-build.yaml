@@ -103,7 +103,7 @@ stages:
         will fail more confusingly later.
 
       Step 1 -- confirm the packages exist and import:
-        PYTHONPATH="$(pwd)/src" .venv/bin/python -c \
+        ./bin/py -c \
           "from core.pdf_read import PdfDocument, PdfParser; \
            from receipts.models import Receipt; \
            from receipts.extract import extract; \
@@ -114,7 +114,7 @@ stages:
         receipts-domain-build.yaml, which must merge first.
 
       Step 2 -- confirm core.pdf_forms is intact (this workflow will edit it):
-        PYTHONPATH="$(pwd)/src" .venv/bin/python -m unittest \
+        ./bin/py -m unittest \
           tests.core_tests.test_core_pdf_forms > /tmp/claims-baseline.log 2>&1
         status=$?; tail -3 /tmp/claims-baseline.log; echo "BASELINE_EXIT=$status"
 
@@ -127,7 +127,7 @@ stages:
         halting.  Record the passing test count only when the exit was 0.
 
       Step 3 -- record the Receipt surface claims must build against:
-        PYTHONPATH="$(pwd)/src" .venv/bin/python -c \
+        ./bin/py -c \
           "import dataclasses, receipts.models as m; \
            print([f.name for f in dataclasses.fields(m.Receipt)])" 2>&1
 
@@ -234,7 +234,7 @@ stages:
         Use the Edit tool.
 
       Step 4 -- verify the import smoke check passes.
-        PYTHONPATH="$(pwd)/src" .venv/bin/python -c \
+        ./bin/py -c \
           "from core.pdf_forms import DEFAULT_FONT_SIZES, font_size_for, \
            format_da, pdf_string, set_text_field, fill_text_fields, set_checkbox; \
            print('import ok'); \
@@ -246,10 +246,10 @@ stages:
         returns for every unmatched field, so those tests are the guard against
         breaking a merged, working module.
 
-        PYTHONPATH="$(pwd)/src" .venv/bin/python -m unittest \
+        ./bin/py -m unittest \
           tests.core_tests.test_core_pdf_forms > /tmp/pdf-forms-tests.log 2>&1
         unit_status=$?; tail -5 /tmp/pdf-forms-tests.log
-        PYTHONPATH="$(pwd)/src" .venv/bin/python -m doctest src/core/pdf_forms.py -v \
+        ./bin/py -m doctest src/core/pdf_forms.py -v \
           > /tmp/pdf-forms-doctest.log 2>&1
         doc_status=$?; tail -3 /tmp/pdf-forms-doctest.log
         echo "UNIT_EXIT=$unit_status DOCTEST_EXIT=$doc_status"
@@ -392,7 +392,7 @@ stages:
                --workspace/work_dir, so interpolating it into an inline Python
                string would be shell source too.
 
-               PYTHONPATH="$(pwd)/src" .venv/bin/python -c "
+               ./bin/py -c "
                import pathlib, re, fitz
                cand = 'tests/receipts_fixtures/blank_claim_template.pdf'
                if not pathlib.Path(cand).is_file():
@@ -714,7 +714,7 @@ stages:
         # They are Sun Life EHC-specific and belong here, not in core.
 
         VERIFY THE REAL SIGNATURE BEFORE WRITING THIS.  Run:
-          PYTHONPATH="$(pwd)/src" .venv/bin/python -c \
+          ./bin/py -c \
             "import inspect, core.pdf_forms as f; \
              print(inspect.signature(f.fill_text_fields)); \
              print(inspect.signature(f.set_checkbox))"
@@ -785,7 +785,7 @@ stages:
         Verify: ls -la bin/claims
 
       Step 11 -- import smoke check:
-        PYTHONPATH="$(pwd)/src" .venv/bin/python -c \
+        ./bin/py -c \
           "from claims.ledger import ClaimLedger; \
            from claims.rules import apply_rules; \
            from claims.forms import fill_claim_form, CLAIM_FONT_SIZES; \
@@ -995,7 +995,7 @@ stages:
         Remove any abstract methods beyond matches() and parse().
 
       Step 6 -- re-run import smoke checks after fixes:
-        PYTHONPATH="$(pwd)/src" .venv/bin/python -c \
+        ./bin/py -c \
           "from core.pdf_read import PdfDocument, PdfParser; \
            from receipts.extract import extract; \
            from claims.ledger import ClaimLedger; \
@@ -1153,7 +1153,7 @@ stages:
         `unittest ... | grep | head` returns 0 even when the tests fail --
         a red suite would be recorded as a pass.  Capture the status first:
 
-        PYTHONPATH="$(pwd)/src" .venv/bin/python -m unittest discover \
+        ./bin/py -m unittest discover \
           -s tests -t . -p "test_*.py" -v > /tmp/claims-new-tests.log 2>&1; status=$?
         grep -E "test_rules|test_ledger|test_forms|test_packet|OK|FAIL|ERROR" \
           /tmp/claims-new-tests.log | head -60

@@ -752,7 +752,7 @@ def _unisolated_pythons(item: _StageShell) -> list[LintWarning]:
                     item.stage.name,
                     RULE_PYTHON_NOT_ISOLATED,
                     f"`{_snippet(offender)}` lacks -I; a foreign PYTHONPATH "
-                    f"sitecustomize runs at startup (use python3 -I -S)",
+                    f"sitecustomize runs at startup (use python3 -I -S, or ./bin/py for repo imports)",
                     unit.field,
                 )
             )

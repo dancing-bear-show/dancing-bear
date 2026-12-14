@@ -692,7 +692,7 @@ stages:
         - Every call site listed in design.json migrations was actually updated — grep the bare symbol across src, tests, and bin and confirm no stale reference to the pre-migration location remains
         - No migration left behind a re-export facade or backwards-compatible wrapper — the repo requires updating call sites directly
         - No new third-party dependency was introduced; any optional import is lazy and inside the function that needs it
-        - All imports in the new code resolve — run `PYTHONPATH="$PWD/src" python3 -c "import <each new module>"` for each new module and confirm exit code 0
+        - All imports in the new code resolve — run `./bin/py -c "import <each new module>"` for each new module and confirm exit code 0
         - Write findings to {workspace}/validation/integration-findings.json as [{"id":"I-001","status":"pass"|"fail","claim":"...","severity":"critical"|"minor"|"info","source":"<file or command>","fix":"..."}]
       max_revisions: 2
     required: true

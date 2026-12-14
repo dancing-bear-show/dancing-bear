@@ -79,11 +79,11 @@ trigger:
     test_path: "tests/"
     pr_title: "chore(coverage): uplift uncovered lines + consolidate test helpers"
     pr_body_sources: "{workspace}/validation/domain-test-results.md and {workspace}/validation/corrections-applied.md"
-    # PYTHONPATH is pinned deliberately: a bare unittest run inside a
+    # Run via ./bin/py deliberately: a bare unittest run inside a
     # git worktree resolves core/mail/worker to the MAIN checkout's source via
     # an inherited PYTHONPATH, so the suite passes against unmodified code — a
     # false green indistinguishable from a real one. See CLAUDE.md.
-    test_cmd: "PYTHONPATH=\"$PWD/src\" python3 -m unittest discover -s tests/ -t . -q"
+    test_cmd: "./bin/py -m unittest discover -s tests/ -t . -q"
 
 workspace_dir: "{work_dir}/coverage-uplift"
 
@@ -132,8 +132,8 @@ stages:
       lines descending so the highest-yield files appear first.
 
       Step 1 — run test suite with coverage (main branch baseline).
-      PYTHONPATH must be pinned or the run measures the wrong checkout:
-        PYTHONPATH="$PWD/src" coverage run -m unittest discover -s tests -t . -q || true
+      Run via ./bin/py or the run measures the wrong checkout:
+        ./bin/py -m coverage run -m unittest discover -s tests -t . -q || true
         coverage json -o {workspace}/analysis/coverage-raw.json
 
         Always run against the current main branch state. This is the
@@ -550,8 +550,8 @@ stages:
                 - Every test must assert behaviour. Never write a test whose only
                   purpose is to import a module and raise its coverage number.
            d. After each file, verify with the Bash tool:
-                PYTHONPATH="$PWD/src" python3 -m unittest discover -s tests/<domain>_tests -t . -q
-              PYTHONPATH MUST be pinned. A bare unittest run in a git
+                ./bin/py -m unittest discover -s tests/<domain>_tests -t . -q
+              Run via ./bin/py. A bare unittest run in a git
               worktree resolves imports to a DIFFERENT checkout via an inherited
               PYTHONPATH, so tests pass against unmodified source — a false green
               indistinguishable from a real one. Fix import errors or assertion
@@ -595,10 +595,10 @@ stages:
         Extract domain names from filenames (e.g., aws-summary.md → aws).
 
       Step 2 — per-domain test run:
-        For each domain (PYTHONPATH must be pinned — a bare unittest run
+        For each domain (run via ./bin/py — a bare unittest run
         in a worktree silently resolves imports to a different checkout and
         reports a false green):
-          PYTHONPATH="$PWD/src" python3 -m unittest discover -s tests/<domain>_tests -t . -q
+          ./bin/py -m unittest discover -s tests/<domain>_tests -t . -q
 
         Fix failures:
           - Missing factory: add make_* to tests/<domain>_tests/_factories.py
@@ -707,8 +707,8 @@ stages:
 
       For each critical finding:
         - Apply the fix described in the "fix" field
-        - Re-run PYTHONPATH="$PWD/src" python3 -m unittest discover -s tests/<domain>_tests -t . -q
-          for the affected domain (PYTHONPATH must be pinned — see test_cmd note)
+        - Re-run ./bin/py -m unittest discover -s tests/<domain>_tests -t . -q
+          for the affected domain (run via ./bin/py — see test_cmd note)
         - Confirm green before moving to the next finding
 
       For each minor finding:
@@ -770,9 +770,9 @@ stages:
         Record baseline total_uncovered_lines and per-file uncovered_lines.
 
       Step 2 — run coverage against current HEAD. Use the SAME command shape as
-      the coverage-discover baseline (pinned PYTHONPATH, same discover root),
+      the coverage-discover baseline (via ./bin/py, same discover root),
       otherwise the before/after delta compares two different measurements:
-        PYTHONPATH="$PWD/src" coverage run -m unittest discover -s tests -t . -q || true
+        ./bin/py -m coverage run -m unittest discover -s tests -t . -q || true
         coverage json -o {workspace}/analysis/coverage-current.json
 
       Step 3 — compute delta:

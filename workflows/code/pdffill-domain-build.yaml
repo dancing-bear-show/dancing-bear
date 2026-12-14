@@ -458,7 +458,7 @@ stages:
         Write src/pdffill/inject.py (CoordinateInjector class with all public API).
 
       Step 4 -- quick import smoke check:
-        Bash tool: PYTHONPATH="$(pwd)/src" python3 -c "import pdffill; import pdffill.widget; import pdffill.inject" 2>&1
+        Bash tool: ./bin/py -c "import pdffill; import pdffill.widget; import pdffill.inject" 2>&1
         If the import fails, fix the module before proceeding (likely a
         non-lazy import or a missing __init__ re-export).
 
@@ -534,7 +534,7 @@ stages:
           if __name__ == "__main__":  # pragma: no cover
               raise SystemExit(main())
         Confirm the file exists and imports cleanly:
-          Bash tool: PYTHONPATH="$PWD/src" python3 -c "from pdffill.__main__ import main; print('ok')" 2>&1
+          Bash tool: ./bin/py -c "from pdffill.__main__ import main; print('ok')" 2>&1
 
       Step 4 -- write bin/pdffill.
         Use the same Python wrapper pattern as bin/wifi (not an exec of the interpreter with -m):
@@ -545,7 +545,7 @@ stages:
         Make it executable: Bash tool: chmod +x bin/pdffill
 
       Step 5 -- CLI import smoke check:
-        Bash tool: PYTHONPATH="$PWD/src" python3 -c "import pdffill.cli" 2>&1
+        Bash tool: ./bin/py -c "import pdffill.cli" 2>&1
         If it fails, fix before writing the manifest (likely a module-level
         import of fitz or pdffill.widget at the top of cli.py).
 
@@ -806,7 +806,7 @@ stages:
           - Use the Edit tool.
 
       Step 5 -- re-run import smoke checks:
-        Bash tool: PYTHONPATH="$PWD/src" python3 -c "import pdffill; import pdffill.widget; import pdffill.inject; import pdffill.cli" 2>&1
+        Bash tool: ./bin/py -c "import pdffill; import pdffill.widget; import pdffill.inject; import pdffill.cli" 2>&1
         If still failing, fix and retry once more.
 
       Step 6 -- write {workspace}/outputs/fix-integration-results.json:
@@ -846,14 +846,14 @@ stages:
       and (if configured) a read-only real-form smoke test.
 
       Step 1 -- run the pdffill test suite:
-        Bash tool: PYTHONPATH="$(pwd)/src" python3 -m unittest discover -s tests/pdffill_tests -t . -p "test_*.py" -v 2>&1
+        Bash tool: ./bin/py -m unittest discover -s tests/pdffill_tests -t . -p "test_*.py" -v 2>&1
         Record exit code and output. If exit != 0, attempt one targeted fix:
           - Read the failure line.
           - Fix the minimal issue (import path, wrong assertion).
           - Re-run once. If still failing, set test_status="FAIL" and document.
 
       Step 2 -- run the full test suite (regression guard):
-        Bash tool: PYTHONPATH="$(pwd)/src" python3 -m unittest discover -q > /tmp/pdffill-full-suite.log 2>&1; echo "EXIT_CODE=$?"; tail -20 /tmp/pdffill-full-suite.log
+        Bash tool: ./bin/py -m unittest discover -q > /tmp/pdffill-full-suite.log 2>&1; echo "EXIT_CODE=$?"; tail -20 /tmp/pdffill-full-suite.log
         Record the EXIT_CODE value (not tail's exit status) as the actual
         pass/fail signal. Any regression introduced by new pdffill files is
         a BLOCKING issue.

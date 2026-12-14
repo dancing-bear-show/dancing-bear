@@ -415,10 +415,10 @@ stages:
       repo-relative and already starts with "tests/", so it derives to
       "tests.mail_tests.providers.test_base_provider"; do NOT prefix another
       "tests." or you get "tests.tests..." and the command fails:
-        PYTHONPATH="$PWD/src" python3 -m unittest <dotted-module-path> -q
+        ./bin/py -m unittest <dotted-module-path> -q
       e.g. tests/mail_tests/providers/test_base_provider.py becomes
-        PYTHONPATH="$PWD/src" python3 -m unittest tests.mail_tests.providers.test_base_provider -q
-      The PYTHONPATH prefix is mandatory — without it a worktree run resolves
+        ./bin/py -m unittest tests.mail_tests.providers.test_base_provider -q
+      Use ./bin/py — without it a worktree run resolves
       imports to the main checkout and passes against code you did not edit.
       Never weaken an assertion to get green.
 
@@ -562,7 +562,7 @@ stages:
       whole-dir discover). Derive the dotted path from the FULL repo-relative
       test_file (strip ".py", "/" -> "."); it already begins with "tests", so
       do not prefix another "tests.":
-        PYTHONPATH="$PWD/src" python3 -m unittest <dotted-module-path> -q
+        ./bin/py -m unittest <dotted-module-path> -q
       Confirm the "Ran N tests" line appears and the run is OK — an exit code
       alone is not evidence the suite executed. Up to 3 fix cycles per file for
       breakage in the new/rewritten tests only. Never weaken an assertion.

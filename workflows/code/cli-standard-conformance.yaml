@@ -216,7 +216,7 @@ stages:
         tests/calendars_tests). Resolve each by looking, not by assuming.
 
       Step 4 — run it and write results.
-        PYTHONPATH="$PWD/src" python3 {workspace}/validation/audit_cli_standard.py \
+        ./bin/py {workspace}/validation/audit_cli_standard.py \
           > {workspace}/validation/conformance.json
 
         Copy the script to {workspace}/validation/ so verify-conformance re-runs
@@ -421,7 +421,7 @@ stages:
       backwards-compatible re-export, alias, or shim behind.
 
       Verify per app that the capsule is unchanged where it should be:
-        PYTHONPATH="$PWD/src" python3 -c "import <app>.__main__ as m; m.main(['--agentic'])"
+        ./bin/py -c "import <app>.__main__ as m; m.main(['--agentic'])"
       The fallback only fires on failure, so a correct refactor leaves normal
       output byte-identical. If output CHANGES, you have broken something.
     agent:
@@ -519,7 +519,7 @@ stages:
       is not a refactor.
 
       Verify rather than assume: run
-        PYTHONPATH="$PWD/src" python3 -c "import mail.llm_cli as m; print(hasattr(m,'CONFIG'))"
+        ./bin/py -c "import mail.llm_cli as m; print(hasattr(m,'CONFIG'))"
       If that prints False, the exemption holds — record it and move on.
       Only if it prints True should you reconsider adoption.
 
@@ -558,7 +558,7 @@ stages:
       criteria:
         - >-
           Re-run the byte-identical audit script:
-          PYTHONPATH="$PWD/src" python3 {workspace}/validation/audit_cli_standard.py
+          ./bin/py {workspace}/validation/audit_cli_standard.py
           > {workspace}/validation/conformance-after.json
           Do NOT reimplement or edit the script — re-running a DIFFERENT script
           would not be a verification.
