@@ -1,0 +1,18 @@
+# Bulk tool-generated rewrites (ruff format / ruff --fix) for git blame to skip.
+# GitHub's blame view reads this file automatically. Locally, run once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+#
+# Rule: list a commit when nearly all of it is tool output. Lines a listed
+# commit *added* still blame to it (git has no older version to hand them
+# to); only lines it *modified* move to the prior commit. So a hand edit is
+# misattributed only if it changed an existing line. Name those below.
+
+# style: ruff-format test_core_github_paginate.py (#505)
+a09d89f5a6fcac4f32c27dfbd325366cf291c3af
+
+# chore(lint): configure ruff rules, auto-fix, ruff format, pre-commit hook (#489)
+# ~33k reformatted lines over 1166 files. Its hand edits are almost all new
+# lines (ruff.toml, .githooks/pre-commit, CLAUDE.md/Makefile additions) and
+# keep #489 as author. Misattributed: the Makefile `hooks:` echo line, and 98
+# lines where #489 only appended `# fmt: skip` to existing code.
+096b195f085300c7152d57479c6ff5e9a3bb7f86
