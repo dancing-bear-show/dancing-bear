@@ -243,6 +243,26 @@ def _reorg_build_profile(
     return result.returncode
 
 
+_INSTALL_TAIL_LINES = 10
+_INSTALL_FAILURE_HINTS = (
+    "Possible causes (not detected):\n"
+    "  - device locked or asleep: unlock it and retry\n"
+    "  - an unapproved profile already pending: Settings -> General -> "
+    "VPN & Device Management"
+)
+
+
+def _report_install_failure(output: str, returncode: int) -> None:
+    """Print the tail of cfgutil's output plus hedged causes.
+
+    cfgutil often gives no detail, so the causes are hints, not detected facts.
+    """
+    tail = "\n".join(output.strip().splitlines()[-_INSTALL_TAIL_LINES:])
+    print(f"cfgutil output: {tail or '(none)'}", file=sys.stderr)
+    print(f"Error: cfgutil install-profile failed (rc={returncode})", file=sys.stderr)
+    print(_INSTALL_FAILURE_HINTS, file=sys.stderr)
+
+
 def _reorg_install(dry_run: bool, no_install: bool, out_profile: Path, udid: str) -> int:
     """Step 4: copy profile to device."""
     print("=== reorg: step 4/4 — install profile ===")
@@ -293,9 +313,7 @@ def _reorg_install(dry_run: bool, no_install: bool, out_profile: Path, udid: str
             "tap the pending profile -> Install."
         )
         return 0
-    # Genuine failure: surface cfgutil's actual output for diagnosis.
-    print(combined, end="", file=sys.stderr)
-    print(f"Error: cfgutil install-profile failed (rc={result.returncode})", file=sys.stderr)
+    _report_install_failure(combined, result.returncode)
     return result.returncode
 
 
