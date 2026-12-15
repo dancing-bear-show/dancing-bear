@@ -197,6 +197,11 @@ class MergePlan:
         }
 
 
+# Platform prefixes span every kind of app (Music, Health, Calendar...), so
+# sharing one says nothing about which folder an app belongs in.
+_PLATFORM_PREFIXES = frozenset({"com.apple"})
+
+
 def _vendor_prefix(bundle_id: str) -> str:
     """Return the first two dot segments of a bundle ID (e.g. "com.google")."""
     return ".".join(bundle_id.split(".")[:2])
@@ -220,6 +225,8 @@ def _vendor_folder(bundle_id: str, members: Mapping[str, list[str]], exclude: st
     Ties break alphabetically so the result is deterministic.
     """
     prefix = _vendor_prefix(bundle_id)
+    if prefix in _PLATFORM_PREFIXES:
+        return None
     scores: Counter[str] = Counter()
     for name, apps in _candidates(members, exclude).items():
         shared = sum(1 for a in apps if a != bundle_id and _vendor_prefix(a) == prefix)
@@ -302,11 +309,18 @@ def _collect_layout_ids(layout: dict[str, Any]) -> list[str]:
 
 
 def _collect_plan_ids(plan: dict[str, Any]) -> list[str]:
-    """Collect all bundle IDs from a plan dict (dock + pins + folder members)."""
+    """Collect all bundle IDs from a plan dict.
+
+    dock + pins + folder members + loose apps on pages >= 2 (page 1's loose
+    apps are the pins, so they are not counted twice).
+    """
     ids: list[str] = list(plan.get("dock") or [])
     ids.extend(plan.get("pins") or [])
     for apps in (plan.get("folders") or {}).values():
         ids.extend(bid for bid in apps if bid)
+    for key, spec in (plan.get("pages") or {}).items():
+        if str(key) != "1":
+            ids.extend(bid for bid in ((spec or {}).get("apps") or []) if bid)
     return ids
 
 
@@ -398,13 +412,16 @@ def _file_apps_into_folders(
     keep_set: set[str],
     acc: _FolderAccumulator,
 ) -> None:
-    """Distribute apps from to_file into acc.folders_by_name in place."""
+    """Distribute apps from to_file into acc.folders_by_name in place.
+
+    Scores against a snapshot of the folders taken before filing, so where an
+    app lands never depends on which apps were filed before it.
+    """
+    snapshot = {name: list(apps) for name, apps in acc.folders_by_name.items()}
     for bid in to_file:
         if bid in keep_set:
             continue
-        target = classify_to_folder(
-            bid, acc.existing_folders, fallback="Misc", members=acc.folders_by_name
-        )
+        target = classify_to_folder(bid, acc.existing_folders, fallback="Misc", members=snapshot)
         if target not in acc.folders_by_name:
             acc.folders_by_name[target] = []
             acc.folder_page[target] = acc.default_page

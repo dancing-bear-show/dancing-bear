@@ -19,6 +19,7 @@ from core.pipeline import (
 )
 
 from .helpers import load_layout, read_lines_file, read_yaml, write_yaml
+from .layout_merge import verify_conservation
 from .layout_normalize import to_yaml_export
 from .layout_plan_scaffold import checklist_from_plan, scaffold_plan
 from .layout_restore import restore_plan
@@ -173,7 +174,9 @@ class PlanProcessor(SafeProcessor[PlanRequest, PlanResult]):
     def _process_safe(self, payload: PlanRequest) -> PlanResult:
         layout = load_layout(payload.layout, payload.backup)
         if payload.faithful:
-            plan = restore_plan(to_yaml_export(layout)).to_dict()
+            export = to_yaml_export(layout)
+            plan = restore_plan(export).to_dict()
+            verify_conservation(export, plan)
             return PlanResult(document=plan, out_path=payload.out_path, kind="restore")
         return PlanResult(document=scaffold_plan(layout), out_path=payload.out_path)
 

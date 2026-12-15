@@ -258,7 +258,7 @@ def _report_install_failure(output: str, returncode: int) -> None:
     cfgutil often gives no detail, so the causes are hints, not detected facts.
     """
     tail = "\n".join(output.strip().splitlines()[-_INSTALL_TAIL_LINES:])
-    print(f"cfgutil output: {tail or '(none)'}", file=sys.stderr)
+    print(f"cfgutil output:\n{tail or '(none)'}", file=sys.stderr)
     print(f"Error: cfgutil install-profile failed (rc={returncode})", file=sys.stderr)
     print(_INSTALL_FAILURE_HINTS, file=sys.stderr)
 

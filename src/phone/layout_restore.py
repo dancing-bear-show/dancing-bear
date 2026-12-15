@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 from .layout_merge import MergePlan
@@ -30,7 +31,13 @@ def restore_plan(layout: dict[str, Any]) -> MergePlan:
         apps = [b for b in (page.get("apps") or []) if b]
         names: list[str] = []
         for folder in page.get("folders") or []:
-            name = _unique_name(folder.get("name") or "Folder", set(plan.folders))
+            original = folder.get("name") or "Folder"
+            name = _unique_name(original, set(plan.folders))
+            if name != original:
+                print(
+                    f"Warning: duplicate folder {original!r} on page {idx} renamed to {name!r}",
+                    file=sys.stderr,
+                )
             plan.folders[name] = [b for b in (folder.get("apps") or []) if b]
             names.append(name)
         plan.pages[idx] = {"apps": apps, "folders": names}

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
 from phone.cli.cmd_layout import cmd_plan
+from phone.layout_merge import verify_conservation
 from phone.layout_restore import restore_plan
 from phone.profile import MobileConfigOptions, build_mobileconfig
 from tests.phone_tests.cli.fixtures import make_args
@@ -55,6 +58,24 @@ class TestRestorePlan(unittest.TestCase):
         self.assertEqual(plan["pages"]["2"]["folders"], ["Banks", "Camera"])
         self.assertEqual(plan["pages"]["3"]["folders"], ["Banks (2)"])
         self.assertEqual(plan["folders"]["Banks (2)"], ["com.b2.a"])
+
+    def test_duplicate_folder_rename_warns(self):
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            restore_plan(EXPORT)
+        self.assertIn("duplicate folder 'Banks' on page 3 renamed to 'Banks (2)'", err.getvalue())
+
+    def test_no_warning_without_duplicates(self):
+        export = {"dock": [], "pages": [{"apps": [], "folders": [{"name": "A", "apps": ["x"]}]}]}
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            restore_plan(export)
+        self.assertEqual(err.getvalue(), "")
+
+    def test_conservation_counts_loose_apps_on_later_pages(self):
+        plan = restore_plan(EXPORT).to_dict()
+        verify_conservation(EXPORT, plan)  # loose page-2 apps must be counted
+        plan["pages"]["2"]["apps"].remove("com.p2.loose1")
+        with self.assertRaises(ValueError):
+            verify_conservation(EXPORT, plan)
 
     def test_round_trip_through_profile_build(self):
         plan = restore_plan(EXPORT).to_dict()

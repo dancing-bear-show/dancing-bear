@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 from phone.layout_merge import (
     MergePlan,
@@ -393,6 +394,45 @@ class TestClassifyLearnsFromFolders(unittest.TestCase):
         folders = {"Banks": ["com.td.bank"], "Work": ["com.slack"], "Misc": []}
         result = classify_to_folder("com.google.Docs", set(folders), members=folders)
         self.assertEqual(result, "Work")
+
+    def test_platform_prefix_does_not_shadow_override(self):
+        # "Apple" holds the most com.apple apps, but com.apple is a platform
+        # prefix: the curated override (tv -> Media) must still win.
+        folders = {
+            "Apple": ["com.apple.Maps", "com.apple.Home", "com.apple.calculator"],
+            "Media": ["com.apple.Music"],
+            "Misc": [],
+        }
+        result = classify_to_folder("com.apple.tv", set(folders), members=folders)
+        self.assertEqual(result, "Media")
+
+    def test_non_platform_vendor_still_matches(self):
+        folders = {"Apple": ["com.apple.Maps"], "Adobe": ["com.adobe.scan"], "Misc": []}
+        result = classify_to_folder("com.adobe.Reader", set(folders), members=folders)
+        self.assertEqual(result, "Adobe")
+
+    def test_filing_scores_against_pre_filing_snapshot(self):
+        layout = {
+            "dock": [],
+            "pages": [
+                {"apps": [], "folders": [{"name": "Banks", "apps": ["com.td.bank"]}]},
+                {"apps": ["com.td.one", "com.td.two"], "folders": []},
+            ],
+        }
+        seen: list[dict[str, list[str]]] = []
+        real = classify_to_folder
+
+        def spy(bid, existing, fallback="Misc", members=None):
+            seen.append({k: list(v) for k, v in (members or {}).items()})
+            return real(bid, existing, fallback=fallback, members=members)
+
+        with mock.patch("phone.layout_merge.classify_to_folder", side_effect=spy):
+            plan = merge_folders(layout)
+        self.assertEqual(len(seen), 2)
+        # The second call must not see the first app already filed.
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual(seen[1]["Banks"], ["com.td.bank"])
+        self.assertEqual(plan.folders["Banks"], ["com.td.bank", "com.td.one", "com.td.two"])
 
     def test_vendor_tie_is_alphabetical(self):
         folders = {"Zed": ["com.acme.a"], "Alpha": ["com.acme.b"], "Misc": []}
