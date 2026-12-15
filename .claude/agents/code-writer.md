@@ -42,7 +42,7 @@ You are a code implementation agent for dancing-bear, a personal-assistant CLI s
 
 ## After Making Changes
 
-- Run domain tests: `PYTHONPATH="$PWD/src" python3 -m unittest discover tests/<domain>_tests/ -v`
+- Run domain tests: `./bin/py -m unittest discover tests/<domain>_tests/ -v`
   Never a bare unittest run — in a worktree an inherited PYTHONPATH resolves
   imports to the **main checkout**, so tests pass against unmodified code. That false
   green is indistinguishable from a real one.

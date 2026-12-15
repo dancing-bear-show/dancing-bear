@@ -1031,8 +1031,8 @@ stages:
 
       Your agent definition (.claude/agents/thread-fixer.md) governs the rest:
       fix only what each thread asked, cover new behaviour on both happy and sad
-      paths, run the narrowest relevant test with PYTHONPATH set to this
-      checkout, and never reply to or resolve a thread.
+      paths, run the narrowest relevant test via ./bin/py (this
+      checkout), and never reply to or resolve a thread.
 
       When a thread is is_outdated its line is null — locate the code by the
       comment's description, and report action "moot" if it is genuinely gone
@@ -1483,7 +1483,7 @@ stages:
       .claude/, or any .envrc. Your agent definition
       (.claude/agents/thread-fixer.md) governs the rest: cover the fix on
       happy and sad paths and run the narrowest relevant test with
-      PYTHONPATH set to this checkout.
+      ./bin/py (this checkout).
 
       Write ONE result file per thread entry to
       {workspace}/outputs/refixes/<file_id>.json, in the same schema as a

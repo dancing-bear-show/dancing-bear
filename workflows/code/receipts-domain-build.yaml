@@ -1268,7 +1268,7 @@ stages:
         This one OPENS a PDF, so it needs fitz and therefore the venv --
         unlike the dependency-free import checks elsewhere.  It runs in
         integration-review, after the fixture stage bootstrapped .venv.
-        PYTHONPATH="$(pwd)/src" .venv/bin/python -c \
+        ./bin/py -c \
           "from receipts.extract import extract; \
            r = extract('tests/receipts_fixtures/jane_zero.pdf'); \
            print('total:', r.total); \
@@ -1591,7 +1591,7 @@ stages:
         `unittest ... | grep | head` returns 0 even when the tests fail --
         a red suite would be recorded as a pass.  Capture the status first:
 
-        PYTHONPATH="$(pwd)/src" .venv/bin/python -m unittest discover \
+        ./bin/py -m unittest discover \
           -s tests -t . -p "test_*.py" -v > /tmp/receipts-new-tests.log 2>&1; status=$?
         grep -E "test_pdf_read|test_models|test_sidecar|test_parsers|test_extract|OK|FAIL|ERROR" /tmp/receipts-new-tests.log | head -60
         echo "UNITTEST_EXIT=$status"
@@ -1649,7 +1649,7 @@ stages:
         parameter: a real receipt carries a patient name and a clinician, and
         the fixtures already cover every shape this workflow parses.
 
-          PYTHONPATH="$(pwd)/src" .venv/bin/python -c "
+          ./bin/py -c "
           from core.pdf_read import PdfDocument
           doc = PdfDocument('tests/receipts_fixtures/jane_clinic.pdf')
           png = doc.render_png(page=0, dpi=72)

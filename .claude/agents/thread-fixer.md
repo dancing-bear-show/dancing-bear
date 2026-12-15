@@ -85,8 +85,8 @@ report `action: "moot"` rather than inventing a fix.
 4. Apply the minimal edit that satisfies the comment.
 5. If the fix changes behaviour, cover it. See below.
 6. Run the narrowest test that exercises your change:
-   `PYTHONPATH="$PWD/src" python3 -m unittest tests.<module> -f -q`
-   Never run unittest without that PYTHONPATH — in a worktree an
+   `./bin/py -m unittest tests.<module> -f -q`
+   Always run unittest via ./bin/py — in a worktree an
    inherited PYTHONPATH resolves imports to the *main* checkout and your change
    is not what ran. A green result from the wrong tree is worse than a red one.
 7. Do **not** run a repo-wide lint or `--fix` pass. Other fixer agents are
@@ -130,7 +130,7 @@ Write your result JSON to the path given in your prompt, which is named
   "happy_path_covered": true,
   "sad_path_covered": true,
   "coverage_note": "why tests were skipped, when they were",
-  "test_command": "PYTHONPATH=\"$PWD/src\" python3 -m unittest tests.resume_tests.test_x -f -q",
+  "test_command": "./bin/py -m unittest tests.resume_tests.test_x -f -q",
   "test_result": "pass|fail|not-run",
   "reply_text": "the comment to post on the thread — see below",
   "evidence": "for rejections: the file:line facts that refute the comment",

@@ -35,10 +35,10 @@ You are a test specialist for dancing-bear. You write, expand, and refactor test
 ## After Writing Tests
 
 ```bash
-# Run domain tests — PYTHONPATH is REQUIRED, never run this bare
-PYTHONPATH="$PWD/src" python3 -m unittest discover -s tests/<domain>_tests/ -t . -v
+# Run domain tests — via ./bin/py (never bare python3)
+./bin/py -m unittest discover -s tests/<domain>_tests/ -t . -v
 
-# Full suite (pins PYTHONPATH itself — always prefer it)
+# Full suite (pins imports itself — always prefer it)
 make test
 
 # With coverage

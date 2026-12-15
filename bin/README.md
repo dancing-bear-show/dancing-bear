@@ -41,7 +41,9 @@ Docs should lead with the short name (e.g. `./bin/mail`, not `./bin/mail-assista
 
 `llm`, `path-guard`, `ios-install-profile`, `ios-p12-to-der`, `ios-setup-device`, `ios-pages-sync`, `ios-hotlabel`, `ios-use-device`, `ios-verify-layout`, `ios-identity-verify`, `ios-iconmap-refresh`, `ios-push-layout`, `phone-profile-refresh`, `mail-assistant-auth`, `setup_venv`, `uuidgen-pair`, `apply-calendar-locations`, `reminders-off-sweep`
 
-Also standalone, and absent from the `manual:` list: `pr-assistant`, `worker-install-launchd`, `worker-wait`, `bootstrap`, `bootstrap-otel`.
+Also standalone, and absent from the `manual:` list: `pr-assistant`, `worker-install-launchd`, `worker-wait`, `bootstrap`, `bootstrap-otel`, `py`.
+
+`py` runs `.venv/bin/python` with `PYTHONPATH` replaced by this checkout's `src/` (the Makefile's `RUNPY` contract). Use `./bin/py -m unittest ...` / `./bin/py -c ...` instead of a hand-typed `PYTHONPATH="$PWD/src" python3 ...`, which worktree-isolated Claude Code sessions refuse.
 
 ## Usage
 

@@ -69,7 +69,7 @@ Generated output lands outside the checkout (`src/core/paths.py`): `--out-dir`, 
 
 ```bash
 make test
-# or: PYTHONPATH="$PWD/src" python3 -m unittest discover -s tests
+# or: ./bin/py -m unittest discover -s tests
 ```
 
 Never run bare `python3 -m unittest` in a worktree — an inherited `PYTHONPATH` silently

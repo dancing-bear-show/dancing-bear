@@ -71,7 +71,7 @@ Development Rules (avoid)
 
 Activation Policy (Recommended)
 - At the start of a work session, run unit tests to establish current health when making code changes:
-  - Use `make test` (pins `PYTHONPATH` to the checkout). Never run bare `python3 -m unittest` in a worktree — an inherited `PYTHONPATH` silently resolves imports to the main checkout and produces false greens. Fallback: `PYTHONPATH="$PWD/src" python3 -m unittest discover -s tests`.
+  - Use `make test` (pins `PYTHONPATH` to the checkout). Never run bare `python3 -m unittest` in a worktree — an inherited `PYTHONPATH` silently resolves imports to the main checkout and produces false greens. Fallback: `./bin/py -m unittest discover -s tests`.
 - If any tests fail, immediately create an execution plan (via the plan tool) to fix them:
   - Steps should include: reproduce failure locally; isolate scope; implement minimal, surgical fix; re-run targeted tests; re-run full suite.
   - Keep fixes focused; do not change unrelated code or public CLI behavior.
@@ -171,7 +171,7 @@ File-First Credentials (Preferred)
 
 Code Quality & Testing
 - Linting: `~/.qlty/bin/qlty check <path>` (ruff + bandit + complexity metrics)
-- Tests: `make test` (preferred). Fallback in non-worktree: `PYTHONPATH="$PWD/src" python3 -m unittest discover -s tests`. Never bare `python3 -m unittest` in a worktree.
+- Tests: `make test` (preferred). Fallback in non-worktree: `./bin/py -m unittest discover -s tests`. Never bare `python3 -m unittest` in a worktree.
 - Coverage: `make cov` (or `make cov-html`)
 - CI: `.github/workflows/ci.yml` runs qlty checks + tests with coverage on push/PR
 - Add targeted tests only for new CLI surfaces/behaviors
