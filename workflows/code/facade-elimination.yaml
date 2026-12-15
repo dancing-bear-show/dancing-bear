@@ -67,7 +67,7 @@ stages:
 
       Step 1 — run the detector.
         The detector already exists and is validated:
-          PYTHONPATH="$PWD/src" python3 workflows/code/scripts/detect_facades.py \
+          ./bin/py workflows/code/scripts/detect_facades.py \
             > {workspace}/analysis/facades.json
         Env overrides: INCLUDE_INIT={include_init}  DOMAINS={domains}
 
@@ -444,7 +444,7 @@ stages:
           e. git rm the facade file.
 
           f. Smoke-check each rewritten caller module imports cleanly:
-               PYTHONPATH="$PWD/src" python3 -c "import <caller_module>"
+               ./bin/py -c "import <caller_module>"
 
       Step 3 — never do these:
         - Do not rename any symbol. This workflow only moves import statements.
@@ -496,7 +496,7 @@ stages:
     description: >
       Confirm the test suite still passes after every facade removal.
 
-      CRITICAL — always use `make test` or an explicit PYTHONPATH. A bare
+      CRITICAL — always use `make test` or `./bin/py -m unittest ...`. A bare
       unittest run in a worktree can resolve mail/core/worker to the
       MAIN checkout's source via an inherited PYTHONPATH, producing a false
       green against unmodified code. That failure mode is invisible: the run
@@ -519,7 +519,7 @@ stages:
           - tests/<domain>_tests/  else  tests/<domain>/  else
             flat tests/test_<domain>*.py
         Run:
-          PYTHONPATH="$PWD/src" python3 -m unittest discover -s <resolved_dir> -t . -p "test_*.py" -q 2>&1
+          ./bin/py -m unittest discover -s <resolved_dir> -t . -p "test_*.py" -q 2>&1
 
       Step 4 — fix failures, up to 3 cycles per domain:
         - ImportError / ModuleNotFoundError naming a deleted facade: a call site
@@ -568,7 +568,7 @@ stages:
       and no new facade was introduced as a replacement.
 
       Step 1 — re-run the SAME detector script from discover-facades:
-        PYTHONPATH="$PWD/src" python3 {workspace}/analysis/detect_facades.py \
+        ./bin/py {workspace}/analysis/detect_facades.py \
           > {workspace}/validation/facades-after.json
         Use the copy in the workspace, not a fresh implementation — an
         independently rewritten detector would not be comparable to the before set.
@@ -589,7 +589,7 @@ stages:
         when the patch executes. For each patch_target recorded in
         analysis/facades.json, resolve its NEW string and confirm the attribute
         exists:
-          PYTHONPATH="$PWD/src" python3 -c "import importlib; m=importlib.import_module('<mod>'); assert hasattr(m,'<attr>'), '<mod>.<attr> missing'"
+          ./bin/py -c "import importlib; m=importlib.import_module('<mod>'); assert hasattr(m,'<attr>'), '<mod>.<attr> missing'"
 
       Step 4 — confirm public CLI surfaces are intact:
         make bin-wrappers-check
@@ -675,7 +675,7 @@ stages:
       Step 4 — fix test failures.
         For each FAIL domain, re-run using the Test Dir recorded in
         test-results.md — do NOT re-derive the path:
-          PYTHONPATH="$PWD/src" python3 -m unittest discover -s <recorded_dir> -t . -q 2>&1
+          ./bin/py -m unittest discover -s <recorded_dir> -t . -q 2>&1
         Up to 2 further fix cycles per domain. Re-run `make test` after each.
 
       Step 5 — handle any regression facade.

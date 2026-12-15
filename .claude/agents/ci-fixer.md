@@ -16,8 +16,8 @@ You are a CI failure specialist for dancing-bear. You diagnose GitHub Actions CI
 # Run full test suite
 make test
 
-# Run specific domain — PYTHONPATH is REQUIRED, never run this bare
-PYTHONPATH="$PWD/src" python3 -m unittest discover tests/<domain>_tests/ -v
+# Run specific domain — via ./bin/py (never bare python3)
+./bin/py -m unittest discover tests/<domain>_tests/ -v
 
 # Lint check
 make lint
@@ -43,7 +43,7 @@ Two silent-pass traps — both look identical to a green run:
 2. **Read the failing test**: Understand what it asserts
 3. **Read the source code**: Find the root cause
 4. **Fix the root cause**: Edit source or test as appropriate
-5. **Run locally**: `PYTHONPATH="$PWD/src" python3 -m unittest tests.<domain>_tests.test_<file> -v`
+5. **Run locally**: `./bin/py -m unittest tests.<domain>_tests.test_<file> -v`
 6. **Run full suite**: `make test`
 
 ## Common Failure Patterns

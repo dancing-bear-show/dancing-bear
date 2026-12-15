@@ -54,7 +54,7 @@ Never mutate state without first staging and previewing:
 
 ## 7. Testing
 
-- Framework: `unittest` (not pytest); run with `make test` — never a bare unittest run in a worktree (inherited `PYTHONPATH` resolves imports to the main checkout and yields false greens). Fallback: `PYTHONPATH="$PWD/src" python3 -m unittest discover -s tests -t .`
+- Framework: `unittest` (not pytest); run with `make test` — never a bare unittest run in a worktree (inherited `PYTHONPATH` resolves imports to the main checkout and yields false greens). Fallback: `./bin/py -m unittest discover -s tests -t .`
 - Coverage: `make cov` (or `make cov-html`)
 - Patch where the name is **used**, not where it's **defined**
 - Use factories/fakes from `tests/fakes/`; never construct API response dicts manually
@@ -130,7 +130,7 @@ nearly all avoidable.
 - **Relative paths break after `cd`.** `tests/fixtures.py` and `concerns/*.md` exist at
   the worktree root; they 404 only because an agent had `cd`-ed into a subdirectory.
   Anchor to the root or don't `cd` at all.
-- **Imports need `PYTHONPATH="$PWD/src"`** — the single largest error class
+- **Run Python via `./bin/py`** (imports must resolve to this checkout) — the single largest error class
   (542 `ModuleNotFoundError`, ~2M tokens burned).
 
 ## 13. Writing Standards

@@ -747,7 +747,7 @@ stages:
       Do NOT add new public symbols not in the spec.
 
       At the end run, from the repo root:
-        PYTHONPATH="$PWD/src" python3 -m unittest discover -s "{test_path}" -t . -q > "{workspace}/outputs/tighten-tests.log" 2>&1; echo "EXIT=$?"; grep -E "^Ran [0-9]+ tests" "{workspace}/outputs/tighten-tests.log" || echo "WARNING: no Ran N tests line"; tail -5 "{workspace}/outputs/tighten-tests.log"
+        ./bin/py -m unittest discover -s "{test_path}" -t . -q > "{workspace}/outputs/tighten-tests.log" 2>&1; echo "EXIT=$?"; grep -E "^Ran [0-9]+ tests" "{workspace}/outputs/tighten-tests.log" || echo "WARNING: no Ran N tests line"; tail -5 "{workspace}/outputs/tighten-tests.log"
       Record pass/fail in the summary from the exit code and the Ran N tests line -- do not block
       on test failures here (the run-tests stage owns the gate).
     agent:
@@ -969,8 +969,8 @@ stages:
         make test > "{workspace}/outputs/verify-test.log" 2>&1; echo "EXIT=$?"; grep -E "^Ran [0-9]+ tests" "{workspace}/outputs/verify-test.log" || echo "FAIL: no Ran N tests line"
 
       Step 5 — coverage (source files only via --include=, same as run-tests):
-        PYTHONPATH="$PWD/src" python3 -m coverage run --include=<comma-joined source_files list> -m unittest discover -s "{test_path}" -t . -q
-        PYTHONPATH="$PWD/src" python3 -m coverage json --include=<comma-joined source_files list> -o {workspace}/outputs/verify-coverage.json
+        ./bin/py -m coverage run --include=<comma-joined source_files list> -m unittest discover -s "{test_path}" -t . -q
+        ./bin/py -m coverage json --include=<comma-joined source_files list> -o {workspace}/outputs/verify-coverage.json
         Read verify-coverage.json totals.percent_covered. Gate: pct >= {coverage_threshold}.
         If coverage json exits non-zero (e.g. "No data to report"), treat as a gate
         failure with the message from coverage json output -- do not silently leave pct at 0.

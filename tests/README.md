@@ -22,7 +22,7 @@ make check-env
 Use `make test`, or set the path explicitly:
 
 ```bash
-PYTHONPATH="$PWD/src" python3 -m unittest discover -s tests
+./bin/py -m unittest discover -s tests
 ```
 
 `make check-env` verifies imports resolve to the current checkout and fails loudly if not. This applies to subagents too.

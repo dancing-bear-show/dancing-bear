@@ -48,6 +48,14 @@ class TestPythonNotIsolated(_RuleCase):
         desc = 'Run:\n\n  PYTHONPATH="$PWD/src" python3 -m unittest tests.workflow_tests -v\n'
         self.assert_silent(_workflow(_stage(desc)))
 
+    def test_bin_py_is_silent(self) -> None:
+        for command in (
+            "./bin/py -m unittest tests.workflow_tests -v",
+            "./bin/py tools/run_checks",
+        ):
+            with self.subTest(command=command):
+                self.assert_silent(_workflow(_stage(f"Run:\n\n  {command}\n")))
+
     def test_prose_is_silent(self) -> None:
         self.assert_silent(_workflow(_stage("Run:\n\n  python3 is required for this step\n")))
 

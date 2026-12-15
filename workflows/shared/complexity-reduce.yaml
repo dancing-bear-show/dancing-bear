@@ -84,10 +84,10 @@ stages:
       Reduce cognitive complexity for every file listed in {targets_file}
       for group {group}.
 
-      IMPORTANT — set PYTHONPATH explicitly before any python3 command:
-        export PYTHONPATH="$(pwd)/src"
+      IMPORTANT — run every Python command via `./bin/py` (imports must resolve to
+      this checkout).
       This repo's venv may be editable-installed against a different worktree;
-      without this override you can silently import stale modules from another
+      without it you can silently import stale modules from another
       checkout and chase false failures.
 
       Step 1 — read the target list:
@@ -214,7 +214,7 @@ stages:
            original score is a valid outcome; a silently broken one is not.
 
         d. After each file, confirm it still imports:
-             PYTHONPATH="$PWD/src" python3 -c "import <module_path>" 2>&1
+             ./bin/py -c "import <module_path>" 2>&1
            Derive module_path from the path relative to src/: strip the src/
            prefix, replace / with ., strip .py.
 
@@ -256,7 +256,7 @@ stages:
           - else tests/test_{group}*.py at top level
           - else note "no tests for {group}"
         Run:
-          PYTHONPATH="$(pwd)/src" python3 -m unittest discover -s <test_dir> -t . -p "test_*.py" -q 2>&1
+          ./bin/py -m unittest discover -s <test_dir> -t . -p "test_*.py" -q 2>&1
         Fix anything you broke before writing the summary.
 
       Step 5 — write {workspace}/outputs/reduce-summary.md:
@@ -291,17 +291,17 @@ stages:
       Confirm the reductions in group {group} broke nothing, locally or
       elsewhere in the tree.
 
-      IMPORTANT: export PYTHONPATH="$(pwd)/src" before every test command.
+      IMPORTANT: run every Python command via `./bin/py`.
 
       Step 1 — re-run this group's suite:
         Read {workspace}/outputs/reduce-summary.md for the files touched.
         Resolve the test directory as in the reduce stage and run:
-          PYTHONPATH="$(pwd)/src" python3 -m unittest discover -s <test_dir> -t . -p "test_*.py" -q 2>&1
+          ./bin/py -m unittest discover -s <test_dir> -t . -p "test_*.py" -q 2>&1
         Record the resolved test dir in the results table — later stages reuse
         this exact path rather than re-deriving it.
 
       Step 2 — run the full suite to catch cross-group regressions:
-        PYTHONPATH="$(pwd)/src" python3 -m unittest discover -s tests -t . -q 2>&1 | tail -20
+        ./bin/py -m unittest discover -s tests -t . -q 2>&1 | tail -20
         A refactor in one directory can break another directory's mocks, so
         the full suite is required even though this workflow is scoped to one
         group.
@@ -347,7 +347,7 @@ stages:
     validation:
       strategy: deliverable
       criteria:
-        - Full unittest discover (with PYTHONPATH=src) exits 0
+        - Full unittest discover (via ./bin/py) exits 0
         - No test file was created, deleted, or had its logic changed. For
           groups with no split entries, git diff --name-only -- tests/ prints
           nothing; for split entries, the only permitted test change is a
@@ -373,8 +373,7 @@ stages:
       re-export layer, a missed call site is a hard runtime failure with no
       safety net.
 
-      IMPORTANT: every inline import check below carries a
-      PYTHONPATH="$PWD/src" prefix. Keep it on each one.
+      IMPORTANT: every inline import check below is run via `./bin/py`. Keep it on each one.
 
       Step 1 — enumerate what changed:
         Read {workspace}/outputs/reduce-summary.md.
@@ -384,12 +383,12 @@ stages:
 
       Step 2 — import every touched module:
         For each modified or created .py file:
-          PYTHONPATH="$PWD/src" python3 -c "import <module_path>" 2>&1
+          ./bin/py -c "import <module_path>" 2>&1
 
       Step 3 — export parity against git HEAD:
         For each touched file, confirm no public symbol vanished:
           a. git show HEAD:<path> | grep -n "^class \|^def "
-          b. PYTHONPATH="$PWD/src" python3 -c "import <m>; print([n for n in dir(<m>) if not n.startswith('_')])"
+          b. ./bin/py -c "import <m>; print([n for n in dir(<m>) if not n.startswith('_')])"
           c. Any pre-existing public symbol now missing from the module and
              not relocated-with-call-sites-updated is a regression.
         If the file declared __all__, confirm it still resolves.
@@ -488,7 +487,7 @@ stages:
         certified call-site parity, so any mutation here invalidates
         callsite-check.json. If (and only if) --fix changed any file:
           a. Re-run the import smoke check for each mutated module:
-               PYTHONPATH="$(pwd)/src" python3 -c "import <module_path>"
+               ./bin/py -c "import <module_path>"
           b. Re-run the string-table sweep from validate-callsites Step 4b for
              any module path that moved.
           c. Set "callsite_evidence_refreshed": true in recheck.json and list
@@ -528,7 +527,7 @@ stages:
         threshold is not.
 
       Step 3 — full suite once more:
-        PYTHONPATH="$(pwd)/src" python3 -m unittest discover -s tests -t . -q 2>&1
+        ./bin/py -m unittest discover -s tests -t . -q 2>&1
 
       Step 4 — write {workspace}/validation/recheck.json:
         {

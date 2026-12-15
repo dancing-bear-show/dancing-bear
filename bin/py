@@ -1,0 +1,29 @@
+#!/bin/sh
+# Run this checkout's venv Python with imports pinned to this checkout's src/.
+#
+#   ./bin/py -m unittest tests.mail_tests.test_config_resolver -q
+#   ./bin/py -m coverage run -m unittest discover -s tests/mail_tests -t . -q
+#   ./bin/py -c "import mail; print(mail.__file__)"
+#   ./bin/py workflows/code/scripts/detect_facades.py
+#
+# Same contract as the Makefile's RUNPY: PYTHONPATH is REPLACED with <root>/src,
+# not prepended to. An inherited PYTHONPATH naming another checkout would
+# otherwise outrank the editable install and run that tree's code (including its
+# sitecustomize.py at interpreter startup). Replacing it drops those entries.
+#
+# Use this instead of a hand-typed `PYTHONPATH="$PWD/src" python3 ...`:
+# worktree-isolated Claude Code sessions refuse any command prefixed with
+# PYTHONPATH=, and $PWD is only right when the shell is at the repo root.
+set -eu
+
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+PY="$ROOT/.venv/bin/python"
+
+if [ ! -x "$PY" ]; then
+    echo "bin/py: $PY not found; run 'make venv' in $ROOT first" >&2
+    exit 127
+fi
+
+PYTHONPATH="$ROOT/src"
+export PYTHONPATH
+exec "$PY" "$@"

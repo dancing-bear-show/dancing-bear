@@ -112,7 +112,7 @@ Rules:
 5. Verify with `make test` (pins PYTHONPATH to this checkout). NEVER run bare
    unittest — an inherited PYTHONPATH silently resolves imports to
    the MAIN checkout and produces a false green. Fallback:
-       PYTHONPATH="$PWD/src" python3 -m unittest discover -s tests -t .
+       ./bin/py -m unittest discover -s tests -t .
 6. Do not rename test classes (preserves git blame).
 7. Do not touch bin/* entry points.
 """
@@ -173,7 +173,7 @@ make test
 make lint
 
 # The old module must be GONE, and the new ones importable
-PYTHONPATH="$PWD/src" python3 -c "
+./bin/py -c "
 import importlib
 for m in ['<domain>.<submodule_a>', '<domain>.<submodule_b>']:
     importlib.import_module(m)
@@ -187,7 +187,7 @@ except ModuleNotFoundError:
 # No facade slipped through. The script takes NO positional arguments — it
 # scopes via the DOMAINS env var, as a bare package name (no trailing slash).
 # Passing a path is silently ignored and scans the whole repo.
-DOMAINS=<domain> PYTHONPATH="$PWD/src" python3 workflows/code/scripts/detect_facades.py
+DOMAINS=<domain> ./bin/py workflows/code/scripts/detect_facades.py
 
 # Check new file sizes hit targets
 find src/<domain>/ -name "*.py" | xargs wc -l | sort -rn | head -10

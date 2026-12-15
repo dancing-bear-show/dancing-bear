@@ -704,10 +704,10 @@ stages:
 
       Each agent handles all files for its assigned {group}.
 
-      IMPORTANT — set PYTHONPATH explicitly before any python3 command:
-        export PYTHONPATH="$(pwd)/src"
+      IMPORTANT — run every Python command via `./bin/py` (imports must resolve to
+      this checkout).
       This repo's venv may be editable-installed against a different
-      worktree; without this override you can silently import stale modules
+      worktree; without it you can silently import stale modules
       from another checkout and chase false failures.
 
       Step 1 — read the approved plan FROM YOUR OWN INPUTS DIRECTORY:
@@ -796,7 +796,7 @@ stages:
            original score is a valid outcome; a silently broken one is not.
 
         d. Confirm the file still imports:
-             PYTHONPATH="$PWD/src" python3 -c "import <module_path>" 2>&1
+             ./bin/py -c "import <module_path>" 2>&1
 
            Derive module_path from the path relative to src/: strip the src/
            prefix, replace / with ., strip .py — then SPECIAL-CASE
@@ -875,7 +875,7 @@ stages:
               REQUIRED: produce an AST caller inventory for the target
               module, or DO NOT SPLIT IT. The tool exists — use it:
 
-                PYTHONPATH="$PWD/src" python3 \
+                ./bin/py \
                   workflows/code/scripts/module_callers.py \
                   --module <module_path> --roots src tests bin
 
@@ -984,7 +984,7 @@ stages:
            Any hit is an unupdated call site. Fix it before moving on.
 
         g. Confirm each new module imports:
-             PYTHONPATH="$PWD/src" python3 -c "import <new_module_path>" 2>&1
+             ./bin/py -c "import <new_module_path>" 2>&1
 
       Step 4 — test-file constraint (applies to BOTH strategies):
         You have Edit access to the whole tree, but the test suite is the
@@ -1009,7 +1009,7 @@ stages:
           - else tests/test_{group}*.py at top level
           - else note "no tests for {group}"
         Run:
-          PYTHONPATH="$(pwd)/src" python3 -m unittest discover -s <test_dir> -t . -p "test_*.py" -q 2>&1
+          ./bin/py -m unittest discover -s <test_dir> -t . -p "test_*.py" -q 2>&1
         Fix anything you broke before writing the summary.
 
       Step 6 — run qlty on the files you touched that still EXIST:
@@ -1349,8 +1349,7 @@ stages:
       (an earlier stage may have touched something); the skip applies only to
       the per-group loop, which has no groups to loop over.
 
-      IMPORTANT — set PYTHONPATH explicitly before running any test command:
-        export PYTHONPATH="$(pwd)/src"
+      IMPORTANT — run every test command via `./bin/py` (imports must resolve to this checkout).
       This repo's venv may be editable-installed against a different
       worktree; without this override, tests can silently import stale
       modules from another checkout and produce false failures.
@@ -1367,7 +1366,7 @@ stages:
           - If none found, skip and note "no tests for <group>".
 
         Run per-group discovery using the resolved test directory:
-          PYTHONPATH="$(pwd)/src" python3 -m unittest discover -s <resolved_test_dir> -t . -p "test_*.py" -q 2>&1
+          ./bin/py -m unittest discover -s <resolved_test_dir> -t . -p "test_*.py" -q 2>&1
         Record the resolved test dir in the results table — later stages
         reuse this exact path rather than re-deriving it.
 
@@ -1393,7 +1392,7 @@ stages:
             it is not.
 
       Step 3 — run the full suite to catch cross-group regressions:
-        PYTHONPATH="$(pwd)/src" python3 -m unittest discover -s tests -t . -q > /tmp/full-suite.log 2>&1; echo "EXIT=$?"
+        ./bin/py -m unittest discover -s tests -t . -q > /tmp/full-suite.log 2>&1; echo "EXIT=$?"
         grep -E "Ran [0-9]+ tests" /tmp/full-suite.log
         grep -E "^(OK|FAILED)" /tmp/full-suite.log
 
@@ -1463,7 +1462,7 @@ stages:
         Full suite: PASS|FAIL
 
       Acceptance criteria — this stage is not done until all hold:
-        - Full unittest discover (with PYTHONPATH=src) exits 0 AND prints a
+        - Full unittest discover (via ./bin/py) exits 0 AND prints a
           "Ran N tests" summary line
         - All per-group test runs pass, or each failure is documented with
           its blocker
@@ -1503,7 +1502,7 @@ stages:
     validation:
       strategy: deliverable
       criteria:
-        - Full unittest discover (with PYTHONPATH=src) exits 0
+        - Full unittest discover (via ./bin/py) exits 0
         - All per-group test runs pass or failures are documented with blockers
         - No test file was created, deleted, or had its logic changed,
           measured against the PRE-SWEEP ref rather than the working tree
@@ -1549,8 +1548,7 @@ stages:
       refactor: with no backward-compat re-export layer, a missed call site
       is a hard runtime failure with no safety net.
 
-      IMPORTANT: every inline import check below carries a
-      PYTHONPATH="$PWD/src" prefix, for the same reason noted in verify-tests.
+      IMPORTANT: every inline import check below is run via `./bin/py`, for the same reason noted in verify-tests.
       Keep it on each one.
 
       Step 1 — enumerate what changed:
@@ -1576,7 +1574,7 @@ stages:
 
       Step 2 — import every touched module:
         For each modified or created .py file:
-          PYTHONPATH="$PWD/src" python3 -c "import <module_path>" 2>&1
+          ./bin/py -c "import <module_path>" 2>&1
 
       Step 3 — export parity against the PRE-SWEEP commit (never HEAD):
         Confirm no public symbol silently vanished. Do NOT rely on plan.md's
@@ -1624,7 +1622,7 @@ stages:
 
            SURVIVED — compare only the symbols the original still OWNS, then
            verify the moved ones separately:
-             PYTHONPATH="$PWD/src" python3 workflows/code/scripts/public_symbols.py \
+             ./bin/py workflows/code/scripts/public_symbols.py \
                --module <m> > /tmp/after.txt
 
              # Subtract the planned moved symbols (from domain-groups.json's
@@ -1650,7 +1648,7 @@ stages:
            before ever reaching the deleted-original allowance in Step 3b.
            Instead verify each baseline symbol at its new home:
              for each name in /tmp/before.txt:
-               PYTHONPATH="$PWD/src" python3 -c "from <new_module> import <name>"
+               ./bin/py -c "from <new_module> import <name>"
            Every name in the baseline must resolve from some destination
            module named in the plan. A baseline symbol that resolves nowhere
            is a lost export — that is the regression this step exists to
@@ -1675,7 +1673,7 @@ stages:
 
         b. For each MOVED symbol, verify it at its destination instead of at
            the original path:
-             PYTHONPATH="$PWD/src" python3 -c "from <new_module> import <Symbol>; print('ok')"
+             ./bin/py -c "from <new_module> import <Symbol>; print('ok')"
 
            The union of symbols across the original path (whatever it still
            holds) and its new siblings must cover **/tmp/before.txt — the
@@ -1705,7 +1703,7 @@ stages:
 
         a. Import statements — AST, NOT grep. Use the dedicated script:
 
-             PYTHONPATH="$PWD/src" python3 \
+             ./bin/py \
                workflows/code/scripts/module_callers.py \
                --module <old_module> --roots src tests bin
 
@@ -1819,8 +1817,8 @@ stages:
         forms a naive implementation misses, each a real miss found during a
         dry run against this repo.
 
-          INCLUDE_INIT=true PYTHONPATH="$PWD/src" \
-            python3 workflows/code/scripts/detect_facades.py \
+          INCLUDE_INIT=true ./bin/py \
+            workflows/code/scripts/detect_facades.py \
             > {workspace}/validation/facades.json
 
         INCLUDE_INIT=true is REQUIRED here. The detector defaults it to false
@@ -2089,7 +2087,7 @@ stages:
       Fix any remaining failures surfaced by validate-imports or verify-tests
       that were not already resolved.
 
-      IMPORTANT: export PYTHONPATH="$(pwd)/src" before any python3 command.
+      IMPORTANT: run every Python command via `./bin/py`.
 
       Step 1 — check if corrections are needed:
         Read {workspace}/validation/import-check.json.
@@ -2109,7 +2107,7 @@ stages:
           - NEVER fix a dangling reference by adding a re-export shim to the
             old module. That is the forbidden pattern this workflow exists to
             avoid; update the call site instead.
-          - Re-run: PYTHONPATH="$PWD/src" python3 -c "import <module_path>" 2>&1
+          - Re-run: ./bin/py -c "import <module_path>" 2>&1
           - Confirm green before moving on.
 
       Step 3 — remove any detected facade:
@@ -2132,7 +2130,7 @@ stages:
             may be edited.
           - Re-run using the "Test Dir" column recorded for this group in
             test-results.md:
-              PYTHONPATH="$(pwd)/src" python3 -m unittest discover -s <test_dir_from_table> -t . -q 2>&1
+              ./bin/py -m unittest discover -s <test_dir_from_table> -t . -q 2>&1
           - Up to 2 additional fix cycles per group.
 
       Step 6 — write {workspace}/validation/corrections-applied.md:
@@ -2168,7 +2166,7 @@ stages:
       check is still failing.
 
       Step 1 — full test suite:
-        PYTHONPATH="$(pwd)/src" python3 -m unittest discover -s tests -t . -q > /tmp/recheck-suite.log 2>&1; echo "EXIT=$?"
+        ./bin/py -m unittest discover -s tests -t . -q > /tmp/recheck-suite.log 2>&1; echo "EXIT=$?"
         grep -E "Ran [0-9]+ tests" /tmp/recheck-suite.log
         grep -E "^(OK|FAILED)" /tmp/recheck-suite.log
 
@@ -2391,7 +2389,7 @@ stages:
 
           b. The three stale-reference searches over src/, tests/ and bin/,
              all of which must return zero hits on an old module path:
-               PYTHONPATH="$PWD/src" python3 \
+               ./bin/py \
                  workflows/code/scripts/module_callers.py \
                  --module <old_module> --roots src tests bin
              Require exit 0, not merely empty output: exit 2 means some
@@ -2404,8 +2402,8 @@ stages:
              report clean on a module that still has callers.
 
           c. The facade detector, with the override and baseline comparison:
-               INCLUDE_INIT=true PYTHONPATH="$PWD/src" \
-                 python3 workflows/code/scripts/detect_facades.py \
+               INCLUDE_INIT=true ./bin/py \
+                 workflows/code/scripts/detect_facades.py \
                  > {workspace}/validation/facades-final.json
              Compare against the recorded baseline exactly as
              validate-imports does. A facade that is new relative to baseline

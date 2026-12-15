@@ -9,8 +9,10 @@ states the rule for hooks; this test holds the workflow catalog to it.
 
 An invocation is safe when it either passes ``-I`` (ignores ``PYTHONPATH``;
 add ``-S`` for stdlib-only bodies) or replaces the inherited value with this
-checkout's own ``src`` via a ``PYTHONPATH="$PWD/src"`` prefix, the house form
-for import probes and test runs.
+checkout's own ``src``: ``./bin/py`` (the house form for import probes and
+test runs; also valid in worktree-isolated sessions, which refuse a
+``PYTHONPATH=`` prefix) or, outside such sessions, a
+``PYTHONPATH="$PWD/src"`` prefix.
 
 Scanning is textual on purpose: commands live in descriptions, criteria and
 quoted strings alike, including Markdown code spans. Every mention of the
@@ -98,6 +100,8 @@ class TestScanner(unittest.TestCase):
             '.venv/bin/python -I -c "import fitz"',
             'python3 -IS -c "import json"',
             'PYTHONPATH="$PWD/src" python3 -c "import worker"',
+            './bin/py -c "import worker"',
+            "./bin/py -m unittest discover -q",
             'PYTHONPATH="$(pwd)/src" .venv/bin/python -c \\\n  "import fitz"',
             "confirm it parses by running `python3 -I -c` with yaml.safe_load",
             'Run `python3 -I -S -c "import json"` to check it.',
@@ -129,8 +133,8 @@ def _offenders(paths: list[Path]) -> list[str]:
 
 
 _FIX_HINT = (
-    "use python3 -I -S (stdlib only), -I (needs site-packages), or a "
-    'PYTHONPATH="$PWD/src" prefix (imports this checkout)'
+    "use python3 -I -S (stdlib only), -I (needs site-packages), or "
+    './bin/py (imports this checkout; a PYTHONPATH="$PWD/src" prefix is also accepted)'
 )
 
 

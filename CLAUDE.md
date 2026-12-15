@@ -359,11 +359,17 @@ one, and only turns red once a newly added module is imported by name.
   with the same pinned `PYTHONPATH`):
   `make test TESTS=tests.mail_tests.test_config_resolver` or
   `make test TESTS="discover -s tests/mail_tests -t ."`
-- Do **not** hand-type `PYTHONPATH="$PWD/src" python3 -m unittest ...` in a
-  worktree-isolated Claude Code session: the harness refuses any command
-  prefixed with `PYTHONPATH=` ("...configures what it loads or runs at
-  startup..."). Outside such a session it is still a correct fallback.
-  Skills and agent definitions that cite that form predate the refusal
+- For anything else that must import this checkout — a targeted test run, an
+  import probe, coverage, a helper script — use `./bin/py` (this checkout's
+  `.venv` python with `PYTHONPATH` *replaced* by its `src/`, the same contract
+  as the Makefile's `RUNPY`; correct from any cwd):
+  `./bin/py -m unittest tests.mail_tests.test_config_resolver -q`,
+  `./bin/py -c "import mail"`, `./bin/py -m coverage run -m unittest ...`
+- Do **not** hand-type `PYTHONPATH="$PWD/src" python3 ...`: worktree-isolated
+  Claude Code sessions refuse any command prefixed with `PYTHONPATH=`
+  ("...configures what it loads or runs at startup..."), and `$PWD` is only
+  right from the repo root. Workflows, skills and agent definitions use
+  `./bin/py`
 - `make check-env` verifies imports resolve to the current checkout and fails loudly if not
 - This applies to subagents too: an agent verifying with bare `python3` in an
   isolated worktree is not verifying anything

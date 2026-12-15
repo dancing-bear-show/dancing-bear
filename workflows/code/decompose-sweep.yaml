@@ -368,7 +368,7 @@ stages:
 
         After splitting each file:
           c. Run a quick import smoke-check:
-               PYTHONPATH="$PWD/src" python3 -c "import <module_path> as _m; print(_m.__file__)" 2>&1
+               ./bin/py -c "import <module_path> as _m; print(_m.__file__)" 2>&1
              (Derive module_path from the file path: replace / with . and
              strip .py. For nested packages prefix with the package name.)
              Verify the printed path lies under the current checkout's src/.
@@ -433,7 +433,7 @@ stages:
         Run per-domain discovery using the test directory found above
         (substitute the actual resolved path, e.g. tests/<domain>/ or the
         flat top-level file glob — do NOT assume tests/<domain>_tests/):
-          PYTHONPATH="$PWD/src" python3 -m unittest discover -s <resolved_test_dir> -t . -p "test_*.py" -q 2>&1
+          ./bin/py -m unittest discover -s <resolved_test_dir> -t . -p "test_*.py" -q 2>&1
 
         Fix failures up to 3 cycles per domain:
           - Import error: an importer still points at the old module path.
@@ -527,7 +527,7 @@ stages:
 
       Step 2 — smoke-import each new module:
         For each new sibling file created:
-          PYTHONPATH="$PWD/src" python3 -c "import <module_path> as _m; print(_m.__file__)" 2>&1
+          ./bin/py -c "import <module_path> as _m; print(_m.__file__)" 2>&1
         Verify the printed path lies under the current checkout's src/ — an
         inherited PYTHONPATH can silently resolve the import to a different
         checkout, making this check a false green.
@@ -542,12 +542,12 @@ stages:
                grep -rn "^class <Symbol>\|^def <Symbol>" src/
              Zero hits means the symbol was dropped. Two or more means it was
              copied rather than moved — a silent duplicate that will drift.
-          c. Confirm it imports from its new home. Pin PYTHONPATH here too —
-             the smoke-import above does, and an unpinned symbol import can
+          c. Confirm it imports from its new home. Use ./bin/py here too —
+             the smoke-import above does, and a bare symbol import can
              resolve the PRE-SPLIT module from another checkout and report
              success even when the symbol is missing from the module this run
              created:
-               PYTHONPATH="$PWD/src" python3 -c \
+               ./bin/py -c \
                  "import <new_module> as _m; print(_m.__file__); from <new_module> import <Symbol>"
              The printed path must lie under the current checkout.
 
@@ -605,10 +605,10 @@ stages:
             --exclude-dir=.claude \
             --exclude-dir=personal_assistants.egg-info
         For each found importer: confirm it still resolves correctly by
-        running — pinned, like every other import check in this workflow, since
+        running — via ./bin/py, like every other import check in this workflow, since
         an inherited PYTHONPATH would otherwise import <module_path> from a
         DIFFERENT checkout and pass without testing the split made here:
-          PYTHONPATH="$PWD/src" python3 -c \
+          ./bin/py -c \
             "import <module_path> as _m; print(_m.__file__); from <module_path> import <SymbolName>" 2>&1
         The printed path must lie under the current checkout.
 
@@ -696,7 +696,7 @@ stages:
           - Read the importer and the module that now owns the symbol.
           - Repoint the import (or the patch string) at the new owner. Never
             resolve this by adding a re-export to the old path.
-          - Re-run: PYTHONPATH="$PWD/src" python3 -c "import <module_path> as _m; print(_m.__file__)" 2>&1
+          - Re-run: ./bin/py -c "import <module_path> as _m; print(_m.__file__)" 2>&1
           - Verify the printed path lies under the current checkout's src/.
           - Confirm green before moving on.
 
@@ -709,7 +709,7 @@ stages:
             test-results.md (do NOT assume tests/<domain>_tests/ — reuse the
             exact path verify-tests resolved, e.g. tests/<domain>/ or a flat
             top-level file glob):
-              PYTHONPATH="$PWD/src" python3 -m unittest discover -s <test_dir_from_table> -t . -q 2>&1
+              ./bin/py -m unittest discover -s <test_dir_from_table> -t . -q 2>&1
           - Up to 2 additional fix cycles per domain.
 
       Step 4 — update telemetry:

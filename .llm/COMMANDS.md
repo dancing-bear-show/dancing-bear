@@ -61,7 +61,7 @@ LLM maintenance:
 - SLA check (fail on stale): `./bin/llm check --fail-on-stale`
 
 Tests:
-- `make test` (preferred). Fallback: `PYTHONPATH="$PWD/src" python3 -m unittest discover -s tests`. Never bare `python3 -m unittest` in a worktree.
+- `make test` (preferred). Fallback: `./bin/py -m unittest discover -s tests`. Never bare `python3 -m unittest` in a worktree.
 
 Phone (iOS) — Home Screen Reorg (recommended):
 - One-shot reorg (export → merge → build → install): `./bin/phone reorg`

@@ -45,12 +45,14 @@ trigger:
     # this workflow to the single consolidated reviewer.
     pr_size: "large"
     pr_number: ""          # PR number (required; auto-detected from branch if blank)
-    test_cmd: ""           # e.g. 'PYTHONPATH="$PWD/src" python3 -m unittest discover -s tests/mail_tests -t . -f -q'
+    test_cmd: ""           # e.g. './bin/py -m unittest discover -s tests/mail_tests -t . -f -q'
     source_root: ""        # e.g. "src/mail/"
     test_path: ""          # e.g. "tests/mail_tests/"
     min_coverage: "80"     # coverage threshold (percent, no % sign)
     auth_domains: "github"
     skip_review: "false"   # set "true" to bypass Phase 1 if review already ran
+  param_rules:
+    test_path: '(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_./-]*'
 
 workspace_dir: "{work_dir}/review-and-fix-{pr_number}"
 
@@ -210,10 +212,17 @@ stages:
            If ruff reports new errors unrelated to the fix, leave them — do not
            introduce scope creep.
         5. If item["finding_id"] maps to a test file in inputs/outputs/changed-files.txt,
-           run the test suite. Pin PYTHONPATH to THIS worktree — a bare
+           run the test suite. Run via ./bin/py (THIS worktree) — a bare
            unittest run can resolve imports from an inherited
            main-checkout PYTHONPATH and pass without ever executing your code:
-             Bash tool: PYTHONPATH="$PWD/src" {test_cmd}
+             Bash tool: {test_cmd}
+           If test_cmd is blank, run
+           `./bin/py -m unittest discover -s {test_path} -t . -f -q`.
+           If test_path is also blank, skip the run and record "no test_cmd
+           provided" — not a failure; an empty `-s` is an argument error, not
+           a test result.
+           If test_cmd starts with a bare interpreter name rather than ./bin/py,
+           swap that first word for ./bin/py so imports stay pinned.
            Confirm the `Ran N tests` line; an exit code alone is not evidence
            the suite ran. Record pass/fail.
         6. Commit your edits on the worktree branch (see the isolation note
@@ -304,11 +313,11 @@ stages:
            specific assertEqual/assertIn, or add a new test function if coverage
            is missing entirely. Use the Edit tool for modifications; use the
            Write tool only when creating a new test file.
-        4. After each edit, run the test to confirm it is green. Pin PYTHONPATH
-           to THIS worktree — a bare unittest run can resolve imports
+        4. After each edit, run the test to confirm it is green. Use ./bin/py
+           (THIS worktree) — a bare unittest run can resolve imports
            from an inherited main-checkout PYTHONPATH and pass against code you
            did not change, which is indistinguishable from a real pass:
-             Bash tool: PYTHONPATH="$PWD/src" python3 -m unittest <item["file"]> -f -q
+             Bash tool: ./bin/py -m unittest <item["file"]> -f -q
            Confirm the `Ran N tests` line rather than trusting the exit code.
            If the test fails, re-read and fix before moving on.
         5. Commit your edits on the worktree branch (see the isolation note
@@ -721,10 +730,12 @@ stages:
 
       Step 2 — tests:
         Bash tool: {test_cmd}
-        Record pass/fail. If test_cmd is blank, run, with PYTHONPATH pinned to
-        this checkout so an inherited one cannot resolve imports to a different
-        tree and pass without exercising these fixes:
-          PYTHONPATH="$PWD/src" python3 -m unittest {test_path} -f -q
+        Record pass/fail. If test_cmd is blank, run, via ./bin/py (pins imports to this checkout so an
+        inherited PYTHONPATH cannot resolve them to a different
+        tree and pass without exercising these fixes):
+          ./bin/py -m unittest discover -s {test_path} -t . -f -q
+        If test_cmd starts with a bare interpreter name rather than ./bin/py,
+        swap that first word for ./bin/py so imports stay pinned.
         If test_path is also blank, skip and mark as "no test_cmd provided".
         Confirm the `Ran N tests` line in the output — unittest writes it to
         stderr, and an exit code of 0 from a suite that executed nothing is
