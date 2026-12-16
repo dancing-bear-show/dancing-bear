@@ -18,7 +18,8 @@ __pycache__/
 # Virtualenvs
 .env
 .venv
-.venv.bootstrap.lock/
+.venv.bootstrap.lock
+.venv.bootstrap.lock.stale.*
 venv/
 ENV/
 
