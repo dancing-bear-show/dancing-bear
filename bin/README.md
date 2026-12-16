@@ -43,7 +43,7 @@ Docs should lead with the short name (e.g. `./bin/mail`, not `./bin/mail-assista
 
 Also standalone, and absent from the `manual:` list: `pr-assistant`, `worker-install-launchd`, `worker-wait`, `bootstrap`, `bootstrap-otel`, `py`.
 
-`py` runs `.venv/bin/python` with `PYTHONPATH` replaced by this checkout's `src/` (the Makefile's `RUNPY` contract). Use `./bin/py -m unittest ...` / `./bin/py -c ...` instead of a hand-typed `PYTHONPATH="$PWD/src" python3 ...`, which worktree-isolated Claude Code sessions refuse.
+`py` runs `.venv/bin/python` with `PYTHONPATH` replaced by this checkout's `src/` (the Makefile's `RUNPY` contract). Use `./bin/py -m unittest ...` / `./bin/py -c ...` instead of a hand-typed `PYTHONPATH="$PWD/src" python3 ...`, which worktree-isolated Claude Code sessions refuse. If `.venv` is missing it runs `make venv` first (serialized by a lock; opt out with `BIN_PY_NO_BOOTSTRAP=1`).
 
 ## Usage
 
