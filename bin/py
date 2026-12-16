@@ -17,37 +17,66 @@
 #
 # Missing .venv: builds it once with `make -C <root> venv` (output goes to
 # stderr, so the wrapped command's stdout stays clean). The venv is ready only
-# when python exists AND the lock dir is gone (make creates python first, then
-# installs deps). Concurrent callers in one root serialize on the atomic lock dir <root>/.venv.bootstrap.lock (holder PID
-# inside; a dead holder's lock is reclaimed; waiters give up after
-# BIN_PY_BOOTSTRAP_TIMEOUT seconds, default 900). BIN_PY_NO_BOOTSTRAP=1 opts
-# out. If the venv still cannot be built, exit 127: there is deliberately no
-# fallback to a system python (a foreign PYTHONPATH/sitecustomize must never run).
+# when python exists AND the lock is gone (make creates python first, then
+# installs deps). Concurrent callers in one root serialize on the lock
+# <root>/.venv.bootstrap.lock: a SYMLINK whose target is the holder's PID, so
+# creation is atomic and the PID can never be missing. A dead holder's lock is
+# reclaimed (renamed aside, then re-checked; a narrow window remains if two
+# waiters reclaim at once and a third caller races in). Waiters give up after
+# BIN_PY_BOOTSTRAP_TIMEOUT seconds (default 900) with exit 127, even if python
+# exists. The lock does not coordinate with `make test`/`make venv` run
+# directly (they re-run pip install without it).
+# BIN_PY_NO_BOOTSTRAP=1 opts out: no make, no waiting; python is exec'd if it
+# exists. If the venv cannot be built, exit 127: there is deliberately no
+# fallback to a system python (a foreign PYTHONPATH/sitecustomize must never
+# run). BIN_PY_DEBUG=1 traces this script to stderr (set -x).
 set -eu
+[ "${BIN_PY_DEBUG:-}" = 1 ] && set -x
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 PY="$ROOT/.venv/bin/python"
 LOCK="$ROOT/.venv.bootstrap.lock"
 
+# Drop the lock only if this process still owns it.
 release_lock() {
     trap - EXIT INT TERM HUP
-    rm -rf "$LOCK"
+    if [ "$(readlink "$LOCK" 2>/dev/null || true)" = "$$" ]; then
+        rm -f "$LOCK"
+    fi
 }
 
-# Take the bootstrap lock. Returns 0 holding it, 1 on timeout. Reclaims a dead
-# holder's lock. Waits for the lock itself, never for the python: `make venv`
-# creates .venv/bin/python first and installs dependencies afterwards.
+# Atomically create the lock as a symlink to our PID; fails if anything exists.
+try_lock() {
+    [ ! -e "$LOCK" ] && [ ! -L "$LOCK" ] && ln -s "$$" "$LOCK" 2>/dev/null
+}
+
+# Remove a lock whose holder ($1) is dead. Rename first so a lock re-created
+# meanwhile by someone else is not deleted blindly; if the renamed lock names a
+# different PID we took a live lock, so put it back.
+reclaim_stale() {
+    aside="$LOCK.stale.$$"
+    mv "$LOCK" "$aside" 2>/dev/null || return 0
+    got=$(readlink "$aside" 2>/dev/null || true)
+    if [ "$got" != "$1" ] && [ -n "$got" ]; then
+        ln -s "$got" "$LOCK" 2>/dev/null || true
+    fi
+    rm -rf "$aside"
+}
+
+# Take the bootstrap lock. Returns 0 holding it, 1 on timeout. Waits for the
+# lock itself, never for the python: `make venv` creates .venv/bin/python first
+# and installs dependencies afterwards.
 acquire_lock() {
     waited=0
     limit=${BIN_PY_BOOTSTRAP_TIMEOUT:-900}
-    while ! mkdir "$LOCK" 2>/dev/null; do
-        holder=$(cat "$LOCK/pid" 2>/dev/null || true)
+    until try_lock; do
+        holder=$(readlink "$LOCK" 2>/dev/null || true)
         if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-            rm -rf "$LOCK"
+            reclaim_stale "$holder"
             continue
         fi
         if [ "$waited" -ge "$limit" ]; then
-            echo "bin/py: timed out after ${limit}s waiting for another 'make venv' in $ROOT (lock: $LOCK)" >&2
+            echo "bin/py: timed out after ${limit}s waiting for another 'make venv' in $ROOT; if none is running, rm -rf '$LOCK' and retry" >&2
             return 1
         fi
         sleep 1
@@ -55,15 +84,16 @@ acquire_lock() {
     done
     trap 'release_lock' EXIT
     trap 'exit 1' INT TERM HUP
-    echo "$$" >"$LOCK/pid"
 }
 
-# Build .venv via `make venv`. Non-zero when disabled, impossible, or failed.
+# Build .venv via `make venv`, or wait for whoever is. Returns 0 when there is
+# nothing to do (opt-out, no Makefile/make) or the venv is ready; non-zero when
+# the wait timed out or the build failed.
 bootstrap_venv() {
-    [ "${BIN_PY_NO_BOOTSTRAP:-}" = 1 ] && return 1
-    [ -f "$ROOT/Makefile" ] || return 1
-    command -v make >/dev/null 2>&1 || return 1
-    echo "bin/py: no .venv in $ROOT; running 'make venv'..." >&2
+    [ "${BIN_PY_NO_BOOTSTRAP:-}" = 1 ] && return 0
+    [ -f "$ROOT/Makefile" ] || return 0
+    command -v make >/dev/null 2>&1 || return 0
+    echo "bin/py: waiting for/running 'make venv' in $ROOT..." >&2
     acquire_lock || return 1
     # Another process may have finished building it while we waited.
     if [ ! -x "$PY" ]; then
@@ -72,8 +102,11 @@ bootstrap_venv() {
     release_lock
 }
 
-if [ ! -x "$PY" ] || [ -d "$LOCK" ]; then
-    bootstrap_venv || true
+if [ ! -x "$PY" ] || [ -L "$LOCK" ] || [ -d "$LOCK" ]; then
+    bootstrap_venv || {
+        echo "bin/py: venv in $ROOT is not ready; run 'make venv' there" >&2
+        exit 127
+    }
 fi
 
 if [ ! -x "$PY" ]; then

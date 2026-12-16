@@ -77,6 +77,11 @@ def _write_makefile(root: Path, recipe: str) -> None:
     (root / "Makefile").write_text(f"venv:\n{body}\n")
 
 
+def _lock_present(root: Path) -> bool:
+    """True if the bootstrap lock exists. lexists: the lock is a (dangling) symlink."""
+    return os.path.lexists(root / ".venv.bootstrap.lock")
+
+
 def _link_venv_recipe() -> str:
     """Recipe lines that build .venv/bin/python -> the test interpreter."""
     return f"mkdir -p .venv/bin\nln -s {sys.executable} .venv/bin/python"
@@ -181,9 +186,9 @@ class TestBinPyBootstrap(unittest.TestCase):
         proc = _run(self.root, self.PROBE, cwd=self.root, pythonpath=None)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stdout, "ours\n")
-        self.assertIn("running 'make venv'", proc.stderr)
+        self.assertIn("'make venv'", proc.stderr)
         self.assertIn("make-noise", proc.stderr)
-        self.assertFalse((self.root / ".venv.bootstrap.lock").exists())
+        self.assertFalse(_lock_present(self.root))
 
     def test_failed_bootstrap_exits_127_without_running_command(self) -> None:
         _write_makefile(self.root, "exit 1")
@@ -191,7 +196,7 @@ class TestBinPyBootstrap(unittest.TestCase):
         self.assertEqual(proc.returncode, 127)
         self.assertNotIn("ran", proc.stdout)
         self.assertIn("make venv", proc.stderr)
-        self.assertFalse((self.root / ".venv.bootstrap.lock").exists())
+        self.assertFalse(_lock_present(self.root))
 
     def test_opt_out_does_not_run_make(self) -> None:
         marker = self.tmp / "make-ran"
@@ -214,6 +219,7 @@ class TestBinPyBootstrap(unittest.TestCase):
             f"sleep 1\necho built >> {counter}\n" + _link_venv_recipe(),
         )
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        env["BIN_PY_DEBUG"] = "1"  # set -x trace in stderr, so a CI flake is diagnosable
         procs = [
             subprocess.Popen(  # nosec B603 - fixed script path, no shell, no user input
                 [str(self.root / "bin" / "py"), *self.PROBE],
@@ -226,11 +232,13 @@ class TestBinPyBootstrap(unittest.TestCase):
             for _ in range(2)
         ]
         results = [p.communicate(timeout=60) + (p.returncode,) for p in procs]
-        for out, err, rc in results:
-            self.assertEqual(rc, 0, err)
-            self.assertEqual(out, "ours\n")
-        self.assertEqual(counter.read_text().splitlines(), ["built"])
-        self.assertFalse((self.root / ".venv.bootstrap.lock").exists())
+        diag = "\n".join(f"--- caller {i} rc={rc}\n{err}" for i, (_, err, rc) in enumerate(results))
+        built = counter.read_text().splitlines() if counter.exists() else []
+        self.assertEqual(built, ["built"], diag)
+        for out, _, rc in results:
+            self.assertEqual(rc, 0, diag)
+            self.assertEqual(out, "ours\n", diag)
+        self.assertFalse(_lock_present(self.root))
 
     def test_caller_waits_while_python_exists_but_build_is_unfinished(self) -> None:
         # `make venv` creates .venv/bin/python first and installs deps later.
@@ -267,22 +275,25 @@ class TestBinPyBootstrap(unittest.TestCase):
         self.assertEqual(out_a, "ours\n")
         self.assertEqual(out_b, "ready\n")
 
-    def test_stale_lock_from_dead_holder_is_reclaimed(self) -> None:
+    def _reaped_pid(self) -> int:
         dead = subprocess.Popen([sys.executable, "-c", "pass"])  # nosec B603 - fixed interpreter
         dead.wait()
-        lock = self.root / ".venv.bootstrap.lock"
-        lock.mkdir()
-        (lock / "pid").write_text(f"{dead.pid}\n")
+        return dead.pid
+
+    def _lock(self) -> Path:
+        return self.root / ".venv.bootstrap.lock"
+
+    def test_stale_lock_from_dead_holder_is_reclaimed(self) -> None:
+        self._lock().symlink_to(str(self._reaped_pid()))
         _write_makefile(self.root, _link_venv_recipe())
         proc = _run(self.root, self.PROBE, cwd=self.root, pythonpath=None)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stdout, "ours\n")
-        self.assertFalse(lock.exists())
+        self.assertFalse(_lock_present(self.root))
+        self.assertEqual(list(self.root.glob(".venv.bootstrap.lock.stale.*")), [])
 
     def test_live_lock_times_out_with_127(self) -> None:
-        lock = self.root / ".venv.bootstrap.lock"
-        lock.mkdir()
-        (lock / "pid").write_text(f"{os.getpid()}\n")
+        self._lock().symlink_to(str(os.getpid()))
         _write_makefile(self.root, _link_venv_recipe())
         proc = _run(
             self.root,
@@ -293,8 +304,67 @@ class TestBinPyBootstrap(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 127)
         self.assertIn("timed out", proc.stderr)
+        self.assertIn("rm -rf", proc.stderr)
         self.assertIn("make venv", proc.stderr)
-        self.assertTrue(lock.exists(), "a live holder's lock must be left alone")
+        self.assertTrue(_lock_present(self.root), "a live holder's lock must be left alone")
+
+    def test_live_lock_with_python_present_times_out_without_running(self) -> None:
+        # Python exists but another caller holds the lock (build unfinished):
+        # a timed-out waiter must refuse, not exec a possibly half-built venv.
+        (self.root / ".venv" / "bin").mkdir(parents=True)
+        (self.root / ".venv" / "bin" / "python").symlink_to(sys.executable)
+        self._lock().symlink_to(str(os.getpid()))
+        _write_makefile(self.root, "exit 1")
+        proc = _run(
+            self.root,
+            ["-c", "print('ran')"],
+            cwd=self.root,
+            pythonpath=None,
+            extra_env={"BIN_PY_BOOTSTRAP_TIMEOUT": "1"},
+        )
+        self.assertEqual(proc.returncode, 127, proc.stderr)
+        self.assertNotIn("ran", proc.stdout)
+        self.assertIn("make venv", proc.stderr)
+        self.assertTrue(_lock_present(self.root))
+
+    def test_opt_out_ignores_lock_and_execs_existing_python(self) -> None:
+        (self.root / ".venv" / "bin").mkdir(parents=True)
+        (self.root / ".venv" / "bin" / "python").symlink_to(sys.executable)
+        self._lock().symlink_to(str(os.getpid()))
+        proc = _run(
+            self.root,
+            self.PROBE,
+            cwd=self.root,
+            pythonpath=None,
+            extra_env={"BIN_PY_NO_BOOTSTRAP": "1"},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout, "ours\n")
+
+    def test_lock_always_carries_the_holders_pid(self) -> None:
+        # The lock is a symlink to the holder's PID, created atomically, so a
+        # killed holder can never leave a pid-less lock that stalls everyone.
+        seen = self.tmp / "seen"
+        _write_makefile(
+            self.root,
+            f"readlink .venv.bootstrap.lock > {seen}\n" + _link_venv_recipe(),
+        )
+        proc = _run(self.root, self.PROBE, cwd=self.root, pythonpath=None)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(seen.read_text().strip().isdigit(), seen.read_text())
+
+    def test_legacy_pidless_lock_dir_times_out_with_recovery_hint(self) -> None:
+        self._lock().mkdir()
+        _write_makefile(self.root, _link_venv_recipe())
+        proc = _run(
+            self.root,
+            self.PROBE,
+            cwd=self.root,
+            pythonpath=None,
+            extra_env={"BIN_PY_BOOTSTRAP_TIMEOUT": "1"},
+        )
+        self.assertEqual(proc.returncode, 127)
+        self.assertIn("rm -rf", proc.stderr)
 
 
 if __name__ == "__main__":
