@@ -583,9 +583,24 @@ def cmd_pr_list(args: argparse.Namespace) -> int:
 @_repo_option()
 @app.argument("--pr", required=True, type=int, help="PR number")
 @app.argument("--body-file", required=True, dest="body_file", help="Body path (- for stdin)")
+@app.argument(
+    "--run-id",
+    dest="run_id",
+    help="Post at most once per run (marker + actor check); print a JSON status",
+)
 def cmd_pr_comment(args: argparse.Namespace) -> int:
-    url = _pulls.pr_comment(_gh(), int(args.pr), _read_body(args.body_file), repo=_repo(args))
-    print(url)
+    gh = _gh()
+    body = _read_body(args.body_file)
+    if not args.run_id:
+        print(_pulls.pr_comment(gh, int(args.pr), body, repo=_repo(args)))
+        return ExitCode.SUCCESS
+    try:
+        owner, name = resolve_owner_repo(gh, _repo(args))
+        record = _pulls.pr_comment_once(gh, owner, name, int(args.pr), body, run_id=args.run_id)
+    except GhError as exc:
+        emit_one({"status": "failed", "url": None, "forged_marker": False, "error": str(exc)})
+        return ExitCode.ERROR
+    emit_one({**record, "error": None})
     return ExitCode.SUCCESS
 
 

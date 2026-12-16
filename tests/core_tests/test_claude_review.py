@@ -1,0 +1,222 @@
+"""Tests for core.claude_review: splitting an ``@claude review`` comment.
+
+The fixture is the real comment the Claude app posted on PR #516. Treated as
+one issue comment it was triaged "context" and all six findings were missed.
+"""
+
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+from typing import Any
+
+from core.claude_review import is_claude_review, parse_claude_reviews, split_findings
+from core.copilot_overview import parse_overview
+
+FIXTURE = (Path(__file__).parent / "data" / "claude_review_pr516.md").read_text(encoding="utf-8")
+REPO_FILES = [
+    "src/phone/layout_merge.py",
+    "src/phone/layout_restore.py",
+    "src/phone/cli/cmd_merge.py",
+]
+
+
+def _comment(
+    body: str,
+    *,
+    author: str = "claude[bot]",
+    kind: str = "bot",
+    at: str = "2026-12-14T23:56:19Z",
+    cid: int = 7718027986,
+) -> dict[str, Any]:
+    return {
+        "thread_id": None,
+        "source": "issue-comment",
+        "author": author,
+        "author_kind": kind,
+        "comments": [
+            {
+                "author": author,
+                "body": body,
+                "created_at": at,
+                "url": f"u/{cid}",
+                "database_id": cid,
+            }
+        ],
+    }
+
+
+def _review(body: str = FIXTURE, **kw: Any) -> dict[str, Any]:
+    return _comment(body, **kw)
+
+
+def _parse(*threads: dict[str, Any], repo_files: list[str] = REPO_FILES):
+    return parse_claude_reviews(list(threads), repo_files)
+
+
+class TestSplitRealReview(unittest.TestCase):
+    def setUp(self) -> None:
+        self.summary, self.findings = _parse(_review())
+        self.rows = list(self.findings.values())
+
+    def test_every_finding_is_split_out(self) -> None:
+        self.assertEqual(
+            [r["title"] for r in self.rows],
+            [
+                "The vendor rule overrides the curated `com.apple.*` entries",
+                "Filing order changes the result",
+                '"Faithful" renames duplicate folders on the device',
+                "A trailing empty page is dropped",
+                "Conservation isn't checked for `--faithful`",
+                "Output formatting",
+            ],
+        )
+        self.assertEqual(list(self.findings), [f"claude:7718027986:{n}" for n in range(1, 7)])
+
+    def test_severity_and_section_come_from_the_heading(self) -> None:
+        self.assertEqual(self.rows[0]["severity"], "Medium")
+        self.assertEqual(self.rows[0]["section"], self.rows[0]["title"])
+        self.assertEqual({r["severity"] for r in self.rows[1:]}, {"Low"})
+        self.assertEqual({r["section"] for r in self.rows[1:]}, {"Minor"})
+
+    def test_cited_locations_resolve_including_bare_filenames(self) -> None:
+        located = [(r["path"], r["line"]) for r in self.rows]
+        self.assertEqual(
+            located,
+            [
+                ("src/phone/layout_merge.py", 270),
+                ("src/phone/layout_merge.py", 405),  # cited as `layout_merge.py:405-406`
+                ("src/phone/layout_restore.py", 33),
+                (None, None),
+                (None, None),
+                ("src/phone/cli/cmd_merge.py", 261),
+            ],
+        )
+
+    def test_looks_good_and_verification_note_are_not_findings(self) -> None:
+        bodies = "\n".join(r["body"] for r in self.rows)
+        self.assertNotIn("Looks good", bodies)
+        self.assertNotIn("Verification note", bodies)
+
+    def test_fix_this_deep_link_is_dropped(self) -> None:
+        self.assertIn("[Fix this →](https://claude.ai/", FIXTURE)
+        self.assertNotIn("claude.ai/code", self.rows[0]["body"])
+        self.assertIn("com.apple.tv       Media -> Apple", self.rows[0]["body"])
+
+    def test_findings_are_unresolvable_and_current(self) -> None:
+        for row in self.rows:
+            self.assertEqual(
+                (row["linked"], row["resolvable"], row["thread_id"]), (False, False, None)
+            )
+            self.assertTrue(row["current"])
+            self.assertEqual(row["source"], "claude-review")
+        self.assertTrue(self.summary["present"])
+        self.assertFalse(self.summary["answered"])
+        self.assertEqual(self.summary["findings"], list(self.findings))
+
+
+class TestSelection(unittest.TestCase):
+    def test_other_authors_are_ignored(self) -> None:
+        for kw in ({"author": "someone", "kind": "human"}, {"author": "other[bot]"}):
+            with self.subTest(**kw):
+                summary, findings = _parse(_review(**kw))
+                self.assertFalse(summary["present"])
+                self.assertEqual(findings, {})
+
+    def test_human_spoofing_the_bot_login_is_ignored(self) -> None:
+        self.assertFalse(is_claude_review(_review(author="claude", kind="human")))
+
+    def test_in_progress_comment_is_not_parsed(self) -> None:
+        body = "**Claude Code is working…** <img src=x>\n\n### 🟡 Not yet\n`src/a.py:1`"
+        self.assertFalse(is_claude_review(_review(body)))
+        self.assertTrue(is_claude_review(_review()))
+
+    def test_newest_review_wins_and_older_is_superseded(self) -> None:
+        old = _review(
+            "**Claude finished**\n\n### 🟡 Old\n`src/a.py:1`", cid=1, at="2026-12-01T00:00:00Z"
+        )
+        summary, findings = _parse(old, _review())
+        self.assertEqual(summary["comment_id"], 7718027986)
+        self.assertEqual(summary["superseded"], [1])
+        self.assertNotIn("claude:1:1", findings)
+
+
+class TestAnswered(unittest.TestCase):
+    def _current(self, *others: dict[str, Any]) -> tuple[bool, bool]:
+        summary, findings = _parse(_review(), *others)
+        return summary["answered"], all(f["current"] for f in findings.values())
+
+    def test_later_human_reply_marks_answered(self) -> None:
+        reply = _comment(
+            "Fixed in abc.", author="me", kind="human", at="2026-12-15T00:00:00Z", cid=9
+        )
+        self.assertEqual(self._current(reply), (True, False))
+
+    def test_trigger_earlier_comment_and_bot_comment_do_not(self) -> None:
+        trigger = _comment(
+            "@claude review again", author="me", kind="human", at="2026-12-15T00:00:00Z", cid=9
+        )
+        earlier = _comment(
+            "please review", author="me", kind="human", at="2026-12-14T00:00:00Z", cid=8
+        )
+        bot = _comment("CI passed", author="ci[bot]", at="2026-12-15T01:00:00Z", cid=10)
+        self.assertEqual(self._current(trigger, earlier, bot), (False, True))
+
+
+class TestPaths(unittest.TestCase):
+    def _one(self, citation: str, repo_files: list[str] = REPO_FILES) -> dict[str, Any]:
+        body = f"**Claude finished**\n\n### 🔴 Thing\n\n{citation}: broken."
+        _, findings = _parse(_review(body), repo_files=repo_files)
+        (row,) = findings.values()
+        return row
+
+    def test_red_is_high(self) -> None:
+        self.assertEqual(self._one("`src/a.py:3`")["severity"], "High")
+
+    def test_ambiguous_bare_filename_stays_unresolved(self) -> None:
+        row = self._one("`cli.py:12`", repo_files=["src/a/cli.py", "src/b/cli.py"])
+        self.assertEqual((row["path"], row["line"], row["path_rejected"]), (None, 12, None))
+
+    def test_protected_and_escaping_paths_are_withheld(self) -> None:
+        cases = {
+            "`.github/workflows/ci.yml:4`": ("protected-path", ".github/workflows/ci.yml"),
+            "`../../etc/passwd.txt:1`": ("escapes-repo", "../../etc/passwd.txt"),
+        }
+        for citation, (reason, cited) in cases.items():
+            with self.subTest(citation=citation):
+                row = self._one(citation)
+                self.assertIsNone(row["path"])
+                self.assertEqual(
+                    (row["path_rejected"], row["path_rejected_reason"]), (cited, reason)
+                )
+
+
+class TestScanEdges(unittest.TestCase):
+    def test_heading_inside_a_code_fence_is_body(self) -> None:
+        body = "### 🟡 Real\n\n```md\n### 🟡 Fake\n```\nafter"
+        (finding,) = split_findings(body)
+        self.assertEqual(finding.title, "Real")
+        self.assertIn("### 🟡 Fake", finding.body)
+        self.assertIn("after", finding.body)
+
+    def test_rule_line_ends_a_group(self) -> None:
+        body = "### 🟢 Minor\n1. **One.** x\n2. **Two.** y\n\n---\n3. not a finding"
+        self.assertEqual([f.title for f in split_findings(body)], ["One", "Two"])
+
+
+class TestParseOverviewFold(unittest.TestCase):
+    def test_claude_findings_join_the_overview_without_copilot(self) -> None:
+        result = parse_overview([], [_review()], "516", repo_files=REPO_FILES)
+        self.assertFalse(result["present"])  # Copilot only
+        self.assertTrue(result["claude_review"]["present"])
+        self.assertEqual(len([k for k in result["findings"] if k.startswith("claude:")]), 6)
+        self.assertEqual(result["stale_unlinked"], [])
+
+    def test_no_claude_review_gives_an_empty_block(self) -> None:
+        result = parse_overview([], [], "1")
+        self.assertFalse(result["claude_review"]["present"])
+        self.assertEqual(result["findings"], {})
+
+
+if __name__ == "__main__":
+    unittest.main()

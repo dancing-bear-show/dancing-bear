@@ -158,7 +158,8 @@ def build_agentic_capsule() -> str:
     )
     lines.append(
         "  - parse-overview emits Copilot overview findings (linked and unlinked, each with id "
-        "and file_id); check-paths exits 1 printing REFUSED for any path that escapes the repo "
+        "and file_id) plus the newest @claude review split into claude:<comment>:<n> findings; "
+        "check-paths exits 1 printing REFUSED for any path that escapes the repo "
         "or is protected"
     )
     lines.append(

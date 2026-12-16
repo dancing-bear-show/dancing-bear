@@ -183,6 +183,20 @@ def _cmd_check_paths(args: argparse.Namespace) -> int:
     return 0
 
 
+def _tracked_files() -> list[str]:
+    """Tracked paths of the current checkout; empty outside a repo.
+
+    Only used to resolve a bare filename a reviewer cited. Empty means such a
+    citation stays unresolved (path null), which is the safe direction.
+    """
+    from core.process import run_binary
+
+    run = run_binary(("git", "ls-files", "-z"), cwd=Path.cwd(), timeout=30.0)
+    if run.returncode != 0:
+        return []
+    return [p for p in run.stdout.split("\0") if p]
+
+
 def _cmd_parse_overview(args: argparse.Namespace) -> int:
     """Parse Copilot overview bodies out of a fetched threads.json.
 
@@ -199,6 +213,7 @@ def _cmd_parse_overview(args: argparse.Namespace) -> int:
         review_bodies=data["review_bodies"],
         threads=data["threads"],
         pr_number=args.pr_number or str(data.get("pr_number") or ""),
+        repo_files=_tracked_files(),
     )
 
     rendered = json.dumps(result, indent=2, sort_keys=True)

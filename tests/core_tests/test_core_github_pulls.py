@@ -184,6 +184,48 @@ class TestComments(unittest.TestCase):
             pulls.pr_comments(gh, "o", "r", 6, kind="thread")
 
 
+MARKER = "<!-- dancing-bear-run: run-1 -->"
+
+
+class TestPrCommentOnce(unittest.TestCase):
+    """Marker + actor idempotency for a PR-level reply (the @claude review answer)."""
+
+    def _run(self, existing: list[dict], *, actor: str = "me"):
+        def handler(call: GhCall):
+            if call.argv[:3] == ["gh", "api", "graphql"]:
+                return ok({"data": {"viewer": {"login": actor}}})
+            if "--paginate" in call.argv:
+                return ok([existing])
+            return ok("https://x/c\n")
+
+        gh, fake = _gh(handler)
+        record = pulls.pr_comment_once(gh, "o", "r", 7, "Fixed.", run_id="run-1")
+        posts = [c for c in fake.calls if c.argv[:3] == ["gh", "pr", "comment"]]
+        return record, posts
+
+    def test_posts_with_marker_when_no_prior_reply(self):
+        record, posts = self._run([{"user": {"login": "me"}, "body": "unrelated"}])
+        self.assertEqual(
+            record, {"status": "replied", "url": "https://x/c", "forged_marker": False}
+        )
+        self.assertEqual(len(posts), 1)
+        self.assertTrue(posts[0].input.endswith(MARKER))
+
+    def test_own_marked_comment_skips_the_post(self):
+        record, posts = self._run([{"user": {"login": "me"}, "body": f"Fixed.\n\n{MARKER}"}])
+        self.assertEqual(record["status"], "already_replied")
+        self.assertEqual(posts, [])
+
+    def test_marker_from_someone_else_is_forged_and_still_posts(self):
+        record, posts = self._run([{"user": {"login": "mallory"}, "body": MARKER}])
+        self.assertEqual((record["status"], record["forged_marker"]), ("replied", True))
+        self.assertEqual(len(posts), 1)
+
+    def test_unknown_actor_fails_closed(self):
+        with self.assertRaises(GhError):
+            self._run([], actor="")
+
+
 class TestPrReviewComment(unittest.TestCase):
     def _handler(self, post_payload, post_rc=0):
         def handler(call: GhCall):

@@ -33,7 +33,8 @@ description: >
 
   Produces the reviewer's own severity and repeat-offender history per thread,
   plus the citation reconciliation that catches a finding referenced by an
-  overview but missing from the thread list.
+  overview but missing from the thread list. Also splits the newest
+  `@claude review` issue comment into per-finding "claude:" entries.
 
   Read-only. Fetches nothing and mutates nothing; it is pure parsing over data
   the caller already has.
@@ -461,6 +462,31 @@ stages:
       "threads_not_cited": []} and exit 0. A PR reviewed only by humans is the
       common case, not a failure. Downstream stages must branch on "present"
       rather than assuming the findings map is populated.
+
+      Step 6 — the `@claude review` comment. The Claude GitHub app does not
+      post a review: it posts ONE PR-level issue comment, which threads.json
+      carries as a single "issue-comment" entry. The CLI also splits the
+      newest finished one (author claude[bot], first line "Claude finished")
+      into findings: one per `### <emoji> Title` heading, or per numbered
+      item under a group heading such as `### 🟢 Minor`. They join "findings"
+      under ids "claude:<comment_id>:<n>" with "source": "claude-review",
+      "linked": false and "resolvable": false. Severity comes from the emoji
+      (🔴 High, 🟡 Medium, 🟢 Low). "path" and "line" come from the first
+      backticked `path:line` citation, through the same path gate as Step
+      2b; a bare filename resolves only to a unique tracked file. The app's
+      "Fix this →" deep link is dropped from "body": it is a prompt aimed at
+      an agent, not part of the finding.
+
+      A top-level "claude_review" block summarises it:
+        {"present": true, "comment_id": 7718027986, "created_at": "...",
+         "url": "...", "answered": false, "answered_by": null,
+         "findings": ["claude:7718027986:1", ...], "superseded": []}
+      "answered" is true when a human issue comment that is not just an
+      `@claude` trigger was posted after the review. Its findings then carry
+      "current": false so a re-run reports them and does not fix them
+      again. "superseded" lists the comment ids of older Claude reviews,
+      which are not split. This block is independent of "present", which
+      is about Copilot alone.
 
       RUN THE CLI. Do not implement any of the above yourself:
 

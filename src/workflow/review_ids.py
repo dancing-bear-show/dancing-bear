@@ -38,7 +38,7 @@ from workflow.param_guard import load_params
 
 #: Allowlist for a fix-index file_id. It becomes a filename, and an LLM stage
 #: builds the index, so only this narrow shape is accepted. Every legitimate
-#: file_id already fits it: core.copilot_overview._file_id replaces everything
+#: file_id already fits it: core.copilot_overview.file_id replaces everything
 #: outside ``[A-Za-z0-9._-]`` and appends a hash, and every id starts with an
 #: alphanumeric (``PRRT_``, ``unlinked:``, ``comment:``). The alphanumeric first
 #: character rules out ``.``/``..``/hidden names and a leading ``-`` read as an
