@@ -50,6 +50,7 @@ APPS = {
     "apple-music-assistant": [["./bin/apple-music-assistant"]],
     "calendar": [["./bin/calendar"], ["./bin/calendar-assistant"]],
     "charts": [["./bin/charts"]],
+    "claims": [["./bin/claims"]],
     "desk": [["./bin/desk"]],
     "diagrams": [["./bin/diagrams"]],
     "drive": [["./bin/drive"]],

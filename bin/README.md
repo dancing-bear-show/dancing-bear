@@ -4,7 +4,7 @@ Thin wrappers around Python package CLIs. Regenerate generated wrappers with `ma
 
 ## Generated Python wrappers (`bin/_wrappers.yaml`)
 
-**Primary entry points** (22):
+**Primary entry points** (24):
 
 | Wrapper | Module |
 |---------|--------|
@@ -32,6 +32,7 @@ Thin wrappers around Python package CLIs. Regenerate generated wrappers with `ma
 | `agent-helpers` | `agent_helpers` |
 | `monitor-poll` | `monitor_poll` |
 | `drive` | `drive` |
+| `claims` | `claims` |
 
 
 **Legacy `-assistant` aliases** (5, retained for compatibility): `mail-assistant`, `phone-assistant`, `calendar-assistant`, `schedule-assistant`, `wifi-assistant`

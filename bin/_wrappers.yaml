@@ -40,6 +40,7 @@ python:
   github: {module: github_assistant, doc: "GitHub porcelain over core.github: review threads, PR view/edit/checks."}
   drive: {module: drive, doc: "Google Drive CLI - upload without conversion by default; mkdir; share; list."}
   memory: {module: memory, doc: "Claude auto-memory CLI — list, validate, consolidate, export/import, backup."}
+  claims: {module: claims, doc: "Insurance claim statement reconciliation CLI."}
   agent-helpers: {module: agent_helpers, doc: "Structured checks for agent sessions: run tests/lint/typecheck, validate imports/AST/JSON, analyze patches, git ops."}
 
   # Metals utilities

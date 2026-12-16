@@ -107,6 +107,7 @@ _MODULE_MAP: dict[str, str] = {
     "github": "github_assistant",
     "drive": "drive",
     "memory": "memory",
+    "claims": "claims",
     "agent-helpers": "agent_helpers",
     "mail-assistant": "mail",
     "phone-assistant": "phone",
