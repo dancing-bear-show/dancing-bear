@@ -431,6 +431,7 @@ src/
   memory/       Claude auto-memory list/validate/consolidate/export/backup
   agent_helpers/  agent-facing checks (tests, validators, patch analysis)
   monitor_poll/  poll a condition (command, file, URL, GitHub PR/run) until it resolves or times out
+  drive/        Google Drive upload (no conversion by default), mkdir, share, list
   workflow/     YAML DAG engine (27 subcommands; see docs/workflow-engine.md)
   worker/       background job queue and daemon; qwen_patch job type (Ollama)
   telemetry/    Claude Code session telemetry (cost, tokens, TUI)

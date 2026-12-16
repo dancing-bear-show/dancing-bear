@@ -85,6 +85,7 @@ _AGENTIC_APPS: dict[str, str] = {
     "charts": "./bin/charts",
     "desk": "./bin/desk",
     "diagrams": "./bin/diagrams",
+    "drive": "./bin/drive",
     "github": "./bin/github",
     "agent-helpers": "./bin/agent-helpers",
     "mail": "./bin/mail",

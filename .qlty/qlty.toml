@@ -122,6 +122,7 @@ exclude_patterns = [
   "bin/charts",
   "bin/desk",
   "bin/diagrams",
+  "bin/drive",
   "bin/github",
   "bin/mail",
   "bin/mail-assistant",
