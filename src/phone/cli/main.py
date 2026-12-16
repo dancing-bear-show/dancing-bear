@@ -125,6 +125,11 @@ def _cmd_iconmap(args) -> int:
 @app.argument("--backup", help="Path to Finder backup UDID dir (or use --layout)")
 @app.argument("--layout", help="Existing export YAML to derive plan from (skips backup)")
 @app.argument("--out", help="Output plan YAML path (default: phone data dir)")
+@app.argument(
+    "--faithful",
+    action="store_true",
+    help="Restore plan: keep dock, folders, page order exactly",
+)
 def _cmd_plan(args) -> int:
     return cmd_plan(args)
 

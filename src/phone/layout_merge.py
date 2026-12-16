@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -196,36 +197,104 @@ class MergePlan:
         }
 
 
+# Platform prefixes span every kind of app (Music, Health, Calendar...), so
+# sharing one says nothing about which folder an app belongs in.
+_PLATFORM_PREFIXES = frozenset({"com.apple"})
+
+
+def _vendor_prefix(bundle_id: str) -> str:
+    """Return the first two dot segments of a bundle ID (e.g. "com.google")."""
+    return ".".join(bundle_id.split(".")[:2])
+
+
+def _best_by_count(scores: Counter[str]) -> str | None:
+    """Return the highest-scoring key; ties break alphabetically. None if empty."""
+    if not scores:
+        return None
+    top = max(scores.values())
+    return min(name for name, n in scores.items() if n == top)
+
+
+def _candidates(members: Mapping[str, list[str]], exclude: str) -> dict[str, list[str]]:
+    return {name: apps for name, apps in members.items() if name != exclude and apps}
+
+
+def _vendor_folder(bundle_id: str, members: Mapping[str, list[str]], exclude: str) -> str | None:
+    """Existing folder with the most members sharing bundle_id's vendor prefix.
+
+    Ties break alphabetically so the result is deterministic.
+    """
+    prefix = _vendor_prefix(bundle_id)
+    if prefix in _PLATFORM_PREFIXES:
+        return None
+    scores: Counter[str] = Counter()
+    for name, apps in _candidates(members, exclude).items():
+        shared = sum(1 for a in apps if a != bundle_id and _vendor_prefix(a) == prefix)
+        if shared:
+            scores[name] = shared
+    return _best_by_count(scores)
+
+
+def _category_folder(bundle_id: str, members: Mapping[str, list[str]], exclude: str) -> str | None:
+    """Existing folder whose plurality category matches bundle_id's category.
+
+    The uninformative "Utilities" default is ignored; most matching members wins.
+    """
+    category = classify_app(bundle_id)
+    if category == "Utilities":
+        return None
+    scores: Counter[str] = Counter()
+    for name, apps in _candidates(members, exclude).items():
+        cats = Counter(c for a in apps if (c := classify_app(a)) != "Utilities")
+        if cats and _best_by_count(cats) == category:
+            scores[name] = cats[category]
+    return _best_by_count(scores)
+
+
 def classify_to_folder(
     bundle_id: str,
     existing_folders: set[str],
     fallback: str = "Misc",
+    members: Mapping[str, list[str]] | None = None,
 ) -> str:
     """Map a bundle ID to one of the user's actual existing folder names.
 
     Priority:
-    1. _BUNDLE_OVERRIDES exact match (if target folder exists)
-    2. classify_app() category → _CATEGORY_TO_FOLDER (if target folder exists)
-    3. fallback name ("Misc") — returned unconditionally so the caller can create
+    1. vendor-prefix overlap with an existing folder's `members` — the user's
+       current grouping beats the static tables below, which were written for
+       one particular folder set and misfile apps once folders are renamed
+    2. _BUNDLE_OVERRIDES exact match (if target folder exists)
+    3. classify_app() category -> _CATEGORY_TO_FOLDER (if target exists and
+       is not the generic fallback)
+    4. category agreement with an existing folder's `members`
+    5. fallback name ("Misc") - returned unconditionally so the caller can create
        the folder if it does not yet exist (caller's create-branch is reachable)
     """
-    # 1. Check bundle-level override
+    # 1. Same vendor as apps already in one of the user's folders
+    if members:
+        vendor = _vendor_folder(bundle_id, members, exclude=fallback)
+        if vendor and vendor in existing_folders:
+            return vendor
+
+    # 2. Check bundle-level override
     if bundle_id in _BUNDLE_OVERRIDES:
         target = _BUNDLE_OVERRIDES[bundle_id]
         if target in existing_folders:
             return target
         # Override points to a folder not in layout; fall through to classifier
 
-    # 2. Classifier → category → folder name
-    category = classify_app(bundle_id)
-    folder_name = _CATEGORY_TO_FOLDER.get(category, fallback)
-    if folder_name in existing_folders:
+    # 3. Classifier -> category -> folder name
+    folder_name = _CATEGORY_TO_FOLDER.get(classify_app(bundle_id), fallback)
+    if folder_name in existing_folders and folder_name != fallback:
         return folder_name
 
-    # 3. Return fallback unconditionally — let the caller create the folder if
-    #    needed (_file_apps_into_folders already handles this). Returning the
-    #    alphabetically-first existing folder when "Misc" is absent just moves
-    #    unclassifiable apps into an arbitrary folder.
+    # 4. Folder whose members mostly share the app's category
+    if members:
+        learned = _category_folder(bundle_id, members, exclude=fallback)
+        if learned and learned in existing_folders:
+            return learned
+
+    # 5. Returned unconditionally so the caller creates the folder if needed.
     return fallback
 
 
@@ -240,11 +309,18 @@ def _collect_layout_ids(layout: dict[str, Any]) -> list[str]:
 
 
 def _collect_plan_ids(plan: dict[str, Any]) -> list[str]:
-    """Collect all bundle IDs from a plan dict (dock + pins + folder members)."""
+    """Collect all bundle IDs from a plan dict.
+
+    dock + pins + folder members + loose apps on pages >= 2 (page 1's loose
+    apps are the pins, so they are not counted twice).
+    """
     ids: list[str] = list(plan.get("dock") or [])
     ids.extend(plan.get("pins") or [])
     for apps in (plan.get("folders") or {}).values():
         ids.extend(bid for bid in apps if bid)
+    for key, spec in (plan.get("pages") or {}).items():
+        if str(key) != "1":
+            ids.extend(bid for bid in ((spec or {}).get("apps") or []) if bid)
     return ids
 
 
@@ -336,11 +412,16 @@ def _file_apps_into_folders(
     keep_set: set[str],
     acc: _FolderAccumulator,
 ) -> None:
-    """Distribute apps from to_file into acc.folders_by_name in place."""
+    """Distribute apps from to_file into acc.folders_by_name in place.
+
+    Scores against a snapshot of the folders taken before filing, so where an
+    app lands never depends on which apps were filed before it.
+    """
+    snapshot = {name: list(apps) for name, apps in acc.folders_by_name.items()}
     for bid in to_file:
         if bid in keep_set:
             continue
-        target = classify_to_folder(bid, acc.existing_folders, fallback="Misc")
+        target = classify_to_folder(bid, acc.existing_folders, fallback="Misc", members=snapshot)
         if target not in acc.folders_by_name:
             acc.folders_by_name[target] = []
             acc.folder_page[target] = acc.default_page

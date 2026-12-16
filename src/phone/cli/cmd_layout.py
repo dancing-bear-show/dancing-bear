@@ -204,6 +204,7 @@ def cmd_plan(args) -> int:
         layout=getattr(args, "layout", None),
         backup=getattr(args, "backup", None),
         out_path=out_path,
+        faithful=getattr(args, "faithful", False) is True,
     )
     return run_pipeline(request, PlanProcessor, PlanProducer)
 
