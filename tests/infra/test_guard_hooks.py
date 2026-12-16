@@ -324,6 +324,14 @@ class TestGuardContractCleanupHermetic(unittest.TestCase):
         (self.repo / "src" / "mail").mkdir(parents=True)
         (self.repo / "src" / "mail" / "cli.py").write_text("", encoding="utf-8")
         shutil.copytree(HOOKS_DIR, self.repo / ".claude" / "hooks")
+        # The suite parses its contract with the checkout's .venv python (PyYAML),
+        # falling back to python3 on PATH. Give the copy the real checkout's venv,
+        # as a real checkout would have; without it a system python3 lacking
+        # PyYAML (Homebrew's) fails the suite before any case runs. CI has no
+        # .venv and installs PyYAML into python3, so nothing is linked there.
+        venv = repo_root() / ".venv"
+        if venv.is_dir():
+            (self.repo / ".venv").symlink_to(venv, target_is_directory=True)
 
     def _run_suite(self) -> subprocess.CompletedProcess[str]:
         return subprocess.run(  # nosec B603 B607 - trusted in-repo script, see TestGuardHookSuites
@@ -337,7 +345,8 @@ class TestGuardContractCleanupHermetic(unittest.TestCase):
         )
 
     def _left_behind(self) -> list[str]:
-        return sorted(p.name for p in self.repo.iterdir() if p.name not in {".claude", "src"})
+        fixture = {".claude", "src", ".venv"}  # created by setUp, not by the suite
+        return sorted(p.name for p in self.repo.iterdir() if p.name not in fixture)
 
     def test_cleanup_survives_a_space_in_the_checkout_path(self) -> None:
         """Space-joined bookkeeping split `/tmp/my repo/analysis` into pieces that

@@ -31,15 +31,20 @@ echo "contract: $CONTRACT"
 echo
 
 # Flatten the YAML to one tab-separated record per case, so the shell does not have
-# to parse YAML. python3 is already required by the repo; PyYAML ships with the venv
-# and the stdlib fallback keeps this runnable outside it.
+# to parse YAML. That needs PyYAML, which the repo .venv has and a bare system
+# python3 may not (Homebrew's does not), so prefer the venv -- the same rule the
+# bin/ wrapper router applies. Located from this script, not from $REPO_ROOT: the
+# hermetic tests pass a hook copied outside the repo. Without a .venv (CI installs
+# deps into its system python) fall back to python3 on PATH.
+PY="$(cd "$HERE/../../.." && pwd)/.venv/bin/python3"
+[ -x "$PY" ] || PY=python3
 # A scratch directory for the symlink cases. Resolved with `pwd -P` so a platform
 # whose tmpdir is itself a symlink (macOS /tmp -> /private/tmp) does not make every
 # link case look like it resolves somewhere unexpected.
 SCRATCH=$(cd -P "$(mktemp -d)" && pwd -P)
 cleanup_scratch() { [ -n "$SCRATCH" ] && rm -rf "$SCRATCH"; }
 
-FLAT=$(python3 - "$CONTRACT" "$REPO_ROOT" "$SCRATCH" <<'PY'
+FLAT=$("$PY" - "$CONTRACT" "$REPO_ROOT" "$SCRATCH" <<'PY'
 import sys
 
 try:
