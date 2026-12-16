@@ -14,10 +14,69 @@
 # Use this instead of a hand-typed `PYTHONPATH="$PWD/src" python3 ...`:
 # worktree-isolated Claude Code sessions refuse any command prefixed with
 # PYTHONPATH=, and $PWD is only right when the shell is at the repo root.
+#
+# Missing .venv: builds it once with `make -C <root> venv` (output goes to
+# stderr, so the wrapped command's stdout stays clean). Concurrent callers in one
+# root serialize on the atomic lock dir <root>/.venv.bootstrap.lock (holder PID
+# inside; a dead holder's lock is reclaimed; waiters give up after
+# BIN_PY_BOOTSTRAP_TIMEOUT seconds, default 900). BIN_PY_NO_BOOTSTRAP=1 opts
+# out. If the venv still cannot be built, exit 127: there is deliberately no
+# fallback to a system python (a foreign PYTHONPATH/sitecustomize must never run).
 set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 PY="$ROOT/.venv/bin/python"
+LOCK="$ROOT/.venv.bootstrap.lock"
+
+release_lock() {
+    trap - EXIT INT TERM HUP
+    rm -rf "$LOCK"
+}
+
+# Take the bootstrap lock. Returns 0 holding the lock, 2 if the venv appeared
+# while waiting (lock NOT held), 1 on timeout. Reclaims a dead holder's lock.
+acquire_lock() {
+    waited=0
+    limit=${BIN_PY_BOOTSTRAP_TIMEOUT:-900}
+    while ! mkdir "$LOCK" 2>/dev/null; do
+        [ -x "$PY" ] && return 2
+        holder=$(cat "$LOCK/pid" 2>/dev/null || true)
+        if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+            rm -rf "$LOCK"
+            continue
+        fi
+        if [ "$waited" -ge "$limit" ]; then
+            echo "bin/py: timed out after ${limit}s waiting for another 'make venv' in $ROOT (lock: $LOCK)" >&2
+            return 1
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    trap 'release_lock' EXIT
+    trap 'exit 1' INT TERM HUP
+    echo "$$" >"$LOCK/pid"
+}
+
+# Build .venv via `make venv`. Non-zero when disabled, impossible, or failed.
+bootstrap_venv() {
+    [ "${BIN_PY_NO_BOOTSTRAP:-}" = 1 ] && return 1
+    [ -f "$ROOT/Makefile" ] || return 1
+    command -v make >/dev/null 2>&1 || return 1
+    echo "bin/py: no .venv in $ROOT; running 'make venv'..." >&2
+    rc=0
+    acquire_lock || rc=$?
+    [ "$rc" -eq 2 ] && return 0
+    [ "$rc" -eq 0 ] || return 1
+    # Another process may have built it between our check and the lock.
+    if [ ! -x "$PY" ]; then
+        make -C "$ROOT" venv >&2 || { release_lock; return 1; }
+    fi
+    release_lock
+}
+
+if [ ! -x "$PY" ]; then
+    bootstrap_venv || true
+fi
 
 if [ ! -x "$PY" ]; then
     echo "bin/py: $PY not found; run 'make venv' in $ROOT first" >&2

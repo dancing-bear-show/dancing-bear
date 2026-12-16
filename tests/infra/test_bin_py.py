@@ -47,11 +47,19 @@ def _make_decoy(base: Path, marker: Path) -> Path:
     return decoy
 
 
-def _run(root: Path, args: list[str], *, cwd: Path, pythonpath: str | None):
+def _run(
+    root: Path,
+    args: list[str],
+    *,
+    cwd: Path,
+    pythonpath: str | None,
+    extra_env: dict[str, str] | None = None,
+):
     env = dict(os.environ)
     env.pop("PYTHONPATH", None)
     if pythonpath is not None:
         env["PYTHONPATH"] = pythonpath
+    env.update(extra_env or {})
     return subprocess.run(  # nosec B603 - fixed script path, no shell, no user input
         [str(root / "bin" / "py"), *args],
         capture_output=True,
@@ -60,6 +68,17 @@ def _run(root: Path, args: list[str], *, cwd: Path, pythonpath: str | None):
         env=env,
         timeout=60,
     )
+
+
+def _write_makefile(root: Path, recipe: str) -> None:
+    """Give the temp root a Makefile whose ``venv`` target runs ``recipe`` (tab-indented)."""
+    body = "\n".join(f"\t{line}" for line in recipe.strip().splitlines())
+    (root / "Makefile").write_text(f"venv:\n{body}\n")
+
+
+def _link_venv_recipe() -> str:
+    """Recipe lines that build .venv/bin/python -> the test interpreter."""
+    return f"mkdir -p .venv/bin\nln -s {sys.executable} .venv/bin/python"
 
 
 class TestBinPy(unittest.TestCase):
@@ -128,10 +147,118 @@ class TestBinPy(unittest.TestCase):
 
     def test_missing_venv_fails_loudly(self) -> None:
         root = _make_root(self.tmp, with_venv=False)
+        proc = _run(
+            root,
+            ["-c", "print('ran')"],
+            cwd=root,
+            pythonpath=None,
+            extra_env={"BIN_PY_NO_BOOTSTRAP": "1"},
+        )
+        self.assertEqual(proc.returncode, 127)
+        self.assertNotIn("ran", proc.stdout)
+        self.assertIn("make venv", proc.stderr)
+
+    def test_missing_venv_without_makefile_fails_loudly(self) -> None:
+        root = _make_root(self.tmp, with_venv=False)
         proc = _run(root, ["-c", "print('ran')"], cwd=root, pythonpath=None)
         self.assertEqual(proc.returncode, 127)
         self.assertNotIn("ran", proc.stdout)
         self.assertIn("make venv", proc.stderr)
+
+
+@unittest.skipUnless(shutil.which("make"), "make not installed")
+class TestBinPyBootstrap(unittest.TestCase):
+    PROBE = ["-c", "import probe_pkg; print(probe_pkg.ORIGIN)"]
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = _make_root(self.tmp, with_venv=False)
+
+    def test_builds_venv_and_keeps_stdout_clean(self) -> None:
+        _write_makefile(self.root, "echo make-noise\n" + _link_venv_recipe())
+        proc = _run(self.root, self.PROBE, cwd=self.root, pythonpath=None)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout, "ours\n")
+        self.assertIn("running 'make venv'", proc.stderr)
+        self.assertIn("make-noise", proc.stderr)
+        self.assertFalse((self.root / ".venv.bootstrap.lock").exists())
+
+    def test_failed_bootstrap_exits_127_without_running_command(self) -> None:
+        _write_makefile(self.root, "exit 1")
+        proc = _run(self.root, ["-c", "print('ran')"], cwd=self.root, pythonpath=None)
+        self.assertEqual(proc.returncode, 127)
+        self.assertNotIn("ran", proc.stdout)
+        self.assertIn("make venv", proc.stderr)
+        self.assertFalse((self.root / ".venv.bootstrap.lock").exists())
+
+    def test_opt_out_does_not_run_make(self) -> None:
+        marker = self.tmp / "make-ran"
+        _write_makefile(self.root, f"touch {marker}\n" + _link_venv_recipe())
+        proc = _run(
+            self.root,
+            self.PROBE,
+            cwd=self.root,
+            pythonpath=None,
+            extra_env={"BIN_PY_NO_BOOTSTRAP": "1"},
+        )
+        self.assertEqual(proc.returncode, 127)
+        self.assertIn("make venv", proc.stderr)
+        self.assertFalse(marker.exists(), "make venv ran despite BIN_PY_NO_BOOTSTRAP=1")
+
+    def test_concurrent_callers_bootstrap_once(self) -> None:
+        counter = self.tmp / "counter"
+        _write_makefile(
+            self.root,
+            f"sleep 1\necho built >> {counter}\n" + _link_venv_recipe(),
+        )
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        procs = [
+            subprocess.Popen(  # nosec B603 - fixed script path, no shell, no user input
+                [str(self.root / "bin" / "py"), *self.PROBE],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                cwd=str(self.root),
+                env=env,
+            )
+            for _ in range(2)
+        ]
+        results = [p.communicate(timeout=60) + (p.returncode,) for p in procs]
+        for out, err, rc in results:
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(out, "ours\n")
+        self.assertEqual(counter.read_text().splitlines(), ["built"])
+        self.assertFalse((self.root / ".venv.bootstrap.lock").exists())
+
+    def test_stale_lock_from_dead_holder_is_reclaimed(self) -> None:
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])  # nosec B603 - fixed interpreter
+        dead.wait()
+        lock = self.root / ".venv.bootstrap.lock"
+        lock.mkdir()
+        (lock / "pid").write_text(f"{dead.pid}\n")
+        _write_makefile(self.root, _link_venv_recipe())
+        proc = _run(self.root, self.PROBE, cwd=self.root, pythonpath=None)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout, "ours\n")
+        self.assertFalse(lock.exists())
+
+    def test_live_lock_times_out_with_127(self) -> None:
+        lock = self.root / ".venv.bootstrap.lock"
+        lock.mkdir()
+        (lock / "pid").write_text(f"{os.getpid()}\n")
+        _write_makefile(self.root, _link_venv_recipe())
+        proc = _run(
+            self.root,
+            self.PROBE,
+            cwd=self.root,
+            pythonpath=None,
+            extra_env={"BIN_PY_BOOTSTRAP_TIMEOUT": "1"},
+        )
+        self.assertEqual(proc.returncode, 127)
+        self.assertIn("timed out", proc.stderr)
+        self.assertIn("make venv", proc.stderr)
+        self.assertTrue(lock.exists(), "a live holder's lock must be left alone")
 
 
 if __name__ == "__main__":

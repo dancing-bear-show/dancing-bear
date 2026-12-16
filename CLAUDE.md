@@ -365,6 +365,8 @@ one, and only turns red once a newly added module is imported by name.
   as the Makefile's `RUNPY`; correct from any cwd):
   `./bin/py -m unittest tests.mail_tests.test_config_resolver -q`,
   `./bin/py -c "import mail"`, `./bin/py -m coverage run -m unittest ...`
+  (builds `.venv` via `make venv` on first use if missing; opt out with
+  `BIN_PY_NO_BOOTSTRAP=1`)
 - Do **not** hand-type `PYTHONPATH="$PWD/src" python3 ...`: worktree-isolated
   Claude Code sessions refuse any command prefixed with `PYTHONPATH=`
   ("...configures what it loads or runs at startup..."), and `$PWD` is only
