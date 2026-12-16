@@ -17,9 +17,9 @@ from core.constants import credential_ini_paths, read_credential_ini_merged
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
 
 _SECTION = "drive"
-_CONFIG_DIR = os.path.dirname(credential_ini_paths()[0])
-DEFAULT_CREDENTIALS = os.path.join(_CONFIG_DIR, "credentials.json")
-DEFAULT_TOKEN = os.path.join(_CONFIG_DIR, "drive_token.json")
+_INSTALL_HINT = "pip install google-api-python-client google-auth-httplib2 google-auth-oauthlib"
+_CREDENTIALS_FILE = "credentials.json"
+_TOKEN_FILE = "drive_token.json"  # nosec B105 - file name, not a secret
 
 
 @dataclass(frozen=True)
@@ -38,8 +38,11 @@ def resolve_paths(
     """Fold explicit args over the ``[drive.<profile>]`` (or ``[drive]``) section, then defaults."""
     ini = read_credential_ini_merged()
     section = ini.get(f"{_SECTION}.{profile}" if profile else _SECTION, {})
-    creds = credentials or section.get("credentials") or DEFAULT_CREDENTIALS
-    tok = token or section.get("token") or DEFAULT_TOKEN
+    config_dir = os.path.dirname(
+        credential_ini_paths()[0]
+    )  # resolved per call: honours $CREDENTIALS
+    creds = credentials or section.get("credentials") or os.path.join(config_dir, _CREDENTIALS_FILE)
+    tok = token or section.get("token") or os.path.join(config_dir, _TOKEN_FILE)
     return DrivePaths(os.path.expanduser(creds), os.path.expanduser(tok))
 
 
@@ -68,13 +71,14 @@ def _save_token(creds: Any, token_path: str) -> None:
 def load_credentials(paths: DrivePaths) -> Any:
     """Load, refresh, or interactively mint credentials for the Drive scope."""
     try:
+        from google.auth.exceptions import RefreshError
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
         from google_auth_oauthlib.flow import InstalledAppFlow
     except ImportError as exc:
         raise ConfigError(
             "Google API libraries not installed",
-            hint="pip install google-api-python-client google-auth-httplib2 google-auth-oauthlib",
+            hint=_INSTALL_HINT,
         ) from exc
 
     creds = None
@@ -84,7 +88,13 @@ def load_credentials(paths: DrivePaths) -> Any:
     if creds and creds.valid:
         return creds
     if creds and creds.expired and creds.refresh_token:
-        creds.refresh(Request())
+        try:
+            creds.refresh(Request())
+        except RefreshError as exc:
+            raise AuthError(
+                f"Drive token refresh failed (expired or revoked): {paths.token}",
+                hint=f"Delete {paths.token} and re-run to re-consent.",
+            ) from exc
         _save_token(creds, paths.token)
         return creds
     if not os.path.exists(paths.credentials):
@@ -100,6 +110,12 @@ def load_credentials(paths: DrivePaths) -> Any:
 
 def build_service(paths: DrivePaths) -> Any:
     """Authenticate and return a Drive v3 service."""
-    from googleapiclient.discovery import build
+    try:
+        from googleapiclient.discovery import build
+    except ImportError as exc:
+        raise ConfigError(
+            "Google API libraries not installed",
+            hint=_INSTALL_HINT,
+        ) from exc
 
     return build("drive", "v3", credentials=load_credentials(paths), cache_discovery=False)

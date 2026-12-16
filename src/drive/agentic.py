@@ -56,6 +56,10 @@ def build_agentic_capsule() -> str:
             "- Default role is reader. --anyone is a view-only link; writer is refused for it.",
             "- Scope is drive.file: only files this app created are visible, so list/overwrite",
             "  see only those. Config: [drive.<name>] credentials/token in credentials.ini.",
+            "- --folder NAME only finds folders this app created; for one made in the Drive UI",
+            "  use --folder-id.",
+            "- --no-notify (share --email, upload --share EMAIL) skips Drive's notification email.",
+            "- A failed upload stops the batch; earlier rows print plus an action=error row; exit != 0.",
             "- --dry-run prints the plan and makes no API calls (no auth either).",
             "- Output rows: --format json (default) | table | csv | yaml.",
         ]

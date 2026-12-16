@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from core.assistant import BaseAssistant
-from core.cli_errors import ExitCode
+from core.cli_errors import CLIError, ExitCode
 from core.cli_framework import CLIApp
 from core.cli_output import emit_rows
 
@@ -35,6 +35,7 @@ app = CLIApp(
 _FORMATS = ("json", "table", "csv", "yaml")
 _SHARE_ANYONE = "anyone"
 _UPLOAD_COLUMNS = ["action", "id", "name", "webViewLink", "shared"]
+_ERROR_COLUMNS = ["path", "error"]
 _PLAN_COLUMNS = ["action", "path", "name", "mime", "folder", "convert", "overwrite", "share"]
 
 _PROFILE_ARG: tuple[tuple[str, ...], dict[str, Any]] = (
@@ -106,21 +107,75 @@ def _plan_row(path: str, args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def _share(client: DriveClient, file_id: str, share: str, role: str) -> str:
+def _share(client: DriveClient, file_id: str, share: str, role: str, notify: bool = True) -> str:
     if share == _SHARE_ANYONE:
         client.share_anyone(file_id, role)
     else:
-        client.share_user(file_id, share, role)
+        client.share_user(file_id, share, role, notify=notify)
     return f"{share}:{role}"
+
+
+def _non_negative_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {value!r}") from None
+    if number < 0:
+        raise argparse.ArgumentTypeError("must be >= 0")
+    return number
+
+
+def _error_row(path: str, exc: CLIError) -> dict[str, Any]:
+    row = dict.fromkeys(_UPLOAD_COLUMNS + _ERROR_COLUMNS, "")
+    row.update(action="error", name=Path(path).name, path=path, error=str(exc))
+    return row
+
+
+def _upload_all(client: DriveClient, args: argparse.Namespace, folder_id: str | None) -> int:
+    """Upload each path; on a failure keep prior rows, add an error row, and stop."""
+    rows: list[dict[str, Any]] = []
+    code = 0
+    for path in args.paths:
+        try:
+            result = client.upload(path, folder_id, args.convert, args.overwrite)
+        except CLIError as exc:
+            rows.append(_error_row(path, exc))
+            code = int(exc.code)
+            break
+        row = {
+            "action": result.action,
+            "id": result.file.id,
+            "name": result.file.name,
+            "webViewLink": result.file.web_view_link,
+            "shared": "",
+        }
+        # Record the upload before sharing: if the share fails, the file is
+        # already in Drive and its id/link must still be printed.
+        rows.append(row)
+        if args.share:
+            try:
+                row["shared"] = _share(
+                    client, result.file.id, args.share, args.role, not args.no_notify
+                )
+            except CLIError as exc:
+                rows.append(_error_row(path, exc))
+                code = int(exc.code)
+                break
+    emit_rows(rows, args.format, _UPLOAD_COLUMNS + _ERROR_COLUMNS if code else _UPLOAD_COLUMNS)
+    return code
 
 
 @_command("upload", "Upload files as-is (or --convert to a Google format)", mutating=True)
 @app.argument("paths", nargs="+", help="Local files to upload")
-@app.argument("--folder", help="Target folder name (created if missing)")
+@app.argument(
+    "--folder",
+    help="Folder name (created if missing; sees only app-made folders, else --folder-id)",
+)
 @app.argument("--folder-id", help="Target folder ID")
 @app.argument("--convert", choices=tuple(CONVERT_TARGETS), help="Convert to a Google format")
 @app.argument("--share", help="Share after upload: 'anyone' (link) or an email")
 @app.argument("--role", choices=ROLES, default=DEFAULT_ROLE, help="Role for --share")
+@app.argument("--no-notify", action="store_true", help="With --share EMAIL: skip the email")
 @app.argument("--overwrite", action="store_true", help="Update same-name file in folder")
 def cmd_upload(args: argparse.Namespace) -> int:
     if args.folder and args.folder_id:
@@ -136,20 +191,7 @@ def cmd_upload(args: argparse.Namespace) -> int:
     folder_id = args.folder_id
     if args.folder:
         folder_id = client.ensure_folder(args.folder).file.id
-    rows: list[dict[str, Any]] = []
-    for path in args.paths:
-        result = client.upload(path, folder_id, args.convert, args.overwrite)
-        shared = _share(client, result.file.id, args.share, args.role) if args.share else ""
-        rows.append(
-            {
-                "action": result.action,
-                "id": result.file.id,
-                "name": result.file.name,
-                "webViewLink": result.file.web_view_link,
-                "shared": shared,
-            }
-        )
-    return emit_rows(rows, args.format, _UPLOAD_COLUMNS)
+    return _upload_all(client, args, folder_id)
 
 
 # ---- mkdir ------------------------------------------------------------------
@@ -183,6 +225,7 @@ def cmd_mkdir(args: argparse.Namespace) -> int:
 @app.argument("file_id", help="File or folder ID")
 @app.argument("--anyone", action="store_true", help="Anyone with the link can view")
 @app.argument("--email", help="Share with this account (Drive sends a notification)")
+@app.argument("--no-notify", action="store_true", help="With --email: skip the notification")
 @app.argument("--role", choices=ROLES, default=DEFAULT_ROLE, help="Permission role")
 def cmd_share(args: argparse.Namespace) -> int:
     if bool(args.anyone) == bool(args.email):
@@ -196,7 +239,7 @@ def cmd_share(args: argparse.Namespace) -> int:
     if args.anyone:
         perm = client.share_anyone(args.file_id, args.role)
     else:
-        perm = client.share_user(args.file_id, args.email, args.role)
+        perm = client.share_user(args.file_id, args.email, args.role, notify=not args.no_notify)
     row = {
         "action": "shared",
         "id": perm.file_id,
@@ -213,7 +256,9 @@ def cmd_share(args: argparse.Namespace) -> int:
 
 @_command("list", "List files (newest first)", mutating=False)
 @app.argument("--folder-id", help="Only files in this folder")
-@app.argument("--limit", type=int, default=20, help="Max files; 0 = all (default: 20)")
+@app.argument(
+    "--limit", type=_non_negative_int, default=20, help="Max files; 0 = all (default: 20)"
+)
 def cmd_list(args: argparse.Namespace) -> int:
     files = _open_client(args).list_files(args.folder_id, args.limit)
     rows = [
