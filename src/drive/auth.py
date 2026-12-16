@@ -64,6 +64,9 @@ def _check_scope(token_path: str) -> None:
 def _save_token(creds: Any, token_path: str) -> None:
     os.makedirs(os.path.dirname(token_path) or ".", exist_ok=True)
     fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    # open()'s mode only applies when it creates the file; a refresh rewrites an
+    # existing token, which would otherwise keep whatever looser mode it had.
+    os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(creds.to_json())
 
