@@ -185,7 +185,7 @@ class TestReconcile(Scenario):
         wb = openpyxl.Workbook()
         wb.active.append(["Date", "Person", "Category", "Provider", "Amount"])
         wb.active.append(["2026-12-01", "Pat", "Chiro", "X", 80])
-        wb.active.append([None, None, None, "Total", 80])
+        wb.active.append([None, None, None, "see attached", 80])
         wb.save(d / "legacy.xlsx")
         rc, out, err = run("reconcile", *self.cfg_arg, "--as-of", AS_OF)
         self.assertEqual(rc, 0)

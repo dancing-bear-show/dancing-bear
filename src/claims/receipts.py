@@ -128,6 +128,14 @@ def _cell(row: tuple, col: dict[str, int], name: str) -> Any:
     return row[i] if i < len(row) else None
 
 
+SUMMARY_MARKER = "total"
+
+
+def is_summary_row(row: tuple) -> bool:
+    """A sheet's summary row: some cell reads TOTAL (any case, any column)."""
+    return any(isinstance(c, str) and c.strip().lower() == SUMMARY_MARKER for c in row)
+
+
 @dataclass
 class _XlsxRows:
     receipts: list[Receipt] = field(default_factory=list)
@@ -160,7 +168,7 @@ def _read_xlsx(ws: Any, path: Path, rnd: Round, cfg: ClaimsConfig) -> _XlsxRows:
     out = _XlsxRows()
     for i, row in enumerate(it, start=2):
         if _cell(row, col, "date") in (None, ""):
-            out.skipped += any(c not in (None, "") for c in row)
+            out.skipped += not is_summary_row(row) and any(c not in (None, "") for c in row)
             continue
         out.receipts.append(_xlsx_row(row, col, f"{path}:row {i}", rnd, cfg))
     return out

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 from datetime import datetime
+from typing import Any
 
 import openpyxl
 
@@ -91,7 +92,7 @@ class TestXlsx(ReceiptCase):
                     "Invoice #4471 paid",
                 ],
                 ["2026-10-04", "Sam", "Vision", "Optical B", 300.5, "reinvoice 99 later"],
-                [None, None, None, None, 420.5, "total"],  # no date: skipped, counted
+                [None, None, None, None, 420.5, "carried forward"],  # no date: counted
                 [None, None, None, None, None, None],  # blank: ignored
             ],
         )
@@ -106,6 +107,30 @@ class TestXlsx(ReceiptCase):
         )
         # Word boundary: "reinvoice 99" is not an invoice reference.
         self.assertEqual(rs[1].invoice, "")
+
+    def test_total_summary_row_is_skipped_silently(self) -> None:
+        hdr = ["Date", "Person", "Category", "Provider", "Amount"]
+        rows: list[list[Any]] = [
+            ["2026-10-03", "Pat", "Chiro", "X", 80],
+            [None, " Total ", None, None, 80],  # number amount, TOTAL in another column
+            [None, None, None, "TOTAL", None],  # empty amount
+        ]
+        self.xlsx(1, hdr, rows)
+        loaded = load_receipts(self.cfg)
+        self.assertEqual([r.amount for r in loaded.receipts], [80.0])
+        self.assertEqual(loaded.warnings, [])
+
+    def test_other_dateless_row_still_warns(self) -> None:
+        hdr = ["Date", "Person", "Category", "Provider", "Amount"]
+        rows: list[list[Any]] = [
+            ["2026-10-03", "Pat", "Chiro", "X", 80],
+            [None, None, None, "TOTAL", 80],
+            [None, None, None, "Totals carried", 80],  # not exactly TOTAL: counted
+        ]
+        self.xlsx(1, hdr, rows)
+        loaded = load_receipts(self.cfg)
+        self.assertEqual(len(loaded.warnings), 1)
+        self.assertIn("skipped 1 non-empty row(s) with no date", loaded.warnings[0])
 
     def test_date_is_read_from_the_date_column_not_column_a(self) -> None:
         self.xlsx(
