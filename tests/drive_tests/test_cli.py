@@ -7,9 +7,9 @@ import io
 import json
 import tempfile
 import unittest
+import unittest.mock as mock
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 from core.cli_errors import ExitCode
 from drive.cli import main
