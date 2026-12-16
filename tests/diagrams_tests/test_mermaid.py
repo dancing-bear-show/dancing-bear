@@ -87,6 +87,43 @@ class TestFlowchartBuilder(unittest.TestCase):
             self.assertIn("N", result)
 
 
+class TestFlowchartLabelQuoting(unittest.TestCase):
+    """Labels containing Mermaid syntax are quoted; plain labels are left unchanged."""
+
+    def test_node_label_with_parens_is_quoted(self):
+        result = FlowchartBuilder().node("B", "Out (x)").render()
+        self.assertIn('B["Out (x)"]', result)
+        self.assertNotIn("B[Out (x)]", result)
+
+    def test_quoted_label_keeps_shape_delimiters(self):
+        result = FlowchartBuilder().node("D", "a|b; c{d}", shape="round").render()
+        self.assertIn('D("a|b; c{d}")', result)
+
+    def test_embedded_double_quote_is_escaped(self):
+        result = FlowchartBuilder().node("C", 'say "hi"', shape="rhombus").render()
+        self.assertIn('C{"say #quot;hi#quot;"}', result)
+
+    def test_edge_label_with_syntax_is_quoted(self):
+        result = FlowchartBuilder().edge("A", "B", label="yes | no").render()
+        self.assertIn('A -->|"yes | no"| B', result)
+
+    def test_subgraph_label_quote_is_escaped(self):
+        result = FlowchartBuilder().subgraph("S", 'say "hi"').render()
+        self.assertIn('subgraph S["say #quot;hi#quot;"]', result)
+
+    def test_plain_labels_stay_unquoted(self):
+        # Non-match side: output for ordinary labels must not change.
+        result = (
+            FlowchartBuilder()
+            .node("A", "Plain text - ok: 1.5")
+            .edge("A", "B", label="goes to")
+            .render()
+        )
+        self.assertIn("A[Plain text - ok: 1.5]", result)
+        self.assertIn("A -->|goes to| B", result)
+        self.assertNotIn('"', result)
+
+
 class TestGanttBuilder(unittest.TestCase):
     def test_basic_render(self):
         gb = GanttBuilder("Test Gantt")

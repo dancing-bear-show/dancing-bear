@@ -223,3 +223,35 @@ class TestConvertYamlSpec(unittest.TestCase):
         self.assertIsNotNone(text)
         self.assertEqual(code, 0)
         self.assertIn("flowchart", text)
+
+
+class TestReadmeSpecExample(unittest.TestCase):
+    """The README's YAML example must convert; it once documented from/to keys."""
+
+    def _readme_yaml_block(self) -> str:
+        from pathlib import Path
+
+        readme = Path(__file__).resolve().parents[2] / "src" / "diagrams" / "README.md"
+        text = readme.read_text(encoding="utf-8")
+        section = text.split("## YAML Spec Format", 1)[1]
+        return section.split("```yaml\n", 1)[1].split("```", 1)[0]
+
+    def test_readme_example_converts(self):
+        import yaml
+
+        from diagrams.cli_yaml import _convert_yaml_spec
+
+        text, code = _convert_yaml_spec(yaml.safe_load(self._readme_yaml_block()))
+        self.assertEqual(code, 0)
+        self.assertIn("A -->|sends| B", text)
+
+    def test_from_to_keys_are_rejected(self):
+        # Sad path: the old documented spelling fails loudly, not silently.
+        from diagrams.cli_yaml import _convert_yaml_spec
+
+        spec = {"nodes": [{"id": "A"}, {"id": "B"}], "edges": [{"from": "A", "to": "B"}]}
+        with patch("sys.stderr", new_callable=StringIO) as err:
+            text, code = _convert_yaml_spec(spec)
+        self.assertIsNone(text)
+        self.assertEqual(code, 1)
+        self.assertIn("'source'", err.getvalue())
