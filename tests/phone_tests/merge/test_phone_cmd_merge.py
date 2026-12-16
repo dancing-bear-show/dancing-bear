@@ -225,6 +225,75 @@ class TestReorgInstall625(unittest.TestCase):
 
         self.assertNotEqual(rc, 0)
 
+    def test_failure_prints_output_tail_and_hints(self):
+        """Failure surfaces cfgutil's output tail and hedged cause hints."""
+        import contextlib
+        import io
+
+        from phone.cli.cmd_merge import _reorg_install
+
+        out = '"install-profile" failed on <device>\n'
+        err = io.StringIO()
+        with (
+            patch("phone.cli.cmd_merge.find_cfgutil_path", return_value="/usr/bin/cfgutil"),
+            patch("phone.cli.cmd_merge.map_udid_to_ecid", return_value=None),
+            patch(
+                "phone.cli.cmd_merge.subprocess.run",
+                return_value=_cfg_result(1, stdout=out),
+            ),
+            contextlib.redirect_stderr(err),
+        ):
+            rc = _reorg_install(False, False, Path("out/x.mobileconfig"), "")
+
+        text = err.getvalue()
+        self.assertEqual(rc, 1)
+        self.assertIn('"install-profile" failed on <device>', text)
+        self.assertIn("rc=1", text)
+        self.assertIn("locked or asleep", text)
+        self.assertIn("VPN & Device Management", text)
+        self.assertIn("not detected", text)
+
+    def test_failure_with_empty_output_still_hints(self):
+        import contextlib
+        import io
+
+        from phone.cli.cmd_merge import _reorg_install
+
+        err = io.StringIO()
+        with (
+            patch("phone.cli.cmd_merge.find_cfgutil_path", return_value="/usr/bin/cfgutil"),
+            patch("phone.cli.cmd_merge.map_udid_to_ecid", return_value=None),
+            patch("phone.cli.cmd_merge.subprocess.run", return_value=_cfg_result(1)),
+            contextlib.redirect_stderr(err),
+        ):
+            rc = _reorg_install(False, False, Path("out/x.mobileconfig"), "")
+
+        self.assertEqual(rc, 1)
+        self.assertIn("(none)", err.getvalue())
+        self.assertIn("locked or asleep", err.getvalue())
+
+    def test_625_success_prints_no_hints(self):
+        import contextlib
+        import io
+
+        from phone.cli.cmd_merge import _reorg_install
+
+        err = io.StringIO()
+        with (
+            patch("phone.cli.cmd_merge.find_cfgutil_path", return_value="/usr/bin/cfgutil"),
+            patch("phone.cli.cmd_merge.map_udid_to_ecid", return_value=None),
+            patch(
+                "phone.cli.cmd_merge.subprocess.run",
+                return_value=_cfg_result(1, stderr=_CFG_625),
+            ),
+            contextlib.redirect_stderr(err),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            rc = _reorg_install(False, False, Path("out/x.mobileconfig"), "")
+
+        self.assertEqual(rc, 0)
+        self.assertNotIn("Possible causes", err.getvalue())
+
     def test_no_devices_is_failure(self):
         from phone.cli.cmd_merge import _reorg_install
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import unittest
+import unittest.mock
 
 from phone.layout_merge import (
     MergePlan,
@@ -355,6 +355,104 @@ class TestClassifyFallbackNoMiscFolder(unittest.TestCase):
         # It must be in a newly-created Misc folder
         self.assertIn("Misc", plan.folders)
         self.assertIn("com.totally.unknown.xyzqrs", plan.folders["Misc"])
+
+
+_USER_FOLDERS = {
+    "Banks": ["com.td.bank", "com.cibc.bank"],
+    "Google Things": ["com.google.Maps", "com.google.Earth"],
+    "Misc": ["com.misc.thing"],
+}
+
+
+class TestClassifyLearnsFromFolders(unittest.TestCase):
+    def test_vendor_prefix_match(self):
+        result = classify_to_folder(
+            "com.google.SomethingNew", set(_USER_FOLDERS), members=_USER_FOLDERS
+        )
+        self.assertEqual(result, "Google Things")
+
+    def test_category_majority_match(self):
+        # No override, no vendor overlap; "bank" -> Finance, matching Banks' members
+        result = classify_to_folder(
+            "com.rbc.mobilebanking", set(_USER_FOLDERS), members=_USER_FOLDERS
+        )
+        self.assertEqual(result, "Banks")
+
+    def test_no_signal_falls_back_to_misc(self):
+        result = classify_to_folder("com.qqq.zzzunknown", set(_USER_FOLDERS), members=_USER_FOLDERS)
+        self.assertEqual(result, "Misc")
+
+    def test_vendor_match_beats_stale_override(self):
+        # Override says com.google.Docs -> Work, but the user's own folders
+        # group Google apps elsewhere; their current grouping wins.
+        folders = {**_USER_FOLDERS, "Work": ["com.slack"]}
+        result = classify_to_folder("com.google.Docs", set(folders), members=folders)
+        self.assertEqual(result, "Google Things")
+
+    def test_override_applies_without_vendor_peers(self):
+        folders = {"Banks": ["com.td.bank"], "Work": ["com.slack"], "Misc": []}
+        result = classify_to_folder("com.google.Docs", set(folders), members=folders)
+        self.assertEqual(result, "Work")
+
+    def test_platform_prefix_does_not_shadow_override(self):
+        # "Apple" holds the most com.apple apps, but com.apple is a platform
+        # prefix: the curated override (tv -> Media) must still win.
+        folders = {
+            "Apple": ["com.apple.Maps", "com.apple.Home", "com.apple.calculator"],
+            "Media": ["com.apple.Music"],
+            "Misc": [],
+        }
+        result = classify_to_folder("com.apple.tv", set(folders), members=folders)
+        self.assertEqual(result, "Media")
+
+    def test_non_platform_vendor_still_matches(self):
+        folders = {"Apple": ["com.apple.Maps"], "Adobe": ["com.adobe.scan"], "Misc": []}
+        result = classify_to_folder("com.adobe.Reader", set(folders), members=folders)
+        self.assertEqual(result, "Adobe")
+
+    def test_filing_scores_against_pre_filing_snapshot(self):
+        layout = {
+            "dock": [],
+            "pages": [
+                {"apps": [], "folders": [{"name": "Banks", "apps": ["com.td.bank"]}]},
+                {"apps": ["com.td.one", "com.td.two"], "folders": []},
+            ],
+        }
+        seen: list[dict[str, list[str]]] = []
+        real = classify_to_folder
+
+        def spy(bid, existing, fallback="Misc", members=None):
+            seen.append({k: list(v) for k, v in (members or {}).items()})
+            return real(bid, existing, fallback=fallback, members=members)
+
+        with unittest.mock.patch("phone.layout_merge.classify_to_folder", side_effect=spy):
+            plan = merge_folders(layout)
+        self.assertEqual(len(seen), 2)
+        # The second call must not see the first app already filed.
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual(seen[1]["Banks"], ["com.td.bank"])
+        self.assertEqual(plan.folders["Banks"], ["com.td.bank", "com.td.one", "com.td.two"])
+
+    def test_vendor_tie_is_alphabetical(self):
+        folders = {"Zed": ["com.acme.a"], "Alpha": ["com.acme.b"], "Misc": []}
+        result = classify_to_folder("com.acme.c", set(folders), members=folders)
+        self.assertEqual(result, "Alpha")
+
+    def test_merge_folders_files_loose_app_by_vendor_and_conserves(self):
+        layout = {
+            "dock": [],
+            "pages": [
+                {"apps": [], "folders": [{"name": "Banks", "apps": ["com.td.bank"]}]},
+                {
+                    "apps": ["com.td.mobilething", "com.qqq.zzzunknown"],
+                    "folders": [{"name": "Other", "apps": []}],
+                },
+            ],
+        }
+        plan = merge_folders(layout)
+        verify_conservation(layout, plan.to_dict())
+        self.assertIn("com.td.mobilething", plan.folders["Banks"])
+        self.assertEqual(plan.folders["Misc"], ["com.qqq.zzzunknown"])
 
 
 if __name__ == "__main__":

@@ -102,10 +102,23 @@ After the reorg reports the profile was copied:
 `merge-folders` preserves your existing folder taxonomy:
 - Dock: unchanged
 - Page 1: all apps stay as loose pins
-- Loose apps on pages >= 2: filed into best-fit existing folder
+- Loose apps on pages >= 2: filed into best-fit existing folder (override, category, then learned from existing members: same bundle-id vendor prefix, then category majority; else `Misc`)
 - Apps in dump folders (default: `Other`): redistributed into best-fit existing folder
 - All other existing folders: contents preserved exactly
 - Conservation invariant: every app in the input appears exactly once in the output
+
+### Restore the current layout
+
+`plan --faithful` converts an export into a plan that reproduces it exactly (dock, pins, folders, per-page apps/folders; duplicate folder names get ` (N)`):
+
+```bash
+./bin/phone plan --layout out/ios.IconState.yaml --faithful --out out/ios.plan.restore.yaml
+./bin/phone profile build --plan out/ios.plan.restore.yaml --layout out/ios.IconState.yaml --folder-page-size 9 --out out/ios.restore.mobileconfig
+```
+
+Without `--faithful`, `plan` stays a scaffold (empty folders, apps under `unassigned`).
+
+On install failure other than Code 625, `reorg` prints the tail of cfgutil output and likely causes (device locked; pending profile in Settings).
 
 ---
 
