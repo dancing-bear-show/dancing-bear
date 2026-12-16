@@ -6,7 +6,7 @@ import json
 import os
 import tempfile
 import unittest
-from unittest import mock
+import unittest.mock
 
 from core.cli_errors import AuthError
 from drive import auth
@@ -14,7 +14,7 @@ from drive import auth
 
 class TestResolvePaths(unittest.TestCase):
     def _ini(self, sections: dict[str, dict[str, str]]):
-        return mock.patch("drive.auth.read_credential_ini_merged", return_value=sections)
+        return unittest.mock.patch("drive.auth.read_credential_ini_merged", return_value=sections)
 
     def test_profile_section_supplies_paths(self) -> None:
         ini = {"drive.me": {"credentials": "/c/creds.json", "token": "/c/drive_tok.json"}}
@@ -83,7 +83,7 @@ class TestSaveToken(unittest.TestCase):
     def test_token_file_is_owner_only(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "sub", "drive_token.json")
-            creds = mock.Mock()
+            creds = unittest.mock.Mock()
             creds.to_json.return_value = '{"k": "v"}'
             auth._save_token(creds, path)
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
