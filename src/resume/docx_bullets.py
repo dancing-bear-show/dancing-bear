@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from docx.shared import Pt
+
 from .docx_styles import StyleManager, TextFormatter
 from .inline_markup import (
     MarkupSpan,
@@ -27,6 +29,10 @@ _logger = logging.getLogger(__name__)
 # default, so the single-mechanism contract holds for any document this
 # renderer is handed, including one whose default style is not ``Normal``.
 NORMAL_PARAGRAPH_STYLE = "Normal"
+
+# Hanging indent (points) for opt-in hanging bullets: the glyph sits at the left
+# edge and text, including wrapped lines, starts this far in.
+HANGING_INDENT_PT = 12
 
 
 def bold_text_in_paragraph(p: Any, text: str, keywords: list[str] | None) -> None:
@@ -92,7 +98,7 @@ class BulletRenderer:
                     return str(glyph)
         return "•"
 
-    def new_bullet_paragraph(self, glyph: str = "•") -> Paragraph:
+    def new_bullet_paragraph(self, glyph: str = "•", *, hanging_indent: bool = False) -> Paragraph:
         """Start the one and only kind of bulleted paragraph this layout emits.
 
         THIS IS THE SINGLE BULLET MECHANISM for the standard layout. Every
@@ -123,11 +129,22 @@ class BulletRenderer:
 
         Adding a second way to emit a bullet is how the three-mechanism split
         happened in the first place. Route new callers through here instead.
+
+        ``hanging_indent`` is an opt-in variant of the same mechanism, not a
+        second one: the paragraph gets ``left_indent=HANGING_INDENT_PT`` with a
+        matching negative first-line indent, and the glyph is followed by a
+        tab (not a space) so text lands exactly on the hanging position and
+        wrapped lines align with it. Default is flush-left, unchanged.
         """
         p = self.doc.add_paragraph(style=NORMAL_PARAGRAPH_STYLE)
         self.styles.tight_paragraph(p, after_pt=0)
         self.styles.flush_left(p)
-        p.add_run(f"{glyph} ")
+        if hanging_indent:
+            p.paragraph_format.left_indent = Pt(HANGING_INDENT_PT)
+            p.paragraph_format.first_line_indent = Pt(-HANGING_INDENT_PT)
+            p.add_run(f"{glyph}\t")
+        else:
+            p.add_run(f"{glyph} ")
         return p
 
     def _add_text_with_optional_keywords(self, p, text: str, keywords: list[str] | None) -> None:
@@ -187,9 +204,10 @@ class BulletRenderer:
         *,
         keywords: list[str] | None = None,
         glyph: str = "•",
+        hanging_indent: bool = False,
     ) -> Paragraph:
         """Add a bullet line (glyph + text) via the shared bullet mechanism."""
-        p = self.new_bullet_paragraph(glyph)
+        p = self.new_bullet_paragraph(glyph, hanging_indent=hanging_indent)
         self._add_text_with_optional_keywords(p, text, keywords)
         return p
 
@@ -265,6 +283,7 @@ class BulletRenderer:
         *,
         keywords: list[str] | None = None,
         glyph: str = "•",
+        hanging_indent: bool = False,
     ) -> None:
         """Render a list of bullet items through the shared bullet mechanism.
 
@@ -275,7 +294,7 @@ class BulletRenderer:
         different left edges. See ``new_bullet_paragraph``.
         """
         for it in items:
-            self.add_bullet_line(it, keywords=keywords, glyph=glyph)
+            self.add_bullet_line(it, keywords=keywords, glyph=glyph, hanging_indent=hanging_indent)
 
     @staticmethod
     def _find_earliest_keyword(lowered: str, text: str, keywords: list[str], from_idx: int):

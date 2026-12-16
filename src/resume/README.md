@@ -188,6 +188,7 @@ Modern Template
 Abilities + One‑Page Templates
 - Abilities: `config/template.abilities.yaml` (descriptive Skills/Technologies, compact bullets, identical job/education headers)
 - One‑Page: `config/template.onepage.yaml` (limits roles/bullets, smaller fonts/margins to fit one page)
+- Dates Right: `config/template.dates-right.yaml` (dark-friendly without Technical Stack; right-aligned abbreviated role dates, hanging bullets)
 
 Current State (Formatting + Features)
 - Headers
@@ -228,6 +229,11 @@ Template Keys (high‑value)
   - `item_color`, `location_color`, `duration_color`
   - `location_brackets`, `duration_brackets`, `meta_pt`
   - `recent_roles_count`, `recent_max_bullets`, `prior_max_bullets`
+  - Experience only (all default to the current behaviour; see `config/template.dates-right.yaml`):
+    - `header_layout`: `inline` (default, `Title at Company — [Location] — (Dates)`) or `dates_right` (`Title, Company<TAB>Dates`, dates right-aligned to the text edge, no location, no brackets)
+    - `abbreviate_months`: `false` (default); `true` turns `November 2020` into `Nov 2020` in the role dates (other text is untouched)
+    - `bullet_hanging_indent`: `false` (default); `true` gives role bullets a hanging indent so wrapped lines align with the text after the glyph
+    - `role_space_before_pt`: `0` (default); points of space before each role header after the first
 - Skills / Technologies
   - `bullets` (glyph only — `style` and `plain_bullets` are accepted but inert; the standard layout has one bullet mechanism)
   - `show_desc`, `desc_separator`, `group_title_color`
