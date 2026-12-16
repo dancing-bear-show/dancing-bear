@@ -327,6 +327,7 @@ include = [
   "slides*",
   "sheets*",
   "github_assistant*",
+  "drive*",
   "agent_helpers*",
   "monitor_poll*",
   "qlty*",
