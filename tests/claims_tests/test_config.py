@@ -64,7 +64,7 @@ class TestValidConfig(ConfigTestBase):
     def test_statement_name_mapping(self) -> None:
         cfg = self.load_raw(base_config())
         self.assertEqual(cfg.person_for_statement_name(" PAT EXAMPLE "), "Pat")
-        self.assertEqual(cfg.person_for_statement_name("SOMEONE ELSE"), "SOMEONE ELSE")
+        self.assertIsNone(cfg.person_for_statement_name("SOMEONE ELSE"))
 
     def test_claim_number_pattern_decodes(self) -> None:
         raw = base_config()

@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import unittest
+from unittest import mock
 
 import openpyxl
 
@@ -151,6 +152,66 @@ class TestReconcile(Scenario):
         self.assertEqual(out, "")
         self.assertIn("Claim Statement (3).txt", err)
         self.assertFalse((self.env.out / "claims-tracker.xlsx").exists())
+
+    def test_text_lists_each_skipped_file_with_reason(self) -> None:
+        other = simple_statement(
+            ("PAT EXAMPLE", "October 3, 2026", "Chiropractor", 80.0, 72.0), contract="111111"
+        )
+        self.env.add_statement("Claim Statement (old plan).txt", other)
+        rc, out, _ = run("reconcile", *self.cfg_arg, "--as-of", AS_OF)
+        self.assertEqual(rc, 0)
+        self.assertIn("(1 skipped)", out)
+        self.assertIn("  skipped Claim Statement (old plan).txt: different contract", out)
+
+    def test_no_statements_with_mailed_rounds_aborts(self) -> None:
+        for p in self.env.statements.iterdir():
+            p.unlink()
+        rc, out, err = run("reconcile", *self.cfg_arg, "--as-of", AS_OF)
+        self.assertEqual(rc, 1)
+        self.assertEqual(out, "")
+        self.assertIn("no statements loaded", err)
+        self.assertIn("s1, s2", err)
+        self.assertFalse((self.env.out / "claims-tracker.xlsx").exists())
+
+    def test_no_statements_and_nothing_mailed_is_fine(self) -> None:
+        env = ClaimsEnv(rounds={3: {"dir": "round-3"}})
+        self.addCleanup(env.cleanup)
+        rc, _, err = run("reconcile", "--config", str(env.config_path), "--as-of", AS_OF)
+        self.assertEqual(rc, 0, err)
+
+    def test_xlsx_warnings_go_to_stderr(self) -> None:
+        d = self.env.root / "data" / "round-3"
+        (d / "rows.csv").unlink()
+        wb = openpyxl.Workbook()
+        wb.active.append(["Date", "Person", "Category", "Provider", "Amount"])
+        wb.active.append(["2026-12-01", "Pat", "Chiro", "X", 80])
+        wb.active.append([None, None, None, "Total", 80])
+        wb.save(d / "legacy.xlsx")
+        rc, out, err = run("reconcile", *self.cfg_arg, "--as-of", AS_OF)
+        self.assertEqual(rc, 0)
+        self.assertIn("warning:", err)
+        self.assertIn("skipped 1 non-empty row(s) with no date", err)
+        self.assertNotIn("warning:", out)
+
+    def test_workbook_replaced_atomically(self) -> None:
+        target = self.env.out / "claims-tracker.xlsx"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"old")
+        rc, _, _ = run("reconcile", *self.cfg_arg, "--as-of", AS_OF)
+        self.assertEqual(rc, 0)
+        self.assertEqual(openpyxl.load_workbook(target).sheetnames, SHEETS)
+        self.assertEqual([p.name for p in target.parent.iterdir()], ["claims-tracker.xlsx"])
+
+    def test_failed_save_keeps_the_old_workbook_and_no_temp(self) -> None:
+        target = self.env.out / "claims-tracker.xlsx"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"old")
+        with mock.patch("openpyxl.Workbook.save", side_effect=OSError("disk full")):
+            rc, _, err = run("reconcile", *self.cfg_arg, "--as-of", AS_OF)
+        self.assertEqual(rc, 1)
+        self.assertIn("disk full", err)
+        self.assertEqual(target.read_bytes(), b"old")
+        self.assertEqual([p.name for p in target.parent.iterdir()], ["claims-tracker.xlsx"])
 
     def test_bad_as_of(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:

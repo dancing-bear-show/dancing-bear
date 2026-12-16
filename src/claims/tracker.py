@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -255,5 +257,14 @@ def write_workbook(rec: Reconciliation, path: Path) -> Path:
         ]
     )
     path.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(path)
+    # Same-directory temp file + os.replace: an interrupted save never leaves
+    # a truncated workbook where the last good one was.
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    os.close(fd)
+    try:
+        wb.save(tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
     return path

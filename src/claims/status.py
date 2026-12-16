@@ -73,7 +73,9 @@ def _matched_status(o: Receipt, lines: list[StatementLine], cfg: ClaimsConfig) -
     if o.kind == MatchKind.OTHER_PERSON:
         st += WRONG_PERSON
     reason = "; ".join(cfg.notes.label(c) for c in note_codes(lines))
-    return ReceiptStatus(st, eligible, paid, full - paid, reason, list(lines))
+    # Clamped: an overpaid receipt must not offset another's shortfall in the
+    # per-round sum.
+    return ReceiptStatus(st, eligible, paid, max(full - paid, 0.0), reason, list(lines))
 
 
 def status_of(o: Receipt, cfg: ClaimsConfig, today: date) -> ReceiptStatus:

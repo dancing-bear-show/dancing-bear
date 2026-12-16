@@ -6,6 +6,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 
+from core.cli_errors import CLIError, ExitCode
+
 from .caps import CapRow, compute_caps
 from .config import ClaimsConfig
 from .match import match
@@ -22,6 +24,19 @@ from .status import (
 )
 
 SHORT_SHOWN = 0.5
+
+
+class NoStatementsError(CLIError):
+    """Reconcile found no statements while receipts are awaiting them."""
+
+    def __init__(self, message: str):
+        super().__init__(
+            message,
+            ExitCode.ERROR,
+            "run `claims statements import` first, or check statements_dir in claims.yaml",
+        )
+
+
 ACTION_RESUBMIT = "Resubmit"
 ACTION_CHECK = "Check"
 ACTION_FYI = "FYI"
@@ -102,6 +117,7 @@ class Reconciliation:
     caps: list[CapRow]
     unmatched: list[UnmatchedLine]
     notes: dict[str, str]
+    warnings: list[str] = field(default_factory=list)
     workbook: str = ""
 
 
@@ -251,5 +267,14 @@ def reconcile(cfg: ClaimsConfig, today: date) -> Reconciliation:
     is judged, so no receipt is ever reported missing off a partial set.
     """
     stmts = load_statements(cfg)
+    mailed = [n for n, r in cfg.rounds.items() if r.mailed]
+    if not stmts.files and mailed:
+        # Every mailed receipt would otherwise be reported missing.
+        raise NoStatementsError(
+            f"no statements loaded from {cfg.statements_dir} but round(s) "
+            f"{', '.join(f's{n}' for n in mailed)} are mailed"
+        )
     loaded = load_receipts(cfg)
-    return build_reconciliation(cfg, stmts, loaded.receipts, loaded.empty_rounds, today)
+    rec = build_reconciliation(cfg, stmts, loaded.receipts, loaded.empty_rounds, today)
+    rec.warnings = loaded.warnings
+    return rec

@@ -45,6 +45,10 @@ class TestMatchedStatus(StatusCase):
     def test_within_slack_is_paid(self) -> None:
         self.assertEqual(self.status(receipt(), [line(0, paid=71.6)]).status, PAID)
 
+    def test_overpaid_short_is_clamped_to_zero(self) -> None:
+        st = self.status(receipt(), [line(0, paid=80.0)])
+        self.assertEqual((st.status, st.short), (PAID, 0.0))
+
     def test_not_paid(self) -> None:
         self.assertEqual(self.status(receipt(), [line(0, paid=0.0)]).status, NOT_PAID)
 
@@ -56,7 +60,7 @@ class TestMatchedStatus(StatusCase):
     def test_grouped_line_is_apportioned(self) -> None:
         a = receipt(when="2026-10-01", amount=20.0)
         b = receipt(when="2026-10-08", amount=60.0)
-        match([a, b], [line(0, when="2026-10-20", claimed=80.0, paid=72.0)], self.cfg)
+        match([a, b], [line(0, when="2026-10-08", claimed=80.0, paid=72.0)], self.cfg)
         sa, sb = status_of(a, self.cfg, TODAY), status_of(b, self.cfg, TODAY)
         self.assertAlmostEqual(sa.paid, 18.0)
         self.assertAlmostEqual(sb.paid, 54.0)

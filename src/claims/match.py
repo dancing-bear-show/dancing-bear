@@ -3,12 +3,13 @@
 Passes run in a fixed order; each consumes the statement lines it matches, so
 an earlier, stricter pass always wins over a later, looser one:
 
-a. exact            same person, date and amount
-b. DD/MM swap       a vendor's M/DD date was read as DD/MM
+a. exact            same person, date and amount; compatible group
+b. DD/MM swap       a vendor's M/DD date was read as DD/MM; compatible group
 c. other person     same date and amount, filed under someone else — only
                     within the receipt's group, never a direct-billed line
 d. grouped          every unmatched receipt of one round+person+group (two or
                     more), summed, equals one line of that person and group
+                    dated on one of the receipts' dates (or a DD/MM swap)
 e. split            one receipt equals two lines (same person and group, date
                     or swap)
 f. amount differs   only for groups with ``amount_fallback``: same person,
@@ -16,7 +17,9 @@ f. amount differs   only for groups with ``amount_fallback``: same person,
 
 Groups are compared by name: a receipt's group comes from receipt_patterns, a
 line's from statement_patterns. A same-day receipt in one group can therefore
-never match a line in another.
+never match a line in another. Passes a and b also accept a pair where either
+side is unclassified (``Other``): an exact person+date+amount hit stays a match
+when a description or category names no configured group.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from enum import StrEnum
 
-from .config import ClaimsConfig
+from .config import OTHER_GROUP, ClaimsConfig
 from .receipts import Receipt
 from .statements import StatementLine
 
@@ -58,14 +61,25 @@ def _dates(o: Receipt) -> tuple[str, str | None]:
 Pred = Callable[[Receipt, StatementLine], bool]
 
 
+def groups_compatible(a: str, b: str) -> bool:
+    """Same group, or either side unclassified."""
+    return a == b or OTHER_GROUP in (a, b)
+
+
+def _same_person_amount_group(o: Receipt, ln: StatementLine) -> bool:
+    return (
+        ln.person == o.person
+        and same_amount(ln.claimed, o.amount)
+        and groups_compatible(ln.group, o.group)
+    )
+
+
 def _exact(o: Receipt, ln: StatementLine) -> bool:
-    return ln.person == o.person and ln.date == o.date and same_amount(ln.claimed, o.amount)
+    return ln.date == o.date and _same_person_amount_group(o, ln)
 
 
 def _swapped(o: Receipt, ln: StatementLine) -> bool:
-    return (
-        ln.person == o.person and ln.date == swap_dm(o.date) and same_amount(ln.claimed, o.amount)
-    )
+    return ln.date == swap_dm(o.date) and _same_person_amount_group(o, ln)
 
 
 def _same_day_and_amount(o: Receipt, ln: StatementLine) -> bool:
@@ -119,11 +133,15 @@ def _grouped_pass(ours: list[Receipt], free: dict[int, StatementLine]) -> None:
         if len(members) < 2:
             continue
         total = round(sum(o.amount for o in members), 2)
+        dates = {d for o in members for d in _dates(o) if d}
         hit = next(
             (
                 ln
                 for ln in free.values()
-                if ln.person == person and ln.group == group and same_amount(ln.claimed, total)
+                if ln.person == person
+                and ln.group == group
+                and ln.date in dates
+                and same_amount(ln.claimed, total)
             ),
             None,
         )

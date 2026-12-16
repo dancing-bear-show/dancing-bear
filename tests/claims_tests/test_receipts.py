@@ -53,6 +53,19 @@ class TestCsv(ReceiptCase):
             load_receipts(self.cfg)
         self.assertIn("not a number", str(ctx.exception))
 
+    def test_csv_bad_date_raises_with_line(self) -> None:
+        self.env.add_rows(
+            1,
+            [
+                ["2026-10-03", "Pat", "Chiro", "X", "", "80"],
+                ["2026-13-01", "Pat", "Chiro", "X", "", "80"],
+            ],
+        )
+        with self.assertRaises(ConfigError) as ctx:
+            load_receipts(self.cfg)
+        self.assertIn("rows.csv:3", str(ctx.exception))
+        self.assertIn("'2026-13-01'", str(ctx.exception))
+
     def test_csv_wins_over_xlsx(self) -> None:
         self.xlsx(
             1,
@@ -78,25 +91,55 @@ class TestXlsx(ReceiptCase):
                     "Invoice #4471 paid",
                 ],
                 ["2026-10-04", "Sam", "Vision", "Optical B", 300.5, "reinvoice 99 later"],
-                [
-                    "2026-10-05",
-                    "Sam",
-                    "Vision",
-                    "Optical B",
-                    "n/a",
-                    "",
-                ],  # no numeric amount: skipped
-                [None, None, None, None, None, None],
+                [None, None, None, None, 420.5, "total"],  # no date: skipped, counted
+                [None, None, None, None, None, None],  # blank: ignored
             ],
         )
-        rs = load_receipts(self.cfg).receipts
+        loaded = load_receipts(self.cfg)
+        rs = loaded.receipts
         self.assertEqual(len(rs), 2)
+        self.assertEqual(len(loaded.warnings), 1)
+        self.assertIn("skipped 1 non-empty row(s) with no date", loaded.warnings[0])
         self.assertEqual(
             (rs[0].date, rs[0].person, rs[0].invoice, rs[0].group),
             ("2026-10-03", "Pat", "4471", "Speech"),
         )
         # Word boundary: "reinvoice 99" is not an invoice reference.
         self.assertEqual(rs[1].invoice, "")
+
+    def test_date_is_read_from_the_date_column_not_column_a(self) -> None:
+        self.xlsx(
+            1,
+            ["Person", "Date", "Category", "Provider", "Amount"],
+            [["Pat", "2026-10-03", "Chiro", "X", 80], [None, "2026-10-04", "Chiro", "X", 90]],
+        )
+        # Row 3 has an empty column A but a date: it is a receipt, and its
+        # missing person is reported rather than the row being dropped.
+        with self.assertRaises(ConfigError) as ctx:
+            load_receipts(self.cfg)
+        self.assertIn("row 3", str(ctx.exception))
+
+    def test_date_with_non_numeric_amount_raises(self) -> None:
+        self.xlsx(
+            1,
+            ["Date", "Person", "Category", "Provider", "Amount"],
+            [["2026-10-05", "Sam", "Vision", "B", "n/a"]],
+        )
+        with self.assertRaises(ConfigError) as ctx:
+            load_receipts(self.cfg)
+        self.assertIn("row 2", str(ctx.exception))
+        self.assertIn("'n/a' is not a number", str(ctx.exception))
+
+    def test_xlsx_bad_date_raises_with_row(self) -> None:
+        self.xlsx(
+            1,
+            ["Date", "Person", "Category", "Provider", "Amount"],
+            [["10/05/2026", "Sam", "Vision", "B", 1]],
+        )
+        with self.assertRaises(ConfigError) as ctx:
+            load_receipts(self.cfg)
+        self.assertIn("round.xlsx:row 2", str(ctx.exception))
+        self.assertIn("YYYY-MM-DD", str(ctx.exception))
 
     def test_invoice_column_preferred(self) -> None:
         self.xlsx(
@@ -174,6 +217,13 @@ class TestResubmission(ReceiptCase):
         self.assertIsNone(by[(2, "Pat", "INV-9")])
         self.assertIsNone(by[(1, "Pat", "")])
         self.assertIsNone(by[(2, "Sam", "INV-8")])
+
+    def test_same_invoice_number_different_amount_is_not_a_resubmission(self) -> None:
+        # Two clinics can both issue "1001"; the amount tells them apart.
+        self.env.add_rows(1, [["2026-10-03", "Pat", "Chiro", "Clinic A", "1001", "80"]])
+        self.env.add_rows(2, [["2026-10-20", "Pat", "Speech", "Clinic B", "1001", "150"]])
+        rs = load_receipts(self.cfg).receipts
+        self.assertEqual([r.resub_in for r in rs], [None, None])
 
 
 if __name__ == "__main__":

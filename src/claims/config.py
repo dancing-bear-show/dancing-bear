@@ -128,13 +128,10 @@ class ClaimsConfig:
     near_cap_margin: float = 150.0
     notes: NoteRules = field(default_factory=NoteRules)
 
-    def person_for_statement_name(self, name: str) -> str:
-        """Map a name printed on a statement to a person key (raw name if unknown)."""
+    def person_for_statement_name(self, name: str) -> str | None:
+        """Map a name printed on a statement to a person key; None if unknown."""
         name = name.strip()
-        for p in self.people.values():
-            if p.statement_name == name:
-                return p.key
-        return name
+        return next((p.key for p in self.people.values() if p.statement_name == name), None)
 
     def group_by_name(self, name: str) -> Group | None:
         return next((g for g in self.groups if g.name == name), None)

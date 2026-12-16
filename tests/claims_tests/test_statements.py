@@ -26,6 +26,31 @@ from tests.claims_tests.fixtures import (
 )
 
 OCT3 = "October 3, 2026"
+_HEAD = """
+                                                     November 20, 2026
+  Contract number
+  Example Employer Plan 999999
+  Details of your claims
+  Claim for PAT EXAMPLE
+   Claim Number C-1
+   October 3, 2026
+    Chiropractor                            80.00      80.00    0.00  90%      72.00
+"""
+DATE_RESET_CLAIM_NUMBER = (
+    _HEAD
+    + """   Claim Number C-2
+    Chiropractor                            50.00      50.00    0.00  90%      45.00
+  Total for PAT EXAMPLE     $80.00    $72.00
+"""
+)
+DATE_RESET_CLAIM_FOR = (
+    _HEAD
+    + """  Claim for SAM
+    Chiropractor                            60.00      60.00    0.00  90%      54.00
+  Total for PAT EXAMPLE     $80.00    $72.00
+  Total for SAM     $0.00    $0.00
+"""
+)
 
 
 class EnvCase(unittest.TestCase):
@@ -84,9 +109,25 @@ class TestParseLines(EnvCase):
         with self.assertRaises(StatementIntegrityError):
             parse_statement(broken, "s.txt", self.cfg)
 
-    def test_unknown_statement_name_kept_raw(self) -> None:
-        rows = self.parse(simple_statement(("NEW PERSON", OCT3, "Chiropractor", 80.0, 72.0)))
-        self.assertEqual(rows[0].person, "NEW PERSON")
+    def test_unknown_statement_name_aborts(self) -> None:
+        with self.assertRaises(StatementIntegrityError) as ctx:
+            self.parse(simple_statement(("NEW PERSON", OCT3, "Chiropractor", 80.0, 72.0)), "x.txt")
+        self.assertIn("x.txt", str(ctx.exception))
+        self.assertIn("NEW PERSON", str(ctx.exception))
+        self.assertIn("people.<key>.statement_name", ctx.exception.hint or "")
+
+    def test_date_does_not_carry_into_the_next_claim_number(self) -> None:
+        # C-2 prints no service date. With the reset its line is not parsed and
+        # Pat's total (80) ties; without it the line inherits October 3 and the
+        # total check fails.
+        rows = parse_statement(DATE_RESET_CLAIM_NUMBER, "s.txt", self.cfg)
+        self.assertEqual(
+            [(r.claim, r.date, r.claimed) for r in rows], [("C-1", "2026-10-03", 80.0)]
+        )
+
+    def test_date_does_not_carry_into_the_next_claim_for(self) -> None:
+        rows = parse_statement(DATE_RESET_CLAIM_FOR, "s.txt", self.cfg)
+        self.assertEqual([(r.person, r.claimed) for r in rows], [("Pat", 80.0)])
 
     def test_lines_before_details_are_ignored(self) -> None:
         text = "  Summary\n    Chiropractor   80.00  80.00  0.00  90%  72.00\n"
@@ -116,6 +157,25 @@ class TestIntegrityGate(EnvCase):
             self.parse(stmt, "Claim Statement 7.txt")
         self.assertIn("Claim Statement 7.txt", str(ctx.exception))
         self.assertIn("95.00", str(ctx.exception))
+
+    def test_lines_without_any_total_row_raise(self) -> None:
+        stmt = simple_statement(
+            ("PAT EXAMPLE", OCT3, "Chiropractor", 80.0, 72.0), omit_totals={"PAT EXAMPLE"}
+        )
+        with self.assertRaises(StatementIntegrityError) as ctx:
+            self.parse(stmt, "nototal.txt")
+        self.assertIn("nototal.txt", str(ctx.exception))
+        self.assertIn("no 'Total for' rows", str(ctx.exception))
+
+    def test_person_without_a_total_row_raises(self) -> None:
+        stmt = simple_statement(
+            ("PAT EXAMPLE", OCT3, "Chiropractor", 80.0, 72.0),
+            ("SAM", OCT3, "Chiropractor", 60.0, 54.0),
+            omit_totals={"SAM"},
+        )
+        with self.assertRaises(StatementIntegrityError) as ctx:
+            self.parse(stmt)
+        self.assertIn("no total row for Sam", str(ctx.exception))
 
     def test_matching_totals_for_two_people_pass(self) -> None:
         stmt = simple_statement(
@@ -156,6 +216,17 @@ class TestLoadAndSkip(EnvCase):
         self.assertEqual(result.files, ["c.txt"])
         self.assertEqual([ln.id for ln in result.lines], [0])
 
+    def test_contract_must_match_whole_digits(self) -> None:
+        for contract in ("1999999", "9999990"):
+            with self.subTest(contract=contract):
+                stmt = simple_statement(
+                    ("PAT EXAMPLE", OCT3, "Chiropractor", 80.0, 72.0), contract=contract
+                )
+                self.env.add_statement("a.txt", stmt)
+                result = load_statements(self.cfg)
+                self.assertEqual([s.reason for s in result.skipped], ["different contract"])
+                self.assertEqual(result.lines, [])
+
     def test_estimate_marker_only_counts_near_the_top(self) -> None:
         stmt = simple_statement(("PAT EXAMPLE", OCT3, "Chiropractor", 80.0, 72.0))
         text = stmt.text() + "\n" * 10 + " " * 4000 + "expense estimate\n"
@@ -171,6 +242,18 @@ class TestLoadAndSkip(EnvCase):
         self.assertEqual(result.files, ["one.txt"])
         self.assertEqual(len(result.lines), 1)
         self.assertEqual(result.skipped[0].reason, "duplicate of an earlier statement")
+
+    def test_same_identity_with_different_paid_is_flagged(self) -> None:
+        self.env.add_statement(
+            "one.txt", simple_statement(("PAT EXAMPLE", OCT3, "Chiropractor", 80.0, 72.0))
+        )
+        self.env.add_statement(
+            "two.txt", simple_statement(("PAT EXAMPLE", OCT3, "Chiropractor", 80.0, 60.0))
+        )
+        result = load_statements(self.cfg)
+        self.assertEqual(result.files, ["one.txt"])
+        self.assertIn("PAID AMOUNTS DIFFER", result.skipped[0].reason)
+        self.assertIn("one.txt", result.skipped[0].reason)
 
     def test_same_date_different_claims_are_not_deduped(self) -> None:
         self.env.add_statement(

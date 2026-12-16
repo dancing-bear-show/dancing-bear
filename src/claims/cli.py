@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -103,6 +104,7 @@ def _print_import(r: ImportResult) -> None:
 def cmd_reconcile(args: argparse.Namespace) -> int:
     cfg = _config(args)
     rec = reconcile(cfg, _today(args))
+    _warn(rec)
     out = Path(os.path.expanduser(args.out)) if args.out else cfg.output / WORKBOOK_NAME
     rec.workbook = str(write_workbook(rec, out))
     if args.format == "json":
@@ -112,11 +114,18 @@ def cmd_reconcile(args: argparse.Namespace) -> int:
     return 0
 
 
+def _warn(rec: Reconciliation) -> None:
+    for w in rec.warnings:
+        print(f"warning: {w}", file=sys.stderr)
+
+
 def _print_reconciliation(rec: Reconciliation) -> None:
     print(
         f"{rec.statement_files} statements ({len(rec.skipped)} skipped); {rec.statement_lines} statement lines; "
         f"{rec.receipt_count} receipts; wrote {rec.workbook}"
     )
+    for sk in rec.skipped:
+        print(f"  skipped {sk.file}: {sk.reason}")
     for s in rec.summary:
         counts = ", ".join(f"{k}: {v}" for k, v in s.status_counts.items())
         print(
@@ -146,6 +155,7 @@ def _print_flagged_caps(rec: Reconciliation) -> None:
 @app.argument("--format", choices=FORMATS, default="text", help="Output format")
 def cmd_caps(args: argparse.Namespace) -> int:
     rec = reconcile(_config(args), _today(args))
+    _warn(rec)
     if args.format == "json":
         _emit_json({"year": rec.year, "as_of": rec.as_of, "caps": rec.caps})
     else:

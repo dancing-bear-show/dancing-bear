@@ -42,11 +42,12 @@ STATEMENT_SUFFIXES = (".pdf", ".txt")
 class StatementIntegrityError(CLIError):
     """A statement's per-person totals do not tie to its parsed lines."""
 
-    def __init__(self, message: str):
+    def __init__(self, message: str, hint: str | None = None):
         super().__init__(
             message,
             ExitCode.ERROR,
-            "fix the parser or remove the file; reconcile will not run on a partial statement set",
+            hint
+            or "fix the parser or remove the file; reconcile will not run on a partial statement set",
         )
 
 
@@ -150,15 +151,32 @@ def _line_notes(nxt: str) -> list[str]:
     return _codes(mn.group(1)) if mn and not RE_LINE.match(nxt) else []
 
 
-def _advance(cur: _Cursor, ln: str, cfg: ClaimsConfig) -> bool:
+def person_on_statement(printed: str, fname: str, cfg: ClaimsConfig) -> str:
+    """Person key for a printed name; an unknown name aborts the run.
+
+    Kept raw, an unknown name would match no receipt, so every receipt of that
+    person on the statement would be reported missing and resubmitted.
+    """
+    key = cfg.person_for_statement_name(printed)
+    if key is None:
+        raise StatementIntegrityError(
+            f"{fname}: statement names {printed.strip()!r}, which matches no configured person",
+            hint=f"add it to people.<key>.statement_name in {cfg.path}",
+        )
+    return key
+
+
+def _advance(cur: _Cursor, ln: str, fname: str, cfg: ClaimsConfig) -> bool:
     """Update the cursor from a header row; True when ``ln`` was consumed."""
     if m := RE_CLAIM_FOR.match(ln):
-        cur.person = cfg.person_for_statement_name(m.group(1))
+        cur.person = person_on_statement(m.group(1), fname, cfg)
+        cur.date = None
         return True
     if m := RE_CLAIM_NO.search(ln):
         cur.claim = m.group(1)
         mn = RE_NOTES.search(ln)
         cur.claim_notes = _codes(mn.group(1)) if mn else []
+        cur.date = None
         return True
     if cur.person and (m := RE_DATE.match(ln)):
         cur.date = _iso(m.group(1))
@@ -176,7 +194,7 @@ def parse_statement(text: str, fname: str, cfg: ClaimsConfig) -> list[StatementL
     in_details = False
     for i, ln in enumerate(lines):
         in_details = in_details or DETAILS_MARKER in ln
-        if not in_details or _advance(cur, ln, cfg):
+        if not in_details or _advance(cur, ln, fname, cfg):
             continue
         m = RE_LINE.match(ln)
         if not (m and cur.person and cur.date):
@@ -206,19 +224,29 @@ def parse_statement(text: str, fname: str, cfg: ClaimsConfig) -> list[StatementL
 
 
 def _check_totals(text: str, out: list[StatementLine], fname: str, cfg: ClaimsConfig) -> None:
+    """Every person with lines has a "Total for" row, and every total ties."""
+    totalled: set[str] = set()
     for m in RE_TOTAL.finditer(text):
-        who = cfg.person_for_statement_name(m.group(1))
+        who = person_on_statement(m.group(1), fname, cfg)
+        totalled.add(who)
         got = round(sum(r.claimed for r in out if r.person == who), 2)
         if abs(got - num(m.group(2))) > 0.01:
             raise StatementIntegrityError(
                 f"{fname}: total for {who} is {m.group(2)} but parsed lines sum to {got:.2f}"
             )
+    untotalled = sorted({r.person for r in out} - totalled)
+    if untotalled:
+        what = (
+            "no 'Total for' rows" if not totalled else f"no total row for {', '.join(untotalled)}"
+        )
+        raise StatementIntegrityError(f"{fname}: parsed claim lines but found {what}")
 
 
 def skip_reason(text: str, cfg: ClaimsConfig) -> str:
     """Why this statement is out of scope, or "" if it should be parsed."""
+    # Digit-anchored: contract 23000 must not match inside 123000 or 230001.
     contract = re.escape(cfg.plan.contract)
-    if not re.search(rf"Contract number\s*\n\s*.*?{contract}", text):
+    if not re.search(rf"Contract number\s*\n\s*.*?(?<!\d){contract}(?!\d)", text):
         return "different contract"
     if ESTIMATE_MARKER in text[:ESTIMATE_WINDOW]:
         return "expense estimate (not a claim)"
@@ -257,13 +285,26 @@ def statement_files(directory: Path) -> list[Path]:
     )
 
 
-def _identity(rows: list[StatementLine]) -> tuple[str, tuple[tuple[str, float], ...]]:
+Identity = tuple[str, tuple[tuple[str, float], ...]]
+
+
+@dataclass(frozen=True)
+class _Seen:
+    file: str
+    paid: tuple[tuple[str, float, float], ...]
+
+
+def _identity(rows: list[StatementLine]) -> Identity:
     """Statement identity: its date plus the set of (claim, claimed) pairs."""
     return rows[0].stmt_date, tuple(sorted({(r.claim, r.claimed) for r in rows}))
 
 
+def _paid_signature(rows: list[StatementLine]) -> tuple[tuple[str, float, float], ...]:
+    return tuple(sorted((r.claim, r.claimed, r.paid) for r in rows))
+
+
 def add_statement(
-    result: StatementSet, seen: set, text: str, fname: str, cfg: ClaimsConfig
+    result: StatementSet, seen: dict[Identity, _Seen], text: str, fname: str, cfg: ClaimsConfig
 ) -> None:
     """Parse ``text`` into ``result`` unless out of scope or a duplicate."""
     reason = skip_reason(text, cfg)
@@ -276,10 +317,16 @@ def add_statement(
         result.skipped.append(SkippedStatement(fname, "no claim lines"))
         return
     key = _identity(rows)
-    if key in seen:
-        result.skipped.append(SkippedStatement(fname, "duplicate of an earlier statement"))
+    earlier = seen.get(key)
+    if earlier is not None:
+        # Identity ignores paid amounts; an adjusted re-issue would look the
+        # same, so say so instead of dropping it silently.
+        why = "duplicate of an earlier statement"
+        if earlier.paid != _paid_signature(rows):
+            why = f"{why} ({earlier.file}) but PAID AMOUNTS DIFFER - check for an adjustment"
+        result.skipped.append(SkippedStatement(fname, why))
         return
-    seen.add(key)
+    seen[key] = _Seen(fname, _paid_signature(rows))
     result.files.append(fname)
     result.lines.extend(rows)
 
@@ -287,7 +334,7 @@ def add_statement(
 def load_statements(cfg: ClaimsConfig) -> StatementSet:
     """Parse every statement in ``cfg.statements_dir``; integrity errors propagate."""
     result = StatementSet()
-    seen: set = set()
+    seen: dict[Identity, _Seen] = {}
     for path in statement_files(cfg.statements_dir):
         add_statement(result, seen, read_statement_text(path), path.name, cfg)
     for i, line in enumerate(result.lines):

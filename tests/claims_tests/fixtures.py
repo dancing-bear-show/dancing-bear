@@ -137,6 +137,7 @@ class Statement:
     estimate: bool = False
     note_defs: dict[str, str] = field(default_factory=dict)
     total_override: dict[str, float] = field(default_factory=dict)
+    omit_totals: set[str] = field(default_factory=set)  # names whose Total row is left out
 
     def text(self) -> str:
         out = [
@@ -157,6 +158,8 @@ class Statement:
             claimed = sum(it.claimed for s in c.services for it in s.items)
             totals[c.name] = totals.get(c.name, 0.0) + claimed
         for name, total in totals.items():
+            if name in self.omit_totals:
+                continue
             shown = self.total_override.get(name, total)
             out.append(f"  Total for {name}     ${shown:,.2f}    ${0:,.2f}")
         out.append("")

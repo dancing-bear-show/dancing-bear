@@ -51,22 +51,50 @@ class TestExactAndSwap(MatchCase):
         self.assertEqual(list(free), [0])
 
     def test_exact_needs_same_person_date_and_amount(self) -> None:
-        for ln in (
-            line(0, person="Sam", group="Acupuncture"),
-            line(0, when="2026-10-05"),
-            line(0, claimed=80.5),
-        ):
+        for ln in (line(0, when="2026-10-05"), line(0, claimed=80.5)):
             with self.subTest(ln=ln):
                 o = receipt()
                 self.run_match([o], [ln])
                 self.assertIsNone(o.lines)
+        # Person differs only: not exact (the other-person pass owns this case).
+        o = receipt()
+        self.run_match([o], [line(0, person="Sam")])
+        self.assertEqual(o.kind, MatchKind.OTHER_PERSON)
+
+    def test_exact_rejects_a_line_differing_only_by_group(self) -> None:
+        o = receipt(group="Chiro")
+        free = self.run_match([o], [line(0, group="Acupuncture")])
+        self.assertIsNone(o.lines)
+        self.assertEqual(list(free), [0])
+
+    def test_exact_allows_an_unclassified_side(self) -> None:
+        for o, ln in (
+            (receipt(group="Other"), line(0, group="Chiro")),
+            (receipt(group="Chiro"), line(0, group="Other")),
+        ):
+            with self.subTest(receipt=o.group, line=ln.group):
+                self.run_match([o], [ln])
+                self.assertEqual(o.kind, MatchKind.EXACT)
 
     def test_dd_mm_swap(self) -> None:
         o = receipt(when="2026-03-07")
         self.run_match([o], [line(0, when="2026-07-03")])
         self.assertEqual((o.kind, o.how), (MatchKind.SWAP, "date read as DD/MM"))
 
+    def test_swap_rejects_a_line_differing_only_by_group(self) -> None:
+        o = receipt(when="2026-03-07", group="Chiro")
+        free = self.run_match([o], [line(0, when="2026-07-03", group="Acupuncture")])
+        self.assertIsNone(o.lines)
+        self.assertEqual(list(free), [0])
+
+    def test_swap_allows_an_unclassified_side(self) -> None:
+        o = receipt(when="2026-03-07", group="Other")
+        self.run_match([o], [line(0, when="2026-07-03", group="Chiro")])
+        self.assertEqual(o.kind, MatchKind.SWAP)
+
     def test_no_swap_when_day_over_12(self) -> None:
+        # The unguarded swap of 2026-03-17 is 2026-17-03; this line carries
+        # exactly that string, so removing the guard makes the test fail.
         o = receipt(when="2026-03-17")
         self.run_match([o], [line(0, when="2026-17-03")])
         self.assertIsNone(o.lines)
@@ -96,31 +124,49 @@ class TestOtherPerson(MatchCase):
 
 
 class TestGrouped(MatchCase):
-    def test_round_person_group_sum_matches_one_line_and_apportions(self) -> None:
+    """Positive: Pat, round 1, Chiro, 30 + 50 on a line dated 2026-10-08.
+
+    Each negative changes exactly one thing from that.
+    """
+
+    def pair(self, **b_overrides) -> tuple:
         a = receipt(when="2026-10-01", amount=30.0)
-        b = receipt(when="2026-10-08", amount=50.0)
+        b = receipt(**{"when": "2026-10-08", "amount": 50.0, **b_overrides})
+        return a, b
+
+    def test_round_person_group_sum_matches_one_line(self) -> None:
+        a, b = self.pair()
         self.run_match([a, b], [line(0, when="2026-10-08", claimed=80.0, paid=72.0)])
         self.assertEqual((a.kind, b.kind), (MatchKind.GROUPED, MatchKind.GROUPED))
         self.assertEqual(line_ids(a), line_ids(b))
 
+    def test_line_dated_on_a_swapped_receipt_date(self) -> None:
+        a, b = self.pair(when="2026-03-07")
+        self.run_match([a, b], [line(0, when="2026-07-03", claimed=80.0)])
+        self.assertEqual(a.kind, MatchKind.GROUPED)
+
+    def test_same_sum_on_an_unrelated_date_does_not_match(self) -> None:
+        a, b = self.pair()
+        free = self.run_match([a, b], [line(0, when="2026-10-20", claimed=80.0)])
+        self.assertIsNone(a.lines)
+        self.assertIsNone(b.lines)
+        self.assertEqual(list(free), [0])
+
     def test_cross_group_sum_does_not_match(self) -> None:
-        a = receipt(when="2026-10-01", amount=40.0, group="Chiro")
-        b = receipt(when="2026-10-08", amount=40.0, group="Acupuncture")
-        free = self.run_match([a, b], [line(0, when="2026-10-20", claimed=80.0, group="Chiro")])
+        a, b = self.pair(group="Acupuncture")
+        free = self.run_match([a, b], [line(0, when="2026-10-08", claimed=80.0)])
         self.assertIsNone(a.lines)
         self.assertIsNone(b.lines)
         self.assertEqual(list(free), [0])
 
     def test_line_must_be_in_the_receipts_group(self) -> None:
-        a = receipt(when="2026-10-01", amount=40.0)
-        b = receipt(when="2026-10-08", amount=40.0)
-        self.run_match([a, b], [line(0, when="2026-10-20", claimed=80.0, group="Acupuncture")])
+        a, b = self.pair()
+        self.run_match([a, b], [line(0, when="2026-10-08", claimed=80.0, group="Acupuncture")])
         self.assertIsNone(a.lines)
 
     def test_different_rounds_are_not_summed(self) -> None:
-        a = receipt(when="2026-10-01", amount=40.0, rnd=1)
-        b = receipt(when="2026-10-08", amount=40.0, rnd=2)
-        self.run_match([a, b], [line(0, when="2026-10-20", claimed=80.0)])
+        a, b = self.pair(rnd=2)
+        self.run_match([a, b], [line(0, when="2026-10-08", claimed=80.0)])
         self.assertIsNone(a.lines)
 
     def test_single_receipt_is_not_matched_on_amount_alone(self) -> None:
@@ -130,9 +176,8 @@ class TestGrouped(MatchCase):
         self.assertEqual(list(free), [0])
 
     def test_different_person_line_is_not_used(self) -> None:
-        a = receipt(when="2026-10-01", amount=40.0)
-        b = receipt(when="2026-10-08", amount=40.0)
-        self.run_match([a, b], [line(0, person="Sam", when="2026-10-20", claimed=80.0)])
+        a, b = self.pair()
+        self.run_match([a, b], [line(0, person="Sam", when="2026-10-08", claimed=80.0)])
         self.assertIsNone(a.lines)
 
 

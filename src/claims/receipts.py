@@ -43,6 +43,7 @@ class Receipt:
 class ReceiptSet:
     receipts: list[Receipt] = field(default_factory=list)
     empty_rounds: list[int] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
 
 def person_key(cell: Any, cfg: ClaimsConfig, where: str) -> str:
@@ -74,6 +75,19 @@ def _amount(value: Any, where: str) -> float:
         raise ConfigError(f"{where}: amount {value!r} is not a number") from exc
 
 
+def iso_date(value: Any, where: str) -> str:
+    """A YYYY-MM-DD string from a date/datetime cell or an ISO string; ConfigError otherwise."""
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    text = str(value or "").strip()
+    try:
+        return date.fromisoformat(text[:10]).isoformat()
+    except ValueError as exc:
+        raise ConfigError(f"{where}: date {value!r} is not YYYY-MM-DD") from exc
+
+
 def _load_csv(path: Path, rnd: Round, cfg: ClaimsConfig) -> list[Receipt]:
     out = []
     with path.open(newline="", encoding="utf-8") as fh:
@@ -86,7 +100,7 @@ def _load_csv(path: Path, rnd: Round, cfg: ClaimsConfig) -> list[Receipt]:
             out.append(
                 Receipt(
                     round=rnd.number,
-                    date=r["date"].strip(),
+                    date=iso_date(r["date"], where),
                     person=person_key(r["person"], cfg, where),
                     category=r["category"],
                     provider=r["provider"],
@@ -101,14 +115,6 @@ def _norm_header(cell: Any) -> str:
     return RE_HEADER_UNIT.sub("", str(cell or "").strip().lower())
 
 
-def _cell_date(value: Any) -> str:
-    if isinstance(value, datetime):
-        return value.date().isoformat()
-    if isinstance(value, date):
-        return value.isoformat()
-    return str(value)[:10]
-
-
 def _invoice(row: tuple, col: dict[str, int]) -> str:
     inv = row[col["invoice"]] if "invoice" in col else ""
     if not inv and "notes" in col:
@@ -117,32 +123,60 @@ def _invoice(row: tuple, col: dict[str, int]) -> str:
     return str(inv or "").strip()
 
 
-def _load_xlsx(path: Path, rnd: Round, cfg: ClaimsConfig) -> list[Receipt]:
-    import openpyxl  # lazy: only legacy rounds need it
+def _cell(row: tuple, col: dict[str, int], name: str) -> Any:
+    i = col[name]
+    return row[i] if i < len(row) else None
 
-    ws = openpyxl.load_workbook(path, data_only=True, read_only=True).worksheets[0]
+
+@dataclass
+class _XlsxRows:
+    receipts: list[Receipt] = field(default_factory=list)
+    skipped: int = 0  # non-empty rows without a date (totals, notes)
+
+
+def _xlsx_row(
+    row: tuple, col: dict[str, int], where: str, rnd: Round, cfg: ClaimsConfig
+) -> Receipt:
+    amount = _cell(row, col, "amount")
+    if isinstance(amount, bool) or not isinstance(amount, int | float):
+        raise ConfigError(f"{where}: row has a date but amount {amount!r} is not a number")
+    return Receipt(
+        round=rnd.number,
+        date=iso_date(_cell(row, col, "date"), where),
+        person=person_key(_cell(row, col, "person"), cfg, where),
+        category=str(_cell(row, col, "category") or ""),
+        provider=str(_cell(row, col, "provider") or ""),
+        invoice=_invoice(row, col),
+        amount=float(amount),
+    )
+
+
+def _read_xlsx(ws: Any, path: Path, rnd: Round, cfg: ClaimsConfig) -> _XlsxRows:
     it = ws.iter_rows(values_only=True)
     col = {_norm_header(h): i for i, h in enumerate(next(it, ()))}
     missing = [c for c in ("date", "person", "category", "provider", "amount") if c not in col]
     if missing:
         raise ConfigError(f"{path}: missing column(s): {', '.join(missing)}")
-    out = []
+    out = _XlsxRows()
     for i, row in enumerate(it, start=2):
-        amount = row[col["amount"]] if len(row) > col["amount"] else None
-        if not row or not row[0] or isinstance(amount, bool) or not isinstance(amount, int | float):
+        if _cell(row, col, "date") in (None, ""):
+            out.skipped += any(c not in (None, "") for c in row)
             continue
-        out.append(
-            Receipt(
-                round=rnd.number,
-                date=_cell_date(row[col["date"]]),
-                person=person_key(row[col["person"]], cfg, f"{path}:{i}"),
-                category=str(row[col["category"]] or ""),
-                provider=str(row[col["provider"]] or ""),
-                invoice=_invoice(row, col),
-                amount=float(amount),
-            )
-        )
+        out.receipts.append(_xlsx_row(row, col, f"{path}:row {i}", rnd, cfg))
     return out
+
+
+def _load_xlsx(path: Path, rnd: Round, cfg: ClaimsConfig, warnings: list[str]) -> list[Receipt]:
+    import openpyxl  # lazy: only legacy rounds need it
+
+    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+    try:
+        rows = _read_xlsx(wb.worksheets[0], path, rnd, cfg)
+    finally:
+        wb.close()
+    if rows.skipped:
+        warnings.append(f"{path}: skipped {rows.skipped} non-empty row(s) with no date")
+    return rows.receipts
 
 
 def _round_xlsx(rnd: Round) -> Path | None:
@@ -160,7 +194,7 @@ def _round_xlsx(rnd: Round) -> Path | None:
     return found[0] if found else None
 
 
-def load_round(rnd: Round, cfg: ClaimsConfig) -> list[Receipt]:
+def load_round(rnd: Round, cfg: ClaimsConfig, warnings: list[str]) -> list[Receipt]:
     """rows.csv wins; otherwise the round's legacy xlsx; otherwise nothing."""
     csv_path = rnd.dir / ROWS_CSV
     if csv_path.is_file():
@@ -168,25 +202,31 @@ def load_round(rnd: Round, cfg: ClaimsConfig) -> list[Receipt]:
     if not rnd.dir.is_dir():
         return []
     xlsx = _round_xlsx(rnd)
-    return _load_xlsx(xlsx, rnd, cfg) if xlsx else []
+    return _load_xlsx(xlsx, rnd, cfg, warnings) if xlsx else []
+
+
+def _resub_key(r: Receipt) -> tuple[str, str, float]:
+    # Amount, not provider: provider text differs between legacy xlsx and
+    # rows.csv for the same clinic, while a resubmitted receipt keeps its amount.
+    return r.invoice, r.person, round(r.amount, 2)
 
 
 def _mark_resubmissions(rows: list[Receipt]) -> None:
-    """Flag a receipt whose invoice+person appears again in a later round."""
-    rounds_of: dict[tuple[str, str], list[int]] = defaultdict(list)
+    """Flag a receipt whose invoice+person+amount appears again in a later round."""
+    rounds_of: dict[tuple[str, str, float], list[int]] = defaultdict(list)
     for r in rows:
         if r.invoice:
-            rounds_of[(r.invoice, r.person)].append(r.round)
+            rounds_of[_resub_key(r)].append(r.round)
     for r in rows:
         if r.invoice:
-            latest = max(rounds_of[(r.invoice, r.person)])
+            latest = max(rounds_of[_resub_key(r)])
             r.resub_in = latest if latest > r.round else None
 
 
 def load_receipts(cfg: ClaimsConfig) -> ReceiptSet:
     result = ReceiptSet()
     for rnd in cfg.rounds.values():
-        rows = load_round(rnd, cfg)
+        rows = load_round(rnd, cfg, result.warnings)
         if not rows:
             result.empty_rounds.append(rnd.number)
         result.receipts.extend(rows)
