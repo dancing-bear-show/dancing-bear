@@ -54,9 +54,17 @@ nodes:
   - id: B
     label: Output
 edges:
-  - from: A
-    to: B
+  - source: A
+    target: B
+    label: sends    # optional
 ```
+
+A sequence spec uses `participants` (`id`, optional `label`, `actor`) and
+`messages` (`sender`, `receiver`, `text`, optional `arrow_type`, `activate`,
+`deactivate`).
+
+Node and edge labels may contain Mermaid syntax characters such as `(`, `[`,
+`|` or `"`; the builder quotes those labels so they render as written.
 
 `type` defaults to `flowchart` when omitted. `gantt` and `pie` are available via the Python builder API (`mermaid.py`) but are not supported via YAML spec.
 

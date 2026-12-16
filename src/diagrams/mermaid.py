@@ -6,6 +6,26 @@ from dataclasses import dataclass
 
 _END = "    end"
 
+# Characters Mermaid parses as flowchart syntax inside an unquoted label: shape
+# delimiters, the edge-label pipe, the quote itself, and the statement separator.
+# `B[Out (x)]` is a parse error; `B["Out (x)"]` renders "Out (x)".
+_LABEL_SYNTAX_CHARS = frozenset('()[]{}<>|";')
+
+
+def _escape_quotes(label: str) -> str:
+    """Replace ``"`` with Mermaid's ``#quot;`` entity so it cannot end a quoted label."""
+    return label.replace('"', "#quot;")
+
+
+def _flowchart_label(label: str) -> str:
+    """Quote *label* when it contains Mermaid syntax; return plain labels unchanged.
+
+    Plain labels stay unquoted so existing diagrams render byte-for-byte as before.
+    """
+    if _LABEL_SYNTAX_CHARS.isdisjoint(label):
+        return label
+    return f'"{_escape_quotes(label)}"'
+
 
 @dataclass(frozen=True)
 class MessageOptions:
@@ -114,7 +134,7 @@ class FlowchartBuilder:
 
     def _render_node(self, node_id: str, label: str, shape: str, indent: str = "    ") -> str:
         left, right = self.SHAPES.get(shape, ("[", "]"))
-        return f"{indent}{node_id}{left}{label}{right}"
+        return f"{indent}{node_id}{left}{_flowchart_label(label)}{right}"
 
     def _render_top_level_nodes(self, subgraph_node_ids: set[str]) -> list[str]:
         return [
@@ -135,7 +155,7 @@ class FlowchartBuilder:
     def _render_subgraphs(self) -> list[str]:
         lines: list[str] = []
         for sub_id, label, node_ids_or_body in self._subgraphs:
-            lines.append(f'    subgraph {sub_id}["{label}"]')
+            lines.append(f'    subgraph {sub_id}["{_escape_quotes(label)}"]')
             for item in node_ids_or_body:
                 lines.append(self._render_subgraph_item(item))
             lines.append(_END)
@@ -145,7 +165,7 @@ class FlowchartBuilder:
         lines = []
         for src, dst, label, arrow in self._edges:
             if label:
-                lines.append(f"    {src} {arrow}|{label}| {dst}")
+                lines.append(f"    {src} {arrow}|{_flowchart_label(label)}| {dst}")
             else:
                 lines.append(f"    {src} {arrow} {dst}")
         return lines
