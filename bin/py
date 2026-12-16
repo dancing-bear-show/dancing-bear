@@ -16,8 +16,9 @@
 # PYTHONPATH=, and $PWD is only right when the shell is at the repo root.
 #
 # Missing .venv: builds it once with `make -C <root> venv` (output goes to
-# stderr, so the wrapped command's stdout stays clean). Concurrent callers in one
-# root serialize on the atomic lock dir <root>/.venv.bootstrap.lock (holder PID
+# stderr, so the wrapped command's stdout stays clean). The venv is ready only
+# when python exists AND the lock dir is gone (make creates python first, then
+# installs deps). Concurrent callers in one root serialize on the atomic lock dir <root>/.venv.bootstrap.lock (holder PID
 # inside; a dead holder's lock is reclaimed; waiters give up after
 # BIN_PY_BOOTSTRAP_TIMEOUT seconds, default 900). BIN_PY_NO_BOOTSTRAP=1 opts
 # out. If the venv still cannot be built, exit 127: there is deliberately no
@@ -33,13 +34,13 @@ release_lock() {
     rm -rf "$LOCK"
 }
 
-# Take the bootstrap lock. Returns 0 holding the lock, 2 if the venv appeared
-# while waiting (lock NOT held), 1 on timeout. Reclaims a dead holder's lock.
+# Take the bootstrap lock. Returns 0 holding it, 1 on timeout. Reclaims a dead
+# holder's lock. Waits for the lock itself, never for the python: `make venv`
+# creates .venv/bin/python first and installs dependencies afterwards.
 acquire_lock() {
     waited=0
     limit=${BIN_PY_BOOTSTRAP_TIMEOUT:-900}
     while ! mkdir "$LOCK" 2>/dev/null; do
-        [ -x "$PY" ] && return 2
         holder=$(cat "$LOCK/pid" 2>/dev/null || true)
         if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
             rm -rf "$LOCK"
@@ -63,18 +64,15 @@ bootstrap_venv() {
     [ -f "$ROOT/Makefile" ] || return 1
     command -v make >/dev/null 2>&1 || return 1
     echo "bin/py: no .venv in $ROOT; running 'make venv'..." >&2
-    rc=0
-    acquire_lock || rc=$?
-    [ "$rc" -eq 2 ] && return 0
-    [ "$rc" -eq 0 ] || return 1
-    # Another process may have built it between our check and the lock.
+    acquire_lock || return 1
+    # Another process may have finished building it while we waited.
     if [ ! -x "$PY" ]; then
         make -C "$ROOT" venv >&2 || { release_lock; return 1; }
     fi
     release_lock
 }
 
-if [ ! -x "$PY" ]; then
+if [ ! -x "$PY" ] || [ -d "$LOCK" ]; then
     bootstrap_venv || true
 fi
 

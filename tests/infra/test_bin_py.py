@@ -17,6 +17,7 @@ import shutil
 import subprocess  # nosec B404 - runs this repo's own bin/py under a fixed interpreter
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -230,6 +231,41 @@ class TestBinPyBootstrap(unittest.TestCase):
             self.assertEqual(out, "ours\n")
         self.assertEqual(counter.read_text().splitlines(), ["built"])
         self.assertFalse((self.root / ".venv.bootstrap.lock").exists())
+
+    def test_caller_waits_while_python_exists_but_build_is_unfinished(self) -> None:
+        # `make venv` creates .venv/bin/python first and installs deps later.
+        # A caller arriving in that window must wait, not exec a half-built venv.
+        ready = self.root / "src" / "probe_pkg" / "ready.py"
+        _write_makefile(self.root, f"{_link_venv_recipe()}\nsleep 2\ntouch {ready}")
+        probe_ready = [
+            "-c",
+            f"import os; assert os.path.exists({str(ready)!r}), 'half-built venv'; print('ready')",
+        ]
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+
+        def start(args: list[str]) -> subprocess.Popen[str]:
+            return subprocess.Popen(  # nosec B603 - fixed script path, no shell, no user input
+                [str(self.root / "bin" / "py"), *args],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                cwd=str(self.root),
+                env=env,
+            )
+
+        first = start(self.PROBE)
+        deadline = time.monotonic() + 30
+        while not (self.root / ".venv" / "bin" / "python").exists():
+            self.assertLess(time.monotonic(), deadline, "bootstrap never created python")
+            time.sleep(0.05)
+        self.assertFalse(ready.exists(), "build finished too early; test proves nothing")
+        second = start(probe_ready)
+        out_a, err_a = first.communicate(timeout=60)
+        out_b, err_b = second.communicate(timeout=60)
+        self.assertEqual(first.returncode, 0, err_a)
+        self.assertEqual(second.returncode, 0, err_b)
+        self.assertEqual(out_a, "ours\n")
+        self.assertEqual(out_b, "ready\n")
 
     def test_stale_lock_from_dead_holder_is_reclaimed(self) -> None:
         dead = subprocess.Popen([sys.executable, "-c", "pass"])  # nosec B603 - fixed interpreter
