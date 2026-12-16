@@ -13,7 +13,7 @@ from typing import Any
 
 from core.cli_errors import ExitCode
 from drive.cli import main
-from drive.client import MIME_FOLDER, DriveClient
+from drive.client import MIME_FOLDER, DriveClient, DriveError
 from tests.fakes.drive import FakeDriveService, drive_file
 
 
@@ -166,6 +166,64 @@ class TestUpload(DriveCLITestCase):
         self.assertEqual(names, ["a.pdf", "b.docx"])
 
 
+class TestUploadPartialFailure(DriveCLITestCase):
+    def test_second_failure_keeps_first_row_adds_error_row_and_skips_third(self) -> None:
+        a, b, c = (self.make_file(n) for n in ("a.pdf", "b.pdf", "c.pdf"))
+        self.service.responses["files.create"] = [
+            drive_file("A", "a.pdf"),
+            DriveError("upload 'b.pdf' failed: boom"),
+            drive_file("C", "c.pdf"),
+        ]
+
+        rc, out, _ = _run(["upload", a, b, c])
+
+        self.assertNotEqual(rc, 0)
+        rows = self.rows(out)
+        self.assertEqual([r["action"] for r in rows], ["created", "error"])
+        self.assertEqual(rows[0]["webViewLink"], "https://drive.example/view/A")
+        self.assertEqual(rows[1]["path"], b)
+        self.assertIn("boom", rows[1]["error"])
+        names = [c_["body"]["name"] for c_ in self.service.calls_to("files.create")]
+        self.assertEqual(names, ["a.pdf", "b.pdf"])
+
+    def test_share_failure_after_upload_reports_error_row(self) -> None:
+        a = self.make_file("a.pdf")
+        self.service.responses["files.create"] = [drive_file("A", "a.pdf")]
+        self.service.responses["permissions.create"] = [DriveError("share A failed: nope")]
+
+        rc, out, _ = _run(["upload", a, "--share", "anyone"])
+
+        self.assertNotEqual(rc, 0)
+        rows = self.rows(out)
+        # The upload landed in Drive, so its id must still be reported...
+        self.assertEqual(rows[0]["id"], "A")
+        self.assertNotEqual(rows[0]["action"], "error")
+        self.assertEqual(rows[0]["shared"], "")
+        # ...followed by the share failure.
+        self.assertEqual(rows[1]["action"], "error")
+        self.assertIn("share A failed", rows[1]["error"])
+
+
+class TestUploadNotify(DriveCLITestCase):
+    def test_no_notify_on_upload_email_share(self) -> None:
+        a = self.make_file("a.pdf")
+        self.service.responses["files.create"] = [drive_file("A")]
+
+        _run(["upload", a, "--share", "a@example.com", "--no-notify"])
+
+        self.assertIs(
+            self.service.calls_to("permissions.create")[0]["sendNotificationEmail"], False
+        )
+
+    def test_upload_email_share_notifies_by_default(self) -> None:
+        a = self.make_file("a.pdf")
+        self.service.responses["files.create"] = [drive_file("A")]
+
+        _run(["upload", a, "--share", "a@example.com"])
+
+        self.assertIs(self.service.calls_to("permissions.create")[0]["sendNotificationEmail"], True)
+
+
 class TestDryRun(DriveCLITestCase):
     def test_upload_dry_run_makes_no_calls_and_never_authenticates(self) -> None:
         path = self.make_file("resume.pdf")
@@ -257,6 +315,13 @@ class TestShare(DriveCLITestCase):
         self.assertEqual(call["body"]["type"], "user")
         self.assertIs(call["sendNotificationEmail"], True)
 
+    def test_email_no_notify_flag(self) -> None:
+        rc, _, _ = _run(["share", "F1", "--email", "a@example.com", "--no-notify"])
+
+        self.assertEqual(rc, 0)
+        call = self.service.calls_to("permissions.create")[0]
+        self.assertIs(call["sendNotificationEmail"], False)
+
     def test_requires_exactly_one_target(self) -> None:
         for argv in (["share", "F1"], ["share", "F1", "--anyone", "--email", "a@example.com"]):
             with self.subTest(argv=argv):
@@ -287,6 +352,21 @@ class TestList(DriveCLITestCase):
         call = self.service.calls_to("files.list")[0]
         self.assertIn("'FOLD' in parents", call["q"])
         self.assertEqual(call["pageSize"], 5)
+
+    def test_negative_limit_rejected_before_any_auth(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+            main(["list", "--limit", "-1"])
+
+        self.assertEqual(ctx.exception.code, ExitCode.USAGE)  # argparse usage error
+        self.assertIn("must be >= 0", err.getvalue())
+        self.open_client.assert_not_called()
+        self.assertEqual(self.service.calls, [])
+
+    def test_zero_limit_still_allowed(self) -> None:
+        self.service.responses["files.list"] = [{"files": [drive_file("A")]}]
+        rc, _, _ = _run(["list", "--limit", "0"])
+        self.assertEqual(rc, 0)
 
     def test_empty_prints_empty_json_list(self) -> None:
         self.service.responses["files.list"] = [{"files": []}]

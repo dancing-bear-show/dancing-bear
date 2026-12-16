@@ -122,7 +122,29 @@ class TestOverwrite(DriveClientTestCase):
         query = self.only_call("files.list")["q"]
         self.assertIn("name='resume.pdf'", query)
         self.assertIn("'FOLD' in parents", query)
-        self.assertIn(f"mimeType!='{MIME_FOLDER}'", query)
+        self.assertIn("mimeType='application/pdf'", query)
+        self.assertNotIn("mimeType!=", query)
+
+    def test_raw_overwrite_ignores_same_named_google_doc(self) -> None:
+        path = self.make_file("resume.pdf")
+        doc = drive_file("DOC", "resume.pdf", mimeType=CONVERT_TARGETS["docs"])
+        self.service.responses["files.list"] = [{"files": [doc]}]
+        self.service.responses["files.create"] = [drive_file("NEW", "resume.pdf")]
+
+        result = self.client.upload(path, overwrite=True)
+
+        self.assertEqual(self.service.calls_to("files.update"), [])
+        self.assertEqual((result.action, result.file.id), ("created", "NEW"))
+
+    def test_raw_overwrite_selects_exact_mime_match(self) -> None:
+        path = self.make_file("resume.pdf")
+        doc = drive_file("DOC", "resume.pdf", mimeType=CONVERT_TARGETS["docs"])
+        self.service.responses["files.list"] = [{"files": [doc, drive_file("PDF", "resume.pdf")]}]
+        self.service.responses["files.update"] = [drive_file("PDF", "resume.pdf")]
+
+        self.client.upload(path, overwrite=True)
+
+        self.assertEqual(self.only_call("files.update")["fileId"], "PDF")
 
     def test_no_match_creates(self) -> None:
         path = self.make_file("resume.pdf")

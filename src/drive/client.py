@@ -237,7 +237,10 @@ class DriveClient:
         media = self._media(str(path), guess_mime(path))
 
         if overwrite:
-            matches = self.find_by_name(path.name, folder_id, mime_type=google_mime)
+            # Pin to the exact MIME so a same-named Google-native file is never overwritten.
+            matches = self.find_by_name(
+                path.name, folder_id, mime_type=google_mime or guess_mime(path)
+            )
             if matches:
                 data = _execute(
                     self._service.files().update(

@@ -6,6 +6,7 @@ in call order so tests can assert on exact request arguments.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,6 +16,8 @@ class _Request:
     response: Any
 
     def execute(self) -> Any:
+        if isinstance(self.response, Exception):
+            raise self.response
         return self.response
 
 
@@ -26,7 +29,8 @@ class _Resource:
     def __getattr__(self, method: str) -> Any:
         def call(**kwargs: Any) -> _Request:
             self.service.calls.append((f"{self.name}.{method}", kwargs))
-            return _Request(self.service.respond(f"{self.name}.{method}"))
+            key = f"{self.name}.{method}"
+            return _Request(self.service.respond(key, kwargs.get("q")))
 
         return call
 
@@ -36,17 +40,25 @@ class FakeDriveService:
     """Stand-in for ``build("drive", "v3")``.
 
     ``responses`` maps ``"files.list"`` etc. to a queue of response dicts; the
-    last one repeats once the queue is down to one entry.
+    last one repeats once the queue is down to one entry. A queued ``Exception``
+    is raised when that request executes. ``files.list`` responses are filtered
+    by an exact ``mimeType='...'`` clause in the query, as the server would.
     """
 
-    responses: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    responses: dict[str, list[Any]] = field(default_factory=dict)
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
 
-    def respond(self, key: str) -> dict[str, Any]:
+    def respond(self, key: str, query: str | None = None) -> Any:
         queue = self.responses.get(key)
         if not queue:
             return {}
-        return queue.pop(0) if len(queue) > 1 else queue[0]
+        response = queue.pop(0) if len(queue) > 1 else queue[0]
+        if key == "files.list" and query and isinstance(response, dict):
+            match = re.search(r"mimeType='([^']+)'", query)
+            if match:
+                kept = [f for f in response.get("files", []) if f.get("mimeType") == match[1]]
+                return {**response, "files": kept}
+        return response
 
     def files(self) -> _Resource:
         return _Resource(self, "files")

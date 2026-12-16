@@ -28,11 +28,20 @@ token = /path/to/drive_token.json
 
 The first run opens a browser consent screen and writes the token (mode 0600).
 The scope is `drive.file`, so only files this app creates are visible: `list`,
-`--overwrite`, and `mkdir` lookups see only those. Use a token file separate from
+`--overwrite`, and `mkdir` lookups see only those. In particular `--folder NAME`
+only finds folders this app created; for a folder made in the Drive UI pass its ID
+with `--folder-id`. Use a token file separate from
 Gmail's; a token without the Drive scope is refused rather than overwritten.
 
 ## Sharing
 
 The default role is `reader`. `--anyone` creates a `type: anyone` permission and
 accepts only `reader` or `commenter`. `--email` accepts `writer` when asked and
-sends Drive's notification email.
+sends Drive's notification email unless `--no-notify` is given (also on
+`upload --share EMAIL`).
+
+## Batch uploads
+
+If a file in a multi-file `upload` fails, the batch stops. Rows for files already
+uploaded are printed, followed by an `action: error` row (path and message), and the
+exit code is non-zero. Re-run with only the remaining files.
