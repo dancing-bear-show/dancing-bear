@@ -44,6 +44,7 @@ from core.github import (
     forged_run_marker,
     has_run_marker,
     mark_body,
+    mark_reply_to,
     render_summary,
     reply_to_thread,
     resolve_owner_repo,
@@ -588,9 +589,17 @@ def cmd_pr_list(args: argparse.Namespace) -> int:
     dest="run_id",
     help="Post at most once per run (marker + actor check); print a JSON status",
 )
+@app.argument(
+    "--in-reply-to",
+    dest="in_reply_to",
+    type=int,
+    help="Issue comment id this answers; adds a marker later runs read as answered",
+)
 def cmd_pr_comment(args: argparse.Namespace) -> int:
     gh = _gh()
     body = _read_body(args.body_file)
+    if args.in_reply_to is not None:
+        body = mark_reply_to(body, args.in_reply_to)
     if not args.run_id:
         print(_pulls.pr_comment(gh, int(args.pr), body, repo=_repo(args)))
         return ExitCode.SUCCESS

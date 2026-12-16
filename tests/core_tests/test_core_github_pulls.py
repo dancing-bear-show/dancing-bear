@@ -358,3 +358,14 @@ class TestApiPaginatedFailures(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReplyToMarker(unittest.TestCase):
+    def test_appends_one_marker_and_strips_quoted_ones(self):
+        from core.github.mutations import mark_reply_to, reply_to_marker
+
+        quoted = f"> {reply_to_marker(1)}\nFixed."
+        marked = mark_reply_to(quoted, 42)
+        self.assertNotIn(reply_to_marker(1), marked)
+        self.assertTrue(marked.endswith(reply_to_marker(42)))
+        self.assertEqual(marked.count("dancing-bear-reply-to"), 1)

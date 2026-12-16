@@ -12,6 +12,7 @@ from typing import Any
 
 from core.claude_review import is_claude_review, parse_claude_reviews, split_findings
 from core.copilot_overview import parse_overview
+from core.github.mutations import mark_reply_to
 
 FIXTURE = (Path(__file__).parent / "data" / "claude_review_pr516.md").read_text(encoding="utf-8")
 REPO_FILES = [
@@ -141,26 +142,58 @@ class TestSelection(unittest.TestCase):
         self.assertNotIn("claude:1:1", findings)
 
 
-class TestAnswered(unittest.TestCase):
-    def _current(self, *others: dict[str, Any]) -> tuple[bool, bool]:
-        summary, findings = _parse(_review(), *others)
-        return summary["answered"], all(f["current"] for f in findings.values())
+LATER = "2026-12-15T00:00:00Z"
 
-    def test_later_human_reply_marks_answered(self) -> None:
-        reply = _comment(
-            "Fixed in abc.", author="me", kind="human", at="2026-12-15T00:00:00Z", cid=9
-        )
-        self.assertEqual(self._current(reply), (True, False))
+
+class TestAnswered(unittest.TestCase):
+    def _answer(self, *others: dict[str, Any], review: dict[str, Any] | None = None):
+        summary, findings = _parse(review or _review(), *others)
+        current = {f["current"] for f in findings.values()}
+        self.assertEqual(len(current), 1)
+        return summary["answered_reason"], current.pop()
+
+    def test_own_reply_marker_is_a_strong_answer_from_any_account(self) -> None:
+        marked = mark_reply_to("Fixed.", 7718027986)
+        for kw in ({"author": "me", "kind": "human"}, {"author": "ci-app[bot]", "kind": "bot"}):
+            with self.subTest(**kw):
+                reply = _comment(marked, at=LATER, cid=9, **kw)
+                self.assertEqual(self._answer(reply), ("marker", False))
+
+    def test_marker_for_another_review_does_not_count(self) -> None:
+        reply = _comment(mark_reply_to("Fixed.", 1), author="ci-app[bot]", at=LATER, cid=9)
+        self.assertEqual(self._answer(reply), (None, True))
+
+    def test_human_link_to_the_review_is_a_strong_answer(self) -> None:
+        body = "Handled the points in https://x/pull/516#issuecomment-7718027986"
+        reply = _comment(body, author="me", kind="human", at=LATER, cid=9)
+        self.assertEqual(self._answer(reply), ("reference", False))
+
+    def test_unrelated_human_comment_is_only_a_hint(self) -> None:
+        reply = _comment("LGTM, rebased", author="me", kind="human", at=LATER, cid=9)
+        self.assertEqual(self._answer(reply), ("heuristic", True))
+
+    def test_strongest_answer_wins_regardless_of_order(self) -> None:
+        weak = _comment("rebased", author="me", kind="human", at=LATER, cid=9)
+        strong = _comment(mark_reply_to("Fixed.", 7718027986), author="me", kind="human",
+                          at="2026-12-15T01:00:00Z", cid=10)  # fmt: skip
+        self.assertEqual(self._answer(weak, strong), ("marker", False))
+        self.assertEqual(self._answer(strong, weak), ("marker", False))
 
     def test_trigger_earlier_comment_and_bot_comment_do_not(self) -> None:
-        trigger = _comment(
-            "@claude review again", author="me", kind="human", at="2026-12-15T00:00:00Z", cid=9
-        )
+        trigger = _comment("@claude review again", author="me", kind="human", at=LATER, cid=9)
         earlier = _comment(
             "please review", author="me", kind="human", at="2026-12-14T00:00:00Z", cid=8
         )
         bot = _comment("CI passed", author="ci[bot]", at="2026-12-15T01:00:00Z", cid=10)
-        self.assertEqual(self._current(trigger, earlier, bot), (False, True))
+        self.assertEqual(self._answer(trigger, earlier, bot), (None, True))
+
+    def test_comment_posted_while_the_review_ran_is_not_an_answer(self) -> None:
+        review = _review()
+        review["comments"][0]["updated_at"] = "2026-12-15T02:00:00Z"
+        during = _comment("rebased", author="me", kind="human", at=LATER, cid=9)
+        self.assertEqual(self._answer(during, review=review), (None, True))
+        after = _comment("rebased", author="me", kind="human", at="2026-12-15T03:00:00Z", cid=11)
+        self.assertEqual(self._answer(after, review=review), ("heuristic", True))
 
 
 class TestPaths(unittest.TestCase):
@@ -201,6 +234,40 @@ class TestScanEdges(unittest.TestCase):
 
     def test_rule_line_ends_a_group(self) -> None:
         body = "### 🟢 Minor\n1. **One.** x\n2. **Two.** y\n\n---\n3. not a finding"
+        self.assertEqual([f.title for f in split_findings(body)], ["One", "Two"])
+
+    def test_group_words_at_the_start_of_a_real_title_are_single_findings(self) -> None:
+        for title in ("Blocking: race in `src/a.py:10`", "Other callers of foo not updated"):
+            with self.subTest(title=title):
+                (finding,) = split_findings(f"### 🔴 {title}\n\nprose")
+                self.assertEqual((finding.title, finding.body), (title, "prose"))
+
+    def test_numbered_steps_under_a_real_title_stay_in_its_body(self) -> None:
+        body = "### 🔴 Blocking: race in X\n\nRepro:\n1. start A\n2. start B"
+        (finding,) = split_findings(body)
+        self.assertEqual(finding.title, "Blocking: race in X")
+        self.assertIn("2. start B", finding.body)
+
+    def test_group_heading_over_prose_is_one_finding(self) -> None:
+        (finding,) = split_findings("### 🟢 Minor issues (1)\n\njust prose `src/b.py:2`")
+        self.assertEqual((finding.title, finding.severity), ("Minor issues (1)", "Low"))
+        self.assertIn("src/b.py:2", finding.body)
+
+    def test_plain_sub_heading_stays_in_the_body(self) -> None:
+        body = "### 🟡 Title\n\nBody\n\n#### Suggested fix\n\nsee `src/c.py:3`\n### Next"
+        (finding,) = split_findings(body)
+        self.assertIn("#### Suggested fix", finding.body)
+        self.assertIn("src/c.py:3", finding.body)
+        self.assertNotIn("Next", finding.body)  # same level, no emoji: closes
+
+    def test_bullet_under_a_numbered_item_is_detail(self) -> None:
+        body = "### 🟢 Minor\n1. **One.** x\n- detail\n2. **Two.** y"
+        findings = split_findings(body)
+        self.assertEqual([f.title for f in findings], ["One", "Two"])
+        self.assertIn("- detail", findings[0].body)
+
+    def test_bullet_groups_still_split(self) -> None:
+        body = "### 🟢 Nits\n- **One.** x\n- **Two.** y"
         self.assertEqual([f.title for f in split_findings(body)], ["One", "Two"])
 
 

@@ -335,6 +335,9 @@ def _rest_entry(item: dict[str, Any], source: str) -> dict[str, Any]:
         "author_kind": kind,
         "body": item.get("body") or "",
         "created_at": item.get("submitted_at") or item.get("created_at"),
+        # The Claude app edits its comment in place while it works, so its
+        # created_at is when the spinner appeared; updated_at is when it finished.
+        "updated_at": item.get("updated_at"),
         "url": item.get("html_url"),
         "database_id": item.get("id"),
     }

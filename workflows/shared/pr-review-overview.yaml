@@ -479,12 +479,20 @@ stages:
 
       A top-level "claude_review" block summarises it:
         {"present": true, "comment_id": 7718027986, "created_at": "...",
-         "url": "...", "answered": false, "answered_by": null,
+         "url": "...", "answered": false, "answered_reason": null,
+         "answered_by": null,
          "findings": ["claude:7718027986:1", ...], "superseded": []}
-      "answered" is true when a human issue comment that is not just an
-      `@claude` trigger was posted after the review. Its findings then carry
-      "current": false so a re-run reports them and does not fix them
-      again. "superseded" lists the comment ids of older Claude reviews,
+      "answered_reason", strongest first:
+        "marker"    — a comment carrying `<!-- dancing-bear-reply-to: ID -->`
+                      for this review: this workflow's own earlier reply
+                      (posted by `pr comment --in-reply-to`, by any account)
+        "reference" — a later human comment linking the review comment
+        "heuristic" — any later human comment that is not an `@claude`
+                      trigger; too weak to act on alone
+      Only "marker" and "reference" set the findings' "current" to false,
+      so a re-run reports them and does not fix them again. "Later" is
+      measured from the review's updated_at, since the app creates its
+      comment when triggered and edits it when finished. "superseded" lists the comment ids of older Claude reviews,
       which are not split. This block is independent of "present", which
       is about Copilot alone.
 

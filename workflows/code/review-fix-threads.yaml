@@ -443,12 +443,21 @@ stages:
           Its findings carry it, and triaging both dispatches every finding
           twice.
 
-          When claude_review.answered is true, a human comment (the author's,
-          or this workflow's own reply on an earlier run) already answers the
-          review: every "claude:" finding then has "current": false. Do NOT
-          dispatch them; carry them to the report under "Claude review" as
-          already answered, with claude_review.answered_by. That is what stops
-          a second run re-fixing and re-replying to the same review.
+          claude_review.answered_reason says whether the review was
+          already answered, and how strongly:
+            - "marker" (this workflow's own reply on an earlier run) or
+              "reference" (a human comment linking the review): every
+              "claude:" finding has "current": false. Do NOT dispatch them;
+              carry them to the report under "Claude review" as already
+              answered, with claude_review.answered_by. That is what stops a
+              second run re-fixing and re-replying to the same review.
+            - "heuristic": some later human comment that may or may not be
+              about the review ("LGTM", "rebased"). The findings stay
+              "current": true. Read that comment (answered_by, in
+              threads.json) and, per finding, classify "moot" only when it
+              states that finding was handled AND you confirm it at HEAD with
+              the usual moot evidence. Anything it does not clearly address
+              is triaged normally.
 
           Otherwise triage each "current": true finding exactly like a current
           unlinked overview finding, from its "body", "path" and "line", with
@@ -2144,6 +2153,9 @@ stages:
           instead). Findings classified "context" get one line saying why
           nothing was done. A "fixed" outcome for a finding whose result has
           test_result "fail" or "not-run" must say it is not yet verified.
+          A finding whose id is in fix-results-merged.json "missing_results"
+          (the fixer crashed) gets "not completed: no fix result was
+          recorded" — never "fixed".
           The individual "claude:" entries still go in "no_reply".
 
       Match each result or triage entry to its reply by `id`, not by
@@ -2391,13 +2403,15 @@ stages:
       "pr_comments" into the plan's top-level "pr_comments" list, each as
       {"id", "in_reply_to", "reply"}. They are NOT threads: keep them out of
       "threads", "triaged_count" and "planned_count". Drop an entry, and
-      record why in "pr_comments_skipped", when any "claude:" finding it
-      covers is in the do-not-resolve set for a reason other than having no
-      thread_id (a crashed fixer, or no reviewed reply). A failed or
-      not-run test is not a reason to drop it: check-prose already wrote
-      that finding as "not yet verified". A PR-level comment cannot be
-      edited by a retry the way a thread can be left open, so post only what
-      is known.
+      record why in "pr_comments_skipped", only when final-replies.json has
+      no "pr_comments" entry for the review (no reviewed text). One crashed
+      fixer, or a failed or not-run test, is NOT a reason to drop it: the
+      reply covers every finding, and dropping it would leave the others'
+      outcomes unposted. check-prose already wrote those findings as "not
+      completed" or "not yet verified"; confirm each such finding's line
+      says so before copying, and drop the entry (with that reason) if one
+      claims "fixed" instead. A PR-level comment cannot be left open the way
+      a thread can, so post only what is known.
 
       Reply text is copied verbatim from final-replies.json. This stage does
       not edit prose except for the reply-only rewrite in Step 3, which states

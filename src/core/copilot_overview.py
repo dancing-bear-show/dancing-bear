@@ -777,12 +777,15 @@ def parse_overview(
     pr_number: str = "",
     repo_files: Iterable[str] = (),
 ) -> dict[str, Any]:
-    """Parse every Copilot overview body and reconcile against ``threads``.
+    """Parse Copilot overviews and the newest Claude review into one result.
 
-    The newest ``@claude review`` comment is folded in as well: its findings
-    join ``findings`` under ``claude:`` ids, and ``claude_review`` summarises
-    it. That is independent of ``present``, which is about Copilot alone.
-    ``repo_files`` lets a bare cited filename resolve to its tracked path.
+    Copilot overview bodies are reconciled against ``threads``. The newest
+    ``@claude review`` comment is folded in as well: its findings join
+    ``findings`` under ``claude:`` ids, and ``claude_review`` summarises it.
+    ``present`` is about Copilot alone and does NOT gate the ``claude:``
+    findings: a consumer branching on it must also read
+    ``claude_review.present``. ``repo_files`` lets a bare cited filename
+    resolve to its tracked path.
     """
     from core.claude_review import parse_claude_reviews
 

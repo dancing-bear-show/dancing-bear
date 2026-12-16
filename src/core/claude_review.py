@@ -20,11 +20,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from core.copilot_overview import classify_repo_path, file_id, strip_zwsp
 from core.github.authors import normalize_login
+from core.github.mutations import reply_to_marker
 
 #: Login of the Claude GitHub app, ``[bot]`` suffix stripped.
 CLAUDE_LOGIN = "claude"
@@ -37,13 +38,18 @@ ID_PREFIX = "claude:"
 _FINISHED = re.compile(r"Claude finished\b")
 
 _SEVERITY = {"🔴": "High", "🟠": "High", "🟡": "Medium", "🟢": "Low"}
-_HEADING = re.compile(r"^#{2,4}\s+(.*?)\s*$")
+_HEADING = re.compile(r"^(#{2,6})\s+(.*?)\s*$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
-_ITEM = re.compile(r"^(?:\d+[.)]|[-*])\s+(.*)$")
+_NUMBERED = re.compile(r"^\d+[.)]\s+(.*)$")
+_BULLET = re.compile(r"^[-*]\s+(.*)$")
 _BOLD_TITLE = re.compile(r"^\*\*(.+?)\*\*\s*(.*)$")
-#: A heading that names a group of findings rather than one finding.
+#: A heading that names a group of findings rather than one finding. Anchored
+#: to the WHOLE title: "Blocking: race in X" and "Other callers of foo" are
+#: single findings, and a first-word match swallowed them.
 _GROUP_TITLE = re.compile(
-    r"^(minor|nits?|nice[- ]to[- ]haves?|suggestions?|blocking|issues|other)\b", re.IGNORECASE
+    r"^(minor|nits?|nice[- ]to[- ]haves?|suggestions?|blocking|issues|other)"
+    r"(\s+(issues|findings|notes|nits))?\s*(\(\d+\))?\s*:?\s*$",
+    re.IGNORECASE,
 )
 #: `path:line` or `path:line-line` inside backticks; the path's last segment
 #: must have an extension, which keeps `a:b` code spans out.
@@ -115,13 +121,26 @@ def _item_title(text: str) -> tuple[str, str]:
     return first.strip().rstrip("."), text
 
 
+@dataclass
+class _Group:
+    """A ``### 🟢 Minor`` heading: its items are findings, not its prose."""
+
+    severity: str
+    section: str
+    level: int
+    marker: re.Pattern[str] | None = None  # numbered or bullet, set by the first item
+    items: int = 0
+    prose: list[str] = field(default_factory=list)
+
+
 class _Scan:
     """Line-oriented walk; fenced code is carried as body, never parsed."""
 
     def __init__(self) -> None:
         self.findings: list[ClaudeFinding] = []
         self.current: ClaudeFinding | None = None
-        self.group: tuple[str, str] | None = None  # (severity, section) of a list heading
+        self.level = 0  # heading level the current finding (or its group) opened at
+        self.group: _Group | None = None
         self.in_fence = False
 
     def _close(self) -> None:
@@ -129,35 +148,57 @@ class _Scan:
             self.findings.append(self.current)
         self.current = None
 
-    def _heading(self, text: str) -> None:
+    def _close_all(self) -> None:
         self._close()
-        self.group = None
+        group, self.group = self.group, None
+        if group is not None and group.items == 0:
+            # A group heading over prose, not a list, is one finding. Dropping
+            # it would lose the finding with no signal at all.
+            self.findings.append(
+                ClaudeFinding(group.section, group.severity, group.section, group.prose)
+            )
+
+    def _heading(self, level: int, text: str) -> bool:
         severity, title = _severity_of(text)
+        open_level = self.group.level if self.group is not None else self.level
+        if severity is None and (self.current or self.group) and level > open_level:
+            return False  # "#### Suggested fix" inside a finding is its body
+        self._close_all()
         if severity is None:
-            return  # "✅ Looks good", "Review of PR #N": not findings
+            return True  # "✅ Looks good", "Review of PR #N": not findings
+        self.level = level
         if _GROUP_TITLE.match(title):
-            self.group = (severity, title)
-            return
-        self.current = ClaudeFinding(title, severity, title, [])
+            self.group = _Group(severity, title, level)
+        else:
+            self.current = ClaudeFinding(title, severity, title, [])
+        return True
+
+    def _item(self, raw: str) -> bool:
+        group = self.group
+        if group is None:
+            return False
+        for pattern in (_NUMBERED, _BULLET):
+            match = pattern.match(raw)
+            if match and group.marker in (None, pattern):
+                # Once a group's first item is numbered, an unindented "- "
+                # line is detail under that item, not a finding of its own.
+                group.marker = pattern
+                group.items += 1
+                self._close()
+                title, rest = _item_title(match.group(1))
+                self.current = ClaudeFinding(title, group.severity, group.section, [rest])
+                return True
+        return False
 
     def _structural(self, raw: str) -> bool:
         """Handle a line that opens or closes a finding; False if it is body."""
         if raw.strip() == "---":
-            self._close()
-            self.group = None
+            self._close_all()
             return True
         heading = _HEADING.match(raw)
         if heading:
-            self._heading(heading.group(1))
-            return True
-        item = _ITEM.match(raw)
-        if self.group is not None and item:
-            self._close()
-            title, rest = _item_title(item.group(1))
-            severity, section = self.group
-            self.current = ClaudeFinding(title, severity, section, [rest])
-            return True
-        return False
+            return self._heading(len(heading.group(1)), heading.group(2))
+        return self._item(raw)
 
     def line(self, raw: str) -> None:
         if _FENCE.match(raw):
@@ -166,9 +207,11 @@ class _Scan:
             return
         if self.current is not None:
             self.current.body_lines.append(raw)
+        elif self.group is not None:
+            self.group.prose.append(raw)
 
     def done(self) -> list[ClaudeFinding]:
-        self._close()
+        self._close_all()
         return self.findings
 
 
@@ -210,24 +253,59 @@ def _locate(
     return normalised, line, None, None
 
 
-def _answered_by(entry: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """First human issue comment after this review that is not a re-trigger.
+#: Strong answers: the review is done, so its findings are reported, not
+#: re-dispatched. A heuristic answer is only a hint for triage.
+STRONG_ANSWERS = frozenset({"marker", "reference"})
 
-    That is the termination rule: once the author (or this workflow, posting
-    as the author) has answered, a re-run reports the findings instead of
-    fixing and replying to them again.
+
+def _finished_at(comment: dict[str, Any]) -> str:
+    """When the review was finished: the app edits one comment in place, so
+    ``created_at`` is when the spinner appeared, not when findings landed."""
+    return comment.get("updated_at") or comment.get("created_at") or ""
+
+
+def _answer_reason(review: dict[str, Any], other: dict[str, Any]) -> str | None:
+    """Why ``other`` answers ``review``, strongest first, or None.
+
+    - ``marker``: it carries this workflow's reply-to marker for the review,
+      whoever posted it (a bot token posts as a bot). Forging one only stops
+      a fix from being dispatched; it never edits anything.
+    - ``reference``: a human links the review comment itself.
+    - ``heuristic``: any later human comment that is not a re-trigger. Too
+      weak to act on alone ("LGTM", "rebased"), so it never hides findings.
     """
-    created = _first_comment(entry).get("created_at") or ""
+    comment = _first_comment(other)
+    body = comment.get("body") or ""
+    review_comment = _first_comment(review)
+    if normalize_login(other.get("author")) == CLAUDE_LOGIN:
+        return None
+    if reply_to_marker(review_comment.get("database_id") or 0) in body:
+        return "marker"
+    if other.get("author_kind") != "human":
+        return None
+    if (comment.get("created_at") or "") <= _finished_at(review_comment):
+        return None
+    if f"issuecomment-{review_comment.get('database_id')}" in body:
+        return "reference"
+    return None if _TRIGGER.match(body) else "heuristic"
+
+
+def _answered_by(
+    review: dict[str, Any], others: list[dict[str, Any]]
+) -> tuple[str | None, dict[str, Any] | None]:
+    """The strongest answer to ``review`` among ``others``: (reason, comment).
+
+    That is the termination rule. This workflow's own reply carries the
+    reply-to marker, so the next run sees a strong answer and reports the
+    findings instead of fixing and replying to them again.
+    """
+    best: tuple[str | None, dict[str, Any] | None] = (None, None)
+    rank = {"marker": 0, "reference": 1, "heuristic": 2}
     for other in others:
-        if other.get("author_kind") != "human":
-            continue
-        comment = _first_comment(other)
-        if (comment.get("created_at") or "") <= created:
-            continue
-        if _TRIGGER.match(comment.get("body") or ""):
-            continue
-        return comment
-    return None
+        reason = _answer_reason(review, other)
+        if reason and (best[0] is None or rank[reason] < rank[best[0]]):
+            best = (reason, _first_comment(other))
+    return best
 
 
 def empty_summary() -> dict[str, Any]:
@@ -238,6 +316,7 @@ def empty_summary() -> dict[str, Any]:
         "created_at": None,
         "url": None,
         "answered": False,
+        "answered_reason": None,
         "answered_by": None,
         "findings": [],
         "superseded": [],
@@ -283,8 +362,10 @@ def parse_claude_reviews(
     """Return ``(summary, findings)`` for the newest Claude review on the PR.
 
     Only the newest finished review is split. An older one reviewed older code
-    and is listed under ``superseded`` by comment id. An answered review's
-    findings carry ``current: false``: reported, never re-dispatched.
+    and is listed under ``superseded`` by comment id. A strongly answered
+    review's findings carry ``current: false``: reported, never re-dispatched.
+    A heuristic answer leaves them current and names the comment, for triage
+    to read.
     """
     reviews = sorted((t for t in threads if is_claude_review(t)), key=_order)
     if not reviews:
@@ -293,7 +374,8 @@ def parse_claude_reviews(
     newest = reviews[-1]
     comment = _first_comment(newest)
     issue_comments = sorted((t for t in threads if t.get("source") == "issue-comment"), key=_order)
-    answer = _answered_by(newest, issue_comments)
+    reason, answer = _answered_by(newest, issue_comments)
+    current = reason not in STRONG_ANSWERS
     by_name = _basename_index(repo_files)
 
     findings = {
@@ -301,7 +383,7 @@ def parse_claude_reviews(
         for n, finding in enumerate(split_findings(comment.get("body") or ""), start=1)
     }
     records = {
-        fid: _record(fid, finding, comment, current=answer is None, by_name=by_name)
+        fid: _record(fid, finding, comment, current=current, by_name=by_name)
         for fid, finding in findings.items()
     }
     summary = {
@@ -309,7 +391,8 @@ def parse_claude_reviews(
         "comment_id": comment.get("database_id"),
         "created_at": comment.get("created_at"),
         "url": comment.get("url"),
-        "answered": answer is not None,
+        "answered": reason is not None,
+        "answered_reason": reason,
         "answered_by": (answer or {}).get("url"),
         "findings": list(records),
         "superseded": [_first_comment(t).get("database_id") for t in reviews[:-1]],
