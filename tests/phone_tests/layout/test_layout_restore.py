@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import io
 import tempfile
-import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 import yaml
 
@@ -60,13 +59,13 @@ class TestRestorePlan(unittest.TestCase):
         self.assertEqual(plan["folders"]["Banks (2)"], ["com.b2.a"])
 
     def test_duplicate_folder_rename_warns(self):
-        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+        with unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as err:
             restore_plan(EXPORT)
         self.assertIn("duplicate folder 'Banks' on page 3 renamed to 'Banks (2)'", err.getvalue())
 
     def test_no_warning_without_duplicates(self):
         export = {"dock": [], "pages": [{"apps": [], "folders": [{"name": "A", "apps": ["x"]}]}]}
-        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+        with unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as err:
             restore_plan(export)
         self.assertEqual(err.getvalue(), "")
 

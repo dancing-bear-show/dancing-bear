@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import unittest
-from unittest import mock
+import unittest.mock
 
 from phone.layout_merge import (
     MergePlan,
@@ -426,7 +425,7 @@ class TestClassifyLearnsFromFolders(unittest.TestCase):
             seen.append({k: list(v) for k, v in (members or {}).items()})
             return real(bid, existing, fallback=fallback, members=members)
 
-        with mock.patch("phone.layout_merge.classify_to_folder", side_effect=spy):
+        with unittest.mock.patch("phone.layout_merge.classify_to_folder", side_effect=spy):
             plan = merge_folders(layout)
         self.assertEqual(len(seen), 2)
         # The second call must not see the first app already filed.
