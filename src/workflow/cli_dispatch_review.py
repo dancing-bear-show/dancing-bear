@@ -208,13 +208,20 @@ def _cmd_parse_overview(args: argparse.Namespace) -> int:
     from core.copilot_overview import parse_overview
 
     data = _load_threads_json(Path(args.threads_json))
+    pr_number = args.pr_number or str(data.get("pr_number") or "")
 
-    result = parse_overview(
-        review_bodies=data["review_bodies"],
-        threads=data["threads"],
-        pr_number=args.pr_number or str(data.get("pr_number") or ""),
-        repo_files=_tracked_files(),
-    )
+    if args.all_claude_reviews:
+        from core.claude_review import claude_finding_comments
+
+        comments = claude_finding_comments(data["threads"], _tracked_files())
+        result: dict = {"pr_number": pr_number, "comments": comments, "total": len(comments)}
+    else:
+        result = parse_overview(
+            review_bodies=data["review_bodies"],
+            threads=data["threads"],
+            pr_number=pr_number,
+            repo_files=_tracked_files(),
+        )
 
     rendered = json.dumps(result, indent=2, sort_keys=True)
     if args.out_path:

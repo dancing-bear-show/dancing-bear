@@ -34,7 +34,7 @@ def build_agentic_capsule() -> str:
     )
     lines.append(
         "  - parse-overview: ./bin/workflow parse-overview <workspace>/outputs/threads.json "
-        "[--pr N] [--out <workspace>/outputs/review-overview.json]"
+        "[--pr N] [--out <workspace>/outputs/review-overview.json] [--all-claude-reviews]"
     )
     lines.append("  - check-paths: ./bin/workflow check-paths <path> [<path> ...]")
     lines.append(
@@ -158,7 +158,8 @@ def build_agentic_capsule() -> str:
     )
     lines.append(
         "  - parse-overview emits Copilot overview findings (linked and unlinked, each with id "
-        "and file_id) plus the newest @claude review split into claude:<comment>:<n> findings; "
+        "and file_id) plus the newest @claude review split into claude:<comment>:<n> findings "
+        "(--all-claude-reviews instead emits every finished @claude review's findings as comment objects); "
         "check-paths exits 1 printing REFUSED for any path that escapes the repo "
         "or is protected"
     )
