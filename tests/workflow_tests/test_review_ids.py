@@ -19,7 +19,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from core.copilot_overview import _file_id
+from core.copilot_overview import file_id as parser_file_id
 from tests.fixtures import TempDirMixin, bin_path, repo_root
 from workflow.cli_dispatch_review import (
     _cmd_aggregate_fix_results,
@@ -61,7 +61,7 @@ REAL_ID_A = "PRRT_kwDOQr1kjM6k6s65"
 REAL_ID_B = "PRRT_kwDOQr1kjM6k67nb"
 
 #: Unlinked overview ids that sanitise to the same characters; only
-#: _file_id's hash suffix keeps their result files apart.
+#: file_id's hash suffix keeps their result files apart.
 UNLINKED_A = "unlinked:src/a/b.py:10"
 UNLINKED_B = "unlinked:src/a-b.py:10"
 
@@ -116,14 +116,14 @@ _ABSENT = object()
 def _entry(
     finding_id: object, file_id: object = _ABSENT, thread_id: str | None = None
 ) -> dict[str, Any]:
-    """A fix-index entry. file_id defaults to the parser's real _file_id(id).
+    """A fix-index entry. file_id defaults to the parser's real file_id(id).
     Pass _ABSENT as finding_id to leave ``id`` out; any explicit file_id,
     None included, is written as given."""
     entry: dict[str, Any] = {"thread_id": thread_id}
     if finding_id is not _ABSENT:
         entry["id"] = finding_id
     if file_id is _ABSENT and isinstance(finding_id, str):
-        entry["file_id"] = _file_id(finding_id)
+        entry["file_id"] = parser_file_id(finding_id)
     elif file_id is not _ABSENT:
         entry["file_id"] = file_id
     return entry
@@ -265,7 +265,7 @@ class TestCheckFixIndex(_JsonFiles):
 
     def test_parser_file_id_with_dot_passes(self) -> None:
         """PR #400's file_ids keep '.', e.g. unlinked-src-a-b.py-10-<hash>."""
-        self.assertIn(".", _file_id(UNLINKED_A))
+        self.assertIn(".", parser_file_id(UNLINKED_A))
         self.assertTrue(self.check(_ids(UNLINKED_A)).ok)
 
     def test_id_is_not_pattern_checked(self) -> None:
@@ -307,18 +307,18 @@ class TestCheckFixIndex(_JsonFiles):
                 self.assertNotIn("duplicate", failure)
 
     def test_each_unsafe_file_id_fails(self) -> None:
-        for file_id in UNSAFE_FILE_IDS:
-            with self.subTest(file_id=file_id):
-                result = self.check([_entry("x", file_id)])
+        for fid in UNSAFE_FILE_IDS:
+            with self.subTest(file_id=fid):
+                result = self.check([_entry("x", fid)])
                 self.assertFalse(result.ok)
                 self.assertIn("file_id is not [A-Za-z0-9]", result.failures[0])
 
     def test_leading_dash_or_dot_is_rejected(self) -> None:
         """A leading '-' reads as an option and a leading '.' as hidden or
         '..'; the verdict, not just the message, must reject both."""
-        for file_id in ("-x", "-", ".x", ".", "..", "--help"):
-            with self.subTest(file_id=file_id):
-                self.assertFalse(self.check([_entry("x", file_id)]).ok)
+        for fid in ("-x", "-", ".x", ".", "..", "--help"):
+            with self.subTest(file_id=fid):
+                self.assertFalse(self.check([_entry("x", fid)]).ok)
 
     def test_non_string_values_fail(self) -> None:
         self.assertIn("id is not a string", self.check([_entry(123, "f")]).failures[0])
@@ -691,7 +691,7 @@ def _result(finding_id: str, thread_id: str | None, **overrides: object) -> dict
         "thread_id": thread_id,
         "action": "fixed",
         "files_changed": ["src/a.py"],
-        "tests_added": [f"tests/test_{_file_id(finding_id)}.py"],
+        "tests_added": [f"tests/test_{parser_file_id(finding_id)}.py"],
         "test_result": "pass",
     }
     base.update(overrides)
@@ -726,7 +726,7 @@ class _Aggregate(_JsonFiles):
         (self.fixes / f"{stem}.json").write_text(json.dumps(doc), encoding="utf-8")
 
     def _write_for(self, finding_id: str, doc: object) -> None:
-        self._write_result(_file_id(finding_id), doc)
+        self._write_result(parser_file_id(finding_id), doc)
 
     def _write_all_valid(self) -> None:
         self._write_for(REAL_ID_A, _result(REAL_ID_A, REAL_ID_A, files_changed=["src/b.py"]))
@@ -759,7 +759,7 @@ class TestAggregateFixResults(_Aggregate):
         # REAL_ID_TRAILING_DASH is "rejected"; its tests_added must not be folded in
         # even though the fixture leaves that field at its "fixed" default.
         test_files = sorted(
-            f"tests/test_{_file_id(i)}.py" for i in (REAL_ID_A, UNLINKED_A, UNLINKED_B)
+            f"tests/test_{parser_file_id(i)}.py" for i in (REAL_ID_A, UNLINKED_A, UNLINKED_B)
         )
         self.assertEqual(doc["files_changed"], ["src/a.py", "src/b.py", *test_files])
 
@@ -1047,8 +1047,8 @@ class TestAggregateFixResults(_Aggregate):
 
     def test_missing_results_lists_ids(self) -> None:
         self._write_all_valid()
-        (self.fixes / f"{_file_id(UNLINKED_B)}.json").unlink()
-        (self.fixes / f"{_file_id(REAL_ID_A)}.json").unlink()
+        (self.fixes / f"{parser_file_id(UNLINKED_B)}.json").unlink()
+        (self.fixes / f"{parser_file_id(REAL_ID_A)}.json").unlink()
         self.assertEqual(self._merged()["missing_results"], [REAL_ID_A, UNLINKED_B])
 
     def assert_mismatch(self, stem: str, doc: object, reason: str) -> dict[str, Any]:
@@ -1062,19 +1062,19 @@ class TestAggregateFixResults(_Aggregate):
     def test_missing_in_file_id_is_a_mismatch_never_backfilled(self) -> None:
         result = _result(UNLINKED_A, None)
         del result["id"]
-        merged = self.assert_mismatch(_file_id(UNLINKED_A), result, "id field is missing")
+        merged = self.assert_mismatch(parser_file_id(UNLINKED_A), result, "id field is missing")
         self.assertEqual(merged["missing_results"], [UNLINKED_A])
         self.assertNotIn(UNLINKED_A, [r.get("id") for r in merged["results"]])
 
     def test_in_file_id_equal_to_filename_is_a_mismatch(self) -> None:
         """The file_id is not the id: an id copied from the filename fails."""
-        stem = _file_id(UNLINKED_A)
+        stem = parser_file_id(UNLINKED_A)
         merged = self.assert_mismatch(stem, _result(stem, None), "id field does not equal")
         self.assertEqual(merged["missing_results"], [UNLINKED_A])
 
     def test_in_file_id_names_another_finding(self) -> None:
         merged = self.assert_mismatch(
-            _file_id(UNLINKED_A), _result(UNLINKED_B, None), "id field does not equal"
+            parser_file_id(UNLINKED_A), _result(UNLINKED_B, None), "id field does not equal"
         )
         self.assertEqual(merged["key_mismatches"][0]["id_in_file"], UNLINKED_B)
         self.assertEqual(merged["missing_results"], [UNLINKED_A])
@@ -1087,7 +1087,9 @@ class TestAggregateFixResults(_Aggregate):
         ):
             with self.subTest(finding_id=finding_id, thread_id=thread_id):
                 merged = self.assert_mismatch(
-                    _file_id(finding_id), _result(finding_id, thread_id), "thread_id does not equal"
+                    parser_file_id(finding_id),
+                    _result(finding_id, thread_id),
+                    "thread_id does not equal",
                 )
                 self.assertEqual(merged["missing_results"], [finding_id])
 
@@ -1098,8 +1100,10 @@ class TestAggregateFixResults(_Aggregate):
     def test_unreadable_result_is_a_mismatch(self) -> None:
         for doc in ([1, 2], "text"):
             with self.subTest(doc=doc):
-                self.assert_mismatch(_file_id(UNLINKED_A), doc, "not a readable JSON object")
-        (self.fixes / f"{_file_id(UNLINKED_B)}.json").write_text("{not json", encoding="utf-8")
+                self.assert_mismatch(parser_file_id(UNLINKED_A), doc, "not a readable JSON object")
+        (self.fixes / f"{parser_file_id(UNLINKED_B)}.json").write_text(
+            "{not json", encoding="utf-8"
+        )
         reasons = [m["reason"] for m in self._merged()["key_mismatches"]]
         self.assertIn("not a readable JSON object", reasons)
 
@@ -1154,7 +1158,7 @@ class TestAggregateFixResultsHandler(_Aggregate):
 
     def test_writes_aggregate_and_counts(self) -> None:
         self._write_all_valid()
-        (self.fixes / f"{_file_id(UNLINKED_B)}.json").unlink()
+        (self.fixes / f"{parser_file_id(UNLINKED_B)}.json").unlink()
         code, out, err = _call(_cmd_aggregate_fix_results, self.args(self.index))
         self.assertEqual((code, err), (0, ""))
         self.assertIn("expected=4 results=3 missing=1", out)

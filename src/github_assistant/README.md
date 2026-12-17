@@ -4,7 +4,8 @@ Thin porcelain over `core.github`. Every subcommand parses arguments, reads any
 body from a file, and calls into `core.github`. Output is command-specific:
 most subcommands print JSON, but `repo` defaults to plain `owner/name` text
 (`--format json` for JSON), `pr diff` and `run log` print raw text, and
-`pr comment` prints a bare URL.
+`pr comment` prints a bare URL (a JSON status with `--run-id`, which posts at
+most once per run).
 
 ```
 ./bin/github repo
@@ -22,6 +23,7 @@ most subcommands print JSON, but `repo` defaults to plain `owner/name` text
 ./bin/github pr checks --pr 123 --watch
 ./bin/github pr list --state open --fields number,title,url
 ./bin/github pr comment --pr 123 --body-file note.md
+./bin/github pr comment --pr 123 --body-file reply.md --run-id RUN
 ./bin/github pr comments --pr 123 --kind review
 ./bin/github pr review-comment --pr 123 --path src/a.py --line 10 --body-file c.md  # commit defaults to PR head
 ./bin/github pr summary --pr 123                      # size, branches, top dirs (--files for per-file)

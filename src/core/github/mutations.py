@@ -87,6 +87,28 @@ def forged_run_marker(comments: list[dict[str, Any]], run_id: str, *, actor: str
     return any(normalize_login(c.get("author")) != me for c in _marked(comments, run_id))
 
 
+#: Marks a PR-level comment as the answer to one earlier issue comment (the
+#: ``@claude review`` comment). Unlike the run marker it survives across runs,
+#: which is what lets a later run see the review was already answered.
+REPLY_TO_MARKER = "<!-- dancing-bear-reply-to: {comment_id} -->"
+_ANY_REPLY_TO_MARKER = re.compile(r"<!--\s*dancing-bear-reply-to:.*?-->", re.S)
+
+
+def reply_to_marker(comment_id: int | str) -> str:
+    """The invisible line naming the issue comment a reply answers."""
+    return REPLY_TO_MARKER.format(comment_id=int(comment_id))
+
+
+def mark_reply_to(body: str, comment_id: int | str) -> str:
+    """Strip any reply-to markers from ``body``, then append one for ``comment_id``.
+
+    Stripping first stops a quoted marker from claiming some other comment
+    was answered.
+    """
+    clean = _ANY_REPLY_TO_MARKER.sub("", body).rstrip()
+    return f"{clean}\n\n{reply_to_marker(comment_id)}"
+
+
 def strip_run_markers(body: str) -> str:
     """Remove every run marker from ``body``.
 

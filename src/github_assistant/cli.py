@@ -44,6 +44,7 @@ from core.github import (
     forged_run_marker,
     has_run_marker,
     mark_body,
+    mark_reply_to,
     render_summary,
     reply_to_thread,
     resolve_owner_repo,
@@ -583,9 +584,32 @@ def cmd_pr_list(args: argparse.Namespace) -> int:
 @_repo_option()
 @app.argument("--pr", required=True, type=int, help="PR number")
 @app.argument("--body-file", required=True, dest="body_file", help="Body path (- for stdin)")
+@app.argument(
+    "--run-id",
+    dest="run_id",
+    help="Post at most once per run (marker + actor check); print a JSON status",
+)
+@app.argument(
+    "--in-reply-to",
+    dest="in_reply_to",
+    type=int,
+    help="Issue comment id this answers; adds a marker later runs read as answered",
+)
 def cmd_pr_comment(args: argparse.Namespace) -> int:
-    url = _pulls.pr_comment(_gh(), int(args.pr), _read_body(args.body_file), repo=_repo(args))
-    print(url)
+    gh = _gh()
+    body = _read_body(args.body_file)
+    if args.in_reply_to is not None:
+        body = mark_reply_to(body, args.in_reply_to)
+    if not args.run_id:
+        print(_pulls.pr_comment(gh, int(args.pr), body, repo=_repo(args)))
+        return ExitCode.SUCCESS
+    try:
+        owner, name = resolve_owner_repo(gh, _repo(args))
+        record = _pulls.pr_comment_once(gh, owner, name, int(args.pr), body, run_id=args.run_id)
+    except GhError as exc:
+        emit_one({"status": "failed", "url": None, "forged_marker": False, "error": str(exc)})
+        return ExitCode.ERROR
+    emit_one({**record, "error": None})
     return ExitCode.SUCCESS
 
 

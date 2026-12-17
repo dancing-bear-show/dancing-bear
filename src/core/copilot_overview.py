@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import posixpath
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -178,7 +179,7 @@ def _sort_key(body: dict[str, Any]) -> tuple[str, int]:
     return (body.get("submitted_at") or "", int(body.get("review_id") or 0))
 
 
-def _file_id(finding_id: str) -> str:
+def file_id(finding_id: str) -> str:
     """A filename-safe id that stays unique.
 
     Character replacement alone is not injective: ``unlinked:a/b.py:10`` and
@@ -243,7 +244,7 @@ class Finding:
             # PROTECTED_PATH.
             "path_rejected": self.path_rejected,
             "path_rejected_reason": self.path_rejected_reason,
-            "file_id": _file_id(self.id),
+            "file_id": file_id(self.id),
             "source_review_id": self.source_review_id,
             "source_submitted_at": self.source_submitted_at,
             # True iff this finding's source_review_id equals the newest
@@ -774,8 +775,32 @@ def parse_overview(
     review_bodies: list[dict[str, Any]],
     threads: list[dict[str, Any]] | None = None,
     pr_number: str = "",
+    repo_files: Iterable[str] = (),
 ) -> dict[str, Any]:
-    """Parse every Copilot overview body and reconcile against ``threads``."""
+    """Parse Copilot overviews and the newest Claude review into one result.
+
+    Copilot overview bodies are reconciled against ``threads``. The newest
+    ``@claude review`` comment is folded in as well: its findings join
+    ``findings`` under ``claude:`` ids, and ``claude_review`` summarises it.
+    ``present`` is about Copilot alone and does NOT gate the ``claude:``
+    findings: a consumer branching on it must also read
+    ``claude_review.present``. ``repo_files`` lets a bare cited filename
+    resolve to its tracked path.
+    """
+    from core.claude_review import parse_claude_reviews
+
+    result = _parse_copilot(review_bodies, threads, pr_number)
+    summary, claude_findings = parse_claude_reviews(threads or [], repo_files)
+    result["findings"].update(claude_findings)
+    result["claude_review"] = summary
+    return result
+
+
+def _parse_copilot(
+    review_bodies: list[dict[str, Any]],
+    threads: list[dict[str, Any]] | None,
+    pr_number: str,
+) -> dict[str, Any]:
     overviews = sorted((b for b in review_bodies if is_copilot_overview(b)), key=_sort_key)
 
     if not overviews:

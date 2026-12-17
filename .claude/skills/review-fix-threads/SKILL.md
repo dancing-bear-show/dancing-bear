@@ -95,7 +95,7 @@ Skill(skill="workflow", args="--workflow workflows/code/review-fix-threads.yaml 
 
 1. **init** — resolve and validate the PR; confirm the checkout is on its head branch
 2. **fetch-threads** *(fragment)* — all three comment surfaces, full comment chains
-3. **parse-review-overview** *(fragment)* — reviewer-stated severity, repeat-offender history, and the findings Copilot writes inline with no thread at all
+3. **parse-review-overview** *(fragment)* — reviewer-stated severity, repeat-offender history, and the findings Copilot writes inline with no thread at all, plus the newest `@claude review` comment split into one finding per item (answered with one PR-level reply)
 4. **triage-threads** — classify each thread: fix / reject / moot / defer / context
 5. **fix-dispatch** — group actionable threads **by file** into a fan-out index
 6. **fix-threads** — one `thread-fixer` agent per file group, in parallel

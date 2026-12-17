@@ -214,6 +214,36 @@ def pr_comment(gh: GhCLI, pr: int | str, body: str, *, repo: str | None = None) 
     return _checked(res, "gh pr comment").strip()
 
 
+def pr_comment_once(
+    gh: GhCLI, owner: str, repo: str, pr: int, body: str, run_id: str
+) -> dict[str, Any]:
+    """Post a PR-level comment at most once per run; return a status record.
+
+    The body is marked with this run's ``dancing-bear-run`` marker (any marker
+    already inside it is stripped first). Before posting, every issue comment
+    on the PR is re-fetched: one by the authenticated actor carrying this
+    run's marker means a retry, so nothing is posted. A marker from anyone
+    else is reported as ``forged_marker`` and ignored — the marker is public
+    plaintext, so it alone cannot prove prior work.
+
+    An unresolvable actor raises (fail closed): matching nothing would make
+    every retry post a duplicate.
+    """
+    from .mutations import forged_run_marker, has_run_marker, mark_body, viewer_login
+
+    marked = mark_body(body, run_id)
+    actor = viewer_login(gh)
+    existing = [
+        {"author": (c.get("user") or {}).get("login"), "body": c.get("body")}
+        for c in pr_comments(gh, owner, repo, pr, kind="issue")
+    ]
+    forged = forged_run_marker(existing, run_id, actor=actor)
+    if has_run_marker(existing, run_id, actor=actor):
+        return {"status": "already_replied", "url": None, "forged_marker": forged}
+    url = pr_comment(gh, pr, marked, repo=f"{owner}/{repo}")
+    return {"status": "replied", "url": url, "forged_marker": forged}
+
+
 def pr_review_comment(
     gh: GhCLI,
     owner: str,

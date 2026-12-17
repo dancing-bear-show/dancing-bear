@@ -252,6 +252,30 @@ stages:
         {"thread_id","status": "replied|already_replied|failed",
          "comment_id","url","resolved": bool,"error"}
 
+      Step 2b — PR-level comments. A caller may add a top-level
+      "pr_comments" list to the plan: replies to a review that arrived as a
+      PR issue comment (the Claude app's `@claude review`), which has no
+      thread to post into. Each is {"id", "in_reply_to", "reply"}. They are
+      posted under the same gate as everything else: never on an aborted
+      run. For each, with j set to its index in "pr_comments":
+
+        COMMENT_FILE=$(mktemp)
+        python3 -I -S -c 'import json,sys;open(sys.argv[2],"w").write(json.load(open(sys.argv[1]))["pr_comments"][int(sys.argv[3])]["reply"])' "$PLAN" "$COMMENT_FILE" "$j"
+        IN_REPLY_TO=$(python3 -I -S -c 'import json,sys;print(int(json.load(open(sys.argv[1]))["pr_comments"][int(sys.argv[2])]["in_reply_to"]))' "$PLAN" "$j")
+        ./bin/github pr comment --pr {pr_number} --body-file "$COMMENT_FILE" --run-id "$PLAN_RUN_ID" --in-reply-to "$IN_REPLY_TO"
+        rm -f "$COMMENT_FILE"
+
+      --in-reply-to appends a reply-to marker naming the review comment.
+      That marker, unlike the run marker, is what the NEXT run's
+      parse-overview reads as "this review is answered"; without it a
+      second run re-fixes and re-replies to the same review.
+
+      The command applies the same marker-and-actor idempotency as threads
+      reply, across every issue comment on the PR, and prints
+      {"status": "replied|already_replied|failed", "url", "forged_marker",
+      "error"}. Exit non-zero means nothing posted. There is nothing to
+      resolve. A missing or empty "pr_comments" list means none.
+
       Step 3 — resolve, but only for action "reply-and-resolve" AND only when
       that thread's reply posted successfully.
 
@@ -283,8 +307,12 @@ stages:
           "resolved": ["PRRT_..."],
           "skipped": [{"thread_id": "...", "reason": "..."}],
           "failed": [{"thread_id": "...", "error": "..."}],
+          "pr_comments": [{"id": "claude-reply:...", "status": "replied", "url": "..."}],
           "unresolved_after": 3
         }
+
+      A "pr_comments" entry with status "failed" makes the run "partial",
+      like a failed thread reply.
 
       Step 5 — re-fetch to confirm the PR's actual state:
 
