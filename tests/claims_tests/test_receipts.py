@@ -83,7 +83,21 @@ class TestCsv(ReceiptCase):
         self.assertEqual([r.amount for r in load_receipts(self.cfg).receipts], [80.0])
 
 
+class _Sheet:
+    """A worksheet stand-in yielding rows as given, shorter than the header if so."""
+
+    def __init__(self, *rows: tuple) -> None:
+        self.rows = rows
+
+    def iter_rows(self, **_kw: Any):
+        return iter(self.rows)
+
+
 class TestXlsx(ReceiptCase):
+    def read_sheet(self, *rows: tuple):
+        rnd = self.cfg.rounds[1]
+        return _read_xlsx(_Sheet(*rows), rnd.dir / "round.xlsx", rnd, self.cfg)
+
     def test_header_variants_and_notes_invoice(self) -> None:
         self.xlsx(
             1,
@@ -173,23 +187,13 @@ class TestXlsx(ReceiptCase):
         self.assertIn("YYYY-MM-DD", str(ctx.exception))
 
     def test_short_row_without_invoice_or_notes_cells(self) -> None:
-        class ShortRows:
-            def iter_rows(self, values_only: bool = False):
-                header = ("Date", "Person", "Category", "Provider", "Amount", "Invoice", "Notes")
-                return iter([header, ("2026-10-03", "Pat", "Chiro", "X", 80)])
-
-        rnd = self.cfg.rounds[1]
-        rows = _read_xlsx(ShortRows(), rnd.dir / "round.xlsx", rnd, self.cfg)
+        header = ("Date", "Person", "Category", "Provider", "Amount", "Invoice", "Notes")
+        rows = self.read_sheet(header, ("2026-10-03", "Pat", "Chiro", "X", 80))
         self.assertEqual([(r.amount, r.invoice) for r in rows.receipts], [(80.0, "")])
 
     def test_short_row_falls_back_to_notes_when_invoice_cell_is_missing(self) -> None:
-        class ShortRows:
-            def iter_rows(self, values_only: bool = False):
-                header = ("Date", "Person", "Category", "Provider", "Amount", "Notes", "Invoice")
-                return iter([header, ("2026-10-03", "Pat", "Chiro", "X", 80, "inv 22")])
-
-        rnd = self.cfg.rounds[1]
-        rows = _read_xlsx(ShortRows(), rnd.dir / "round.xlsx", rnd, self.cfg)
+        header = ("Date", "Person", "Category", "Provider", "Amount", "Notes", "Invoice")
+        rows = self.read_sheet(header, ("2026-10-03", "Pat", "Chiro", "X", 80, "inv 22"))
         self.assertEqual([r.invoice for r in rows.receipts], ["22"])
 
     def test_invoice_column_preferred(self) -> None:
