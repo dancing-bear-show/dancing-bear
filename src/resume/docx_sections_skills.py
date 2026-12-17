@@ -13,6 +13,7 @@ from typing import Any
 
 from .docx_header import HeaderRenderer
 from .docx_list_sections import ListSectionRenderer, join_name_desc
+from .render_config import config_flag
 from .schema import PriorityItem, Resume, SkillGroup, SkillGroupItem
 
 #: Fallback separator printed between a skills/technologies item's name and its
@@ -192,7 +193,7 @@ class SummarySectionRenderer(ListSectionRenderer):
         keywords: list[str] | None,
     ) -> None:
         """Render a string summary (optionally as bullets)."""
-        if cfg.get("bulleted"):
+        if config_flag(cfg, "bulleted", False):
             self._render_bulleted_string(text, cfg, keywords)
         else:
             p = self.doc.add_paragraph()
@@ -255,10 +256,10 @@ class SkillsSectionRenderer(ListSectionRenderer):
 
     def _render_groups(self, groups: list[SkillGroup], cfg: dict) -> None:
         """Render skills organized by groups."""
-        as_bullets = bool(cfg.get("bullets", False))
+        as_bullets = config_flag(cfg, "bullets", False)
         max_groups = int(cfg.get("max_groups", 999))
         max_items_per_group = int(cfg.get("max_items_per_group", 999))
-        show_desc = bool(cfg.get("show_desc", True))
+        show_desc = config_flag(cfg, "show_desc", True)
         desc_sep = _resolve_desc_separator(cfg)
 
         for g in groups[:max_groups]:
@@ -401,7 +402,7 @@ class SkillsSectionRenderer(ListSectionRenderer):
         name half to bold and they stay plain. Bolding the whole of every flat
         skill would be a weighting change this data cannot justify.
         """
-        if bool(cfg.get("bullets", False)):
+        if config_flag(cfg, "bullets", False):
             glyph = self.bullets.resolve_glyph(cfg)
             for it in items:
                 self.bullets.add_bullet_line(it, glyph=glyph)
@@ -429,7 +430,7 @@ class TechnologiesSectionRenderer(SkillsSectionRenderer):
             tech_items = tech_items[:max_items]
 
         sep = cfg.get("separator") or " • "
-        if bool(cfg.get("bullets", True)):
+        if config_flag(cfg, "bullets", True):
             self._render_bullet_items(tech_items, cfg)
         else:
             self.bullets.add_joined_paragraph([it.text for it in tech_items], sep)
@@ -438,7 +439,7 @@ class TechnologiesSectionRenderer(SkillsSectionRenderer):
         """Collect technology items from data sources."""
         cfg = sec or {}
         desc_sep = _resolve_desc_separator(cfg)
-        show_desc = bool(cfg.get("show_desc", False))
+        show_desc = config_flag(cfg, "show_desc", False)
         tech_items: list[LabeledItem] = []
 
         for t in resume.technologies:

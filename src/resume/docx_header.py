@@ -10,7 +10,7 @@ from typing import Any
 from docx.enum.text import WD_TAB_ALIGNMENT
 
 from .docx_styles import StyleManager
-from .render_config import HeaderLineConfig, MetaRunConfig
+from .render_config import HeaderLineConfig, MetaRunConfig, config_flag
 
 # ``header_layout`` value that right-aligns dates; anything else is inline.
 DATES_RIGHT_LAYOUT = "dates_right"
@@ -134,7 +134,7 @@ class HeaderRenderer:
                 p,
                 c.loc_text,
                 MetaRunConfig(
-                    brackets=cfg.get("location_brackets", True),
+                    brackets=config_flag(cfg, "location_brackets", True),
                     open_br="[",
                     close_br="]",
                     meta_pt=meta_pt,
@@ -149,7 +149,7 @@ class HeaderRenderer:
                 p,
                 c.span_text,
                 MetaRunConfig(
-                    brackets=cfg.get("duration_brackets", True),
+                    brackets=config_flag(cfg, "duration_brackets", True),
                     open_br="(",
                     close_br=")",
                     meta_pt=meta_pt,

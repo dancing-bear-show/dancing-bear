@@ -24,6 +24,7 @@ from .docx_styles import (
     _parse_hex_color,
 )
 from .io_utils import safe_import
+from .render_config import config_flag
 from .schema import Resume
 
 STYLE_HEADING_1 = "Heading 1"
@@ -68,7 +69,7 @@ def apply_page_styles_to_doc(doc, page_cfg: dict[str, Any]) -> None:
 
     Shared implementation used by both ResumeWriterBase and legacy module helpers.
     """
-    if not page_cfg.get("compact"):
+    if not config_flag(page_cfg, "compact", False):
         return
 
     try:
@@ -157,7 +158,7 @@ def _metadata_keywords(
 
     name = identity_parts[0] if identity_parts else ""
     kw = [k for k in identity_parts if k] if include_pii else [k for k in [name] if k]
-    if bool(page_cfg.get("metadata_include_locations", True)):
+    if config_flag(page_cfg, "metadata_include_locations", True):
         uniq_locs = _extract_locations(resume)
         kw.extend(uniq_locs)
         if uniq_locs:
@@ -214,7 +215,7 @@ def _stamp_metadata_dates(cp, page_cfg: dict[str, Any], name: str) -> None:
     python-docx ships a 2013 default timestamp in its template. Left alone, a
     freshly generated resume advertises a decade-old created date.
     """
-    if not bool(page_cfg.get("metadata_stamp_dates", True)):
+    if not config_flag(page_cfg, "metadata_stamp_dates", True):
         return
     from datetime import datetime
 
@@ -237,7 +238,7 @@ def set_document_metadata_on_doc(doc, resume: Resume, page_cfg: dict[str, Any]) 
         # Metadata survives PDF export and is read by ATS and anyone opening
         # Properties, so duplicating a phone number there exposes it in a field
         # the author cannot see. The body already carries the contact line.
-        include_pii = bool(page_cfg.get("metadata_pii", True))
+        include_pii = config_flag(page_cfg, "metadata_pii", True)
 
         cp.title = _metadata_title(page_cfg, name, [email, phone, location], include_pii)
         cp.subject = str(page_cfg.get("metadata_subject") or "Resume")
