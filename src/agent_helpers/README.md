@@ -17,6 +17,9 @@ Exit 2 is a usage error; `summarize-findings` exits 1 on unreadable input.
 ./bin/agent-helpers summarize-findings --input f.json --group-by severity [--format table|csv]
 ./bin/agent-helpers analyze-patch --patch p.diff --extract imports|added-functions|all-list|dispatch-map
 ./bin/agent-helpers git-ops --op checkout|worktree-add|worktree-remove|worktree-list ...
+./bin/agent-helpers test-catalog inventory --tests-dir tests --method-budget 400 --out-dir D
+./bin/agent-helpers test-catalog aggregate --workspace W [--repo R]   # shards -> classification + gap matrix
+./bin/agent-helpers test-catalog validate --workspace W [--repo R]    # checks 1-6 + gate-summary.md
 ```
 
 Notes:
