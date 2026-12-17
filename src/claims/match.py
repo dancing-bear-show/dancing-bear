@@ -117,6 +117,8 @@ def _simple_passes(ours: list[Receipt], free: dict[int, StatementLine]) -> None:
         for o in ours:
             if o.lines is not None:
                 continue
+            # Greedy: an Other-group receipt takes the first compatible line,
+            # even a same-group one a later receipt needed; caps use line.group.
             hit = next((ln for ln in free.values() if pred(o, ln)), None)
             if hit:
                 del free[hit.id]
