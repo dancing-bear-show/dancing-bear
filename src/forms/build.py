@@ -373,6 +373,8 @@ def build(
                 result.failed_path = _fail(p)
                 return result
             result.written, result.backup_path = _promote(report, p)
+            if result.written:
+                _remove(p.failed, p.failed_sc)  # a stale failed pair holds values of an older fill
         finally:
             _remove(p.tmp, p.tmp_sc)
     finally:

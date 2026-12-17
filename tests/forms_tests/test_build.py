@@ -449,6 +449,26 @@ class TestPostFailure(BuildCase):
                 self.api(fx)
         self.assertEqual(text_values(f"{fx.out()}.failed")["lastName"], "Second")
 
+    def test_a_later_successful_build_removes_the_stale_failed_pair(self):
+        fx = self.fixture("flat")
+        self.rewrite_fill(fx, member_name="Rejected")
+        with self.failing_post():
+            self.api(fx)
+        failed, failed_sc = Path(f"{fx.out()}.failed"), Path(f"{fx.out()}.failed.forms.json")
+        self.assertTrue(failed.exists() and failed_sc.exists())
+        self.rewrite_fill(fx, member_name="Accepted")
+        self.assertTrue(self.api(fx).written)
+        self.assertFalse(failed.exists())
+        self.assertFalse(failed_sc.exists())
+
+    def test_a_refused_build_keeps_the_failed_pair_for_inspection(self):
+        fx = self.fixture("flat")
+        with self.failing_post():
+            self.api(fx)
+        self.rewrite_fill(fx, member_name=None)  # refused at PRE: nothing is built or promoted
+        self.assertEqual(self.build(fx).rc, 1)
+        self.assertTrue(Path(f"{fx.out()}.failed").exists())
+
     def test_failed_build_leaves_no_tmp_files(self):
         fx = self.fixture("flat")
         with self.failing_post():
