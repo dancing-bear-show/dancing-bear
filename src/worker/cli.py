@@ -52,8 +52,8 @@ def _parse_interval(args: argparse.Namespace) -> float:
         if value <= 0:
             raise ValueError("must be positive")
         return value
-    except ValueError:
-        raise UsageError(f"--interval must be a positive number, got {raw!r}")
+    except ValueError as err:
+        raise UsageError(f"--interval must be a positive number, got {raw!r}") from err
 
 
 def _parse_shutdown_grace(args: argparse.Namespace) -> float:

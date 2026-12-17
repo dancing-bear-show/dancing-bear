@@ -80,7 +80,7 @@ def align_candidate_to_job(
 
     # Build matched keywords list with full metadata
     matched_keywords: list[dict[str, Any]] = []
-    for kw, result in matches.items():
+    for result in matches.values():
         matched_keywords.append(
             {
                 "skill": result.keyword,
@@ -171,7 +171,7 @@ def build_tailored_candidate(
     """
     matched = alignment.get("matched_keywords") or []
     skills = [m["skill"] for m in matched][:limit_skills]
-    scores = {i: s for i, s in alignment.get("experience_scores") or []}
+    scores = dict(alignment.get("experience_scores") or [])
 
     # Build matcher for bullet filtering
     matcher = KeywordMatcher()

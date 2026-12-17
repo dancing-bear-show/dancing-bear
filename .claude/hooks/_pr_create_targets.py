@@ -1095,7 +1095,8 @@ def _update_nest(cmd: list[tuple[int, Tok]], nest: int) -> int:
 
 def _defines_function(toks: list[Tok]) -> bool:
     """``name() ...`` or ``name ( ) ...``: a function body runs later, not here."""
-    for a, b in zip(toks, toks[1:]):
+    for i in range(len(toks) - 1):
+        a, b = toks[i], toks[i + 1]
         if a.op and "()" in a.text:
             return True
         if a.op and a.text.endswith("(") and b.op and b.text.startswith(")"):

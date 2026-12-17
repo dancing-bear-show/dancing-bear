@@ -82,7 +82,7 @@ def extract_all_list(patch_text: str) -> list[str]:
 
 def _dict_literal(node: ast.Dict) -> dict[str, object]:
     out: dict[str, object] = {}
-    for key, value in zip(node.keys, node.values):
+    for key, value in zip(node.keys, node.values, strict=True):
         if not isinstance(key, ast.Constant):
             continue
         try:

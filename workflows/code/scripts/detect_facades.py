@@ -336,7 +336,7 @@ for mod, f in facades.items():
     f["patch_targets"] = [h.split(":")[0] + ":" + h.split(":")[1] for h in patches]
 
 # ---- Step 5: chains ---------------------------------------------------------
-for mod, f in facades.items():
+for f in facades.values():
     f["chain_children"] = sorted({m for m in imports_of(f["path"]) if m in facades})
 
 

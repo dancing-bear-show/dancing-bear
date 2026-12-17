@@ -40,10 +40,10 @@ def _load(path: Path) -> dict:
     """Read a JSON object, raising a message that names the offending file."""
     try:
         return json.loads(path.read_text())
-    except FileNotFoundError:
-        raise SystemExit(f"error: required input not found: {path}")
+    except FileNotFoundError as exc:
+        raise SystemExit(f"error: required input not found: {path}") from exc
     except json.JSONDecodeError as exc:
-        raise SystemExit(f"error: {path} is not valid JSON: {exc}")
+        raise SystemExit(f"error: {path} is not valid JSON: {exc}") from exc
 
 
 def build_record(pr: dict, cons: dict, post: dict) -> dict:

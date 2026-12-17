@@ -192,7 +192,7 @@ class GmailReceiptsProcessor(
         lower = base.lower()
 
         # Handle swimming-related subjects
-        if lower.startswith("swimmer ") or lower.startswith("swim kids"):
+        if lower.startswith(("swimmer ", "swim kids")):
             result = base.title()
         # Handle chess subjects
         elif lower.startswith("chess") or lower == "c":

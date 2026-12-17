@@ -423,7 +423,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     try:
         start_iso, end_iso = day_range_to_iso(args.from_date, args.to_date)
     except ValueError as exc:
-        raise CLIError(str(exc), ExitCode.USAGE)
+        raise CLIError(str(exc), ExitCode.USAGE) from exc
 
     out_path = Path(args.out)
     request = ExportScheduleRequest(

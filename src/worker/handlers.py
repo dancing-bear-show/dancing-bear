@@ -69,8 +69,7 @@ class ShellJobProcessor(SafeProcessor[ShellJobRequest, ShellJobResult]):
         env.update(payload.env_overlay)
         res = subprocess.run(  # nosec B603 - cmd is validated against allowlist before reaching here
             [str(x) for x in payload.cmd],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=payload.timeout,
             text=True,
             env=env,
