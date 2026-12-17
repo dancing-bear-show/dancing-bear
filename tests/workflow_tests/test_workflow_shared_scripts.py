@@ -434,5 +434,61 @@ class CoverageGatePlacementTests(unittest.TestCase):
         self.assertNotIn("use `timeout: 600000` on the Bash call", step)
 
 
+def _stage(path: Path, name: str) -> dict:
+    return next(s for s in yaml.safe_load(path.read_text())["stages"] if s["name"] == name)
+
+
+def _criterion(path: Path, stage: str, prefix: str) -> str:
+    criteria = _stage(path, stage)["validation"]["criteria"]
+    return next(c for c in criteria if c.startswith(prefix))
+
+
+class ReviewFixPromptPinTests(unittest.TestCase):
+    def test_coverage_gate_flaky_only_needs_accounted_nonempty_new(self):
+        desc = _stage(EXPAND_COVERAGE, "coverage-gate")["description"]
+        self.assertIn("FLAKY-ONLY", desc)
+        self.assertIn('"accounted" true AND "new" is non-empty AND every id in', desc)
+        self.assertIn('An empty "new" never qualifies', desc)
+
+    def test_coverage_gate_exit_codes_check_defers_to_flaky_only_definition(self):
+        desc = _stage(EXPAND_COVERAGE, "coverage-gate")["description"]
+        para = desc[desc.index("3. exit_codes:") : desc.index("4. tests_ok:")]
+        self.assertIn("the FLAKY-ONLY condition defined", para)
+        self.assertNotIn('every id in its "new" list is recorded', para)
+
+    def test_verify_make_test_retries_new_failing_ids_from_all_flaky_sources(self):
+        crit = _criterion(WORKFLOW, "verify", "`make test` is green")
+        self.assertIn("Before a red verdict becomes a finding", crit)
+        self.assertIn("re-run only those ids once", crit)
+        self.assertIn("a red verdict is a CRITICAL finding", crit)
+        for source in ("green-suite.json", "coverage-verified.json", "fixes-verified.json"):
+            self.assertIn(source, crit.split("flaky_tests recorded by")[-1])
+
+    def test_verify_reports_autofixed_files_as_a_minor_warning(self):
+        crit = _criterion(WORKFLOW, "verify", "Autofix warning")
+        self.assertIn("severity minor, never critical", crit)
+        self.assertIn("autofixed_files", crit)
+
+    def test_human_gate_names_fixes_verified_flaky_tests_and_autofixed_files(self):
+        desc = _stage(WORKFLOW, "human-gate")["description"]
+        self.assertIn("flaky_tests", desc)
+        self.assertIn("validation/fixes-verified.json", desc)
+        self.assertIn("autofixed_files", desc)
+
+    def test_fix_verify_retries_new_failing_ids_before_the_targeted_fix(self):
+        desc = _stage(BATCH_FIX_VERIFY, "verify-fixes")["description"]
+        step2 = desc[desc.index("Step 2") : desc.index("Step 3")]
+        retry = step2.index("./bin/py -m unittest ID1 ID2")
+        fix = step2.index("Apply a minimal targeted fix")
+        self.assertLess(retry, fix)
+        self.assertIn('"flaky_tests"', step2)
+        self.assertIn("fixes-verified.json", step2)
+
+    def test_fix_verify_drops_the_single_targeted_retry_wording(self):
+        text = BATCH_FIX_VERIFY.read_text()  # includes the header comment
+        for old in ("single targeted retry", "targeted retry on failure"):
+            self.assertNotIn(old, text)
+
+
 if __name__ == "__main__":
     unittest.main()
