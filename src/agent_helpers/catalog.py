@@ -274,6 +274,28 @@ def _make_entry(file: str, m: dict[str, Any], name: str, in_inventory: bool) -> 
     )
 
 
+def _collect_methods(
+    file: str,
+    methods: list[Any],
+    inv_keys: set[tuple[str, str | None, str]],
+    seen: set[tuple[str, str | None, str]],
+    entries: list[Entry],
+) -> int:
+    """Append one shard's new test_* entries to ``entries``; return how many were skipped."""
+    skipped = 0
+    for m in methods:
+        name = m.get("method") if isinstance(m, dict) else None
+        if not isinstance(name, str) or not name.startswith(TEST_PREFIX):
+            skipped += 1
+            continue
+        key = (file, m.get("cls"), name)
+        if key in seen:
+            continue
+        seen.add(key)
+        entries.append(_make_entry(file, m, name, key in inv_keys))
+    return skipped
+
+
 def load_shards(shard_dir: Path, inv_keys: set[tuple[str, str | None, str]]) -> ShardData:
     """Read shards in filename order; dedupe on (file, cls, method); drop non-test entries.
 
@@ -291,16 +313,7 @@ def load_shards(shard_dir: Path, inv_keys: set[tuple[str, str | None, str]]) -> 
             bad_shards.append({"shard": path.name, "error": f"{type(exc).__name__}: {exc}"})
             continue
         shard_files.append(file)
-        for m in methods:
-            name = m.get("method") if isinstance(m, dict) else None
-            if not isinstance(name, str) or not name.startswith(TEST_PREFIX):
-                skipped += 1
-                continue
-            key = (file, m.get("cls"), name)
-            if key in seen:
-                continue
-            seen.add(key)
-            entries.append(_make_entry(file, m, name, key in inv_keys))
+        skipped += _collect_methods(file, methods, inv_keys, seen, entries)
     return ShardData(entries, skipped, shard_files, bad_shards)
 
 
