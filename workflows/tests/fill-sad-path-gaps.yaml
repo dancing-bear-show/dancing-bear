@@ -1,5 +1,5 @@
 name: fill-sad-path-gaps
-version: "1.1"
+version: "1.2"
 description: >
   Second-stage companion to categorize-test-cases.yaml. Consumes the
   sad-path-gaps.json matrix (symbols with happy-path coverage but no sad-path
@@ -19,6 +19,10 @@ description: >
     - Validation is mechanical: single-file test runs (not whole-dir discover),
       diff-range / additions-only enforcement, read-only qlty on shared files,
       and a recorded per-method failure assertion.
+
+  v1.2: testers first look for an existing sad test per gap symbol
+  (already_covered) and may record symbols with no reachable failure mode
+  (no_failure_mode); validation requires every gap symbol be accounted for.
 
   Prerequisite: run categorize-test-cases.yaml, then copy its
   outputs/sad-path-gaps.json into THIS run's workspace at
@@ -46,6 +50,11 @@ stages:
       do NOT search other runs, other directories, or by mtime. The matrix must
       be placed in this workspace deliberately.
 
+      The file may be a pre-split wave file: the same shape as the
+      categorize-test-cases matrix plus "wave", "phase", and "test_files" keys.
+      When it is, the top-{max_files} ranking in step 5 is NOT the selection
+      mechanism: use ALL files in the wave, provided there are <= {max_files}.
+
       Read it and:
         1. Validate top-level shape: dict with "items", "gap_count",
            "source_sha". Confirm gap_count == len(items).
@@ -60,7 +69,8 @@ stages:
              - file_slug (test_file with "/" "." ":" -> "_")
              - symbols   (list of {module, symbol, happy_test_count,
                           suggested_sad_cases} whose test_file is this path)
-        5. Apply the cap: keep at most {max_files} files, ranked by total
+        5. Apply the cap (skip ranking for a pre-split wave file with
+           <= {max_files} files; use them all): keep at most {max_files} files, ranked by total
            happy_test_count across their symbols (highest-value first). Record
            dropped_files (count + names) — never truncate silently.
 
@@ -138,12 +148,21 @@ stages:
       tester's. They also do not merge back on their own — see the merge-back
       note at the end of this stage.
 
-      Add sad-path (error/edge) tests to ONE test file: {test_file}. Cover every
+      Add sad-path (error/edge) tests to ONE test file, TEST_FILE (the test_file value of your work item). Cover every
       gap symbol in this file's "symbols" list. Because fan-out is per file,
-      you are the ONLY writer for {test_file} — no other agent touches it.
+      you are the ONLY writer for TEST_FILE — no other agent touches it.
 
       Before writing:
-        1. Read {test_file} — match its imports, fixtures, class structure, and
+        0. CHECK EXISTING COVERAGE FIRST. For each gap symbol, search TEST_FILE
+           and the rest of tests/ (grep the symbol name) for an existing test
+           that already exercises a real failure mode of it (asserted raise,
+           error return, or rejected input). The classification labels are
+           noisy, so duplicates are likely. If found, record it under
+           "already_covered" in your summary and add NOTHING for that symbol.
+           If a symbol has no reachable failure mode (pure formatter, plain
+           dataclass whose only error is Python's own TypeError), record it
+           under "no_failure_mode" with a reason instead of inventing a test.
+        1. Read TEST_FILE — match its imports, fixtures, class structure, and
            assertion style. Extend the existing TestCase where one fits; add a
            new TestCase only if none is appropriate.
         2. For each symbol, Read its source module and determine how it ACTUALLY
@@ -165,16 +184,17 @@ stages:
           assertRaisesRegex, or assert the exact non-zero exit / error message.
           Never assertTrue(x is not None), never a bare "does not raise", never
           `with assertRaises(...): pass`-style theatre.
-        - At least 1 sad-path method per gap symbol (2+ where the source has
-          multiple distinct failure modes).
+        - Each gap symbol not already_covered and not no_failure_mode gets at
+          least 1 sad-path method (2+ where the source has multiple distinct
+          failure modes).
         - Descriptive names: test_<symbol>_<failure_scenario>.
         - ADD ONLY. Do not modify, reformat, reorder, or delete any existing
-          method. Do NOT run `qlty --fix` on {test_file} — it may reformat
+          method. Do NOT run `qlty --fix` on TEST_FILE — it may reformat
           existing code. If you must lint, run `qlty check` read-only and fix
           only within your own added lines by hand.
 
       After writing, run ONLY this file (never whole-dir discover) and fix until
-      green, up to 3 cycles. Compute the module path from {test_file}
+      green, up to 3 cycles. Compute the module path from TEST_FILE
       (strip .py, "/"->"."), e.g.:
         ./bin/py -m unittest tests.test_charts_cli -q
 
@@ -182,8 +202,14 @@ stages:
       (an absolute path inside your worktree — you cannot write the shared
       workspace from here; the orchestrator copies it back):
         {
-          "test_file": "{test_file}",
+          "test_file": "TEST_FILE",
           "symbols_covered": ["parse_row", ...],
+          "already_covered": [
+            {"symbol":"load_cfg","test":"tests/test_x.py::TestX.test_load_cfg_missing"}
+          ],
+          "no_failure_mode": [
+            {"symbol":"fmt_name","reason":"pure formatter, cannot fail"}
+          ],
           "methods_added": [
             {"method":"test_parse_row_malformed_exits",
              "symbol":"parse_row",
@@ -197,12 +223,12 @@ stages:
       relies on it.
 
       COMMIT BEFORE YOU FINISH (required — uncommitted work is lost):
-        git add {test_file}
-        git commit -m "test: add sad-path coverage to {test_file}"
+        git add TEST_FILE
+        git commit -m "test: add sad-path coverage to TEST_FILE"
       `git merge` moves COMMITS, not uncommitted worktree edits. If you return
       without committing, the orchestrator's merge succeeds against an empty
       branch, the stage reports success, and your tests are silently gone. Stage
-      only {test_file}; never `git add -A`. Record "committed": true in your
+      only TEST_FILE; never `git add -A`. Record "committed": true in your
       summary only after the commit actually succeeded.
 
       NOTE (worktree isolation + merge-back): you run in an isolated worktree;
@@ -253,6 +279,13 @@ stages:
       summary has "committed": false, is a LOST FIX — report it and fail the
       run rather than treating the file as done.
 
+      Step 1b — accounting: every gap symbol of each file (from load-gaps
+      outputs/gaps.json) must appear in exactly ONE of: a methods_added entry,
+      already_covered, or no_failure_mode. A symbol in none (or in more than
+      one) fails the unit. Spot-check already_covered: the named test method
+      must exist in the named file. no_failure_mode entries need a non-empty
+      reason.
+
       Step 2 — presence + genuineness: for each summary, for each methods_added
       entry, confirm the method exists in its test_file on disk AND that its
       body contains the recorded failure_assertion token (assertRaises /
@@ -273,8 +306,9 @@ stages:
       Never weaken an assertion to make a test pass.
 
       Write {workspace}/outputs/validation.md:
-        | Test file | Symbols | Methods added | unittest | Additions-only | Sad-verified | Notes |
-      and a final PASS/FAIL line for the run.
+        | Test file | Symbols | Methods added | Already covered | No failure mode | unittest | Additions-only | Sad-verified | Notes |
+      plus run totals of methods added, already_covered, and no_failure_mode
+      counts, and a final PASS/FAIL line for the run.
     agent:
       role: code-writer
       model: sonnet
