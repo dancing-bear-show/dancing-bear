@@ -9,10 +9,11 @@ Extracted from docx_sections. Provides:
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 
-from .docx_header import HeaderRenderer
+from .docx_header import DATES_RIGHT_LAYOUT, HeaderRenderer
 from .docx_list_sections import ListSectionRenderer
 from .render_config import HeaderLineConfig
 from .schema import ExperienceEntry, PriorityItem, Resume
@@ -29,6 +30,26 @@ def _warn(msg: str) -> None:
     _logger.warning("resume: %s", msg)
 
 
+INLINE_LAYOUT = "inline"
+
+_MONTH_YEAR = re.compile(
+    r"^(January|February|March|April|May|June|July|August|September|October|November|December)"
+    r"\s+(\d{4})$"
+)
+
+
+def abbreviate_month(text: str) -> str:
+    """Abbreviate ``"<FullMonth> <Year>"`` to ``"<Mon> <Year>"``.
+
+    Anything else (``"Present"``, bare years, already-short months) is
+    returned unchanged.
+    """
+    m = _MONTH_YEAR.match(text.strip())
+    if not m:
+        return text
+    return f"{m.group(1)[:3]} {m.group(2)}"
+
+
 @dataclass
 class _ExperienceRenderOpts:
     """Bundled rendering options for experience entries."""
@@ -38,6 +59,10 @@ class _ExperienceRenderOpts:
     recent_roles_count: int = 0
     recent_max_bullets: int = 999
     prior_max_bullets: int = 999
+    header_layout: str = INLINE_LAYOUT
+    abbreviate_months: bool = False
+    bullet_hanging_indent: bool = False
+    role_space_before_pt: float = 0
 
     @classmethod
     def from_cfg(cls, cfg: dict[str, Any]) -> _ExperienceRenderOpts:
@@ -50,12 +75,20 @@ class _ExperienceRenderOpts:
         rejected so existing templates keep loading.
         """
         max_bullets = int(cfg.get("max_bullets", 999))
+        layout = str(cfg.get("header_layout") or INLINE_LAYOUT)
+        if layout not in (INLINE_LAYOUT, DATES_RIGHT_LAYOUT):
+            _warn(f"template header_layout={layout!r} is not supported; using inline")
+            layout = INLINE_LAYOUT
         return cls(
             role_style=str(cfg.get("role_style", "Normal")),
             max_bullets=max_bullets,
             recent_roles_count=int(cfg.get("recent_roles_count", 0) or 0),
             recent_max_bullets=int(cfg.get("recent_max_bullets", max_bullets)),
             prior_max_bullets=int(cfg.get("prior_max_bullets", max_bullets)),
+            header_layout=layout,
+            abbreviate_months=bool(cfg.get("abbreviate_months", False)),
+            bullet_hanging_indent=bool(cfg.get("bullet_hanging_indent", False)),
+            role_space_before_pt=float(cfg.get("role_space_before_pt", 0) or 0),
         )
 
 
@@ -65,6 +98,7 @@ class ExperienceSectionRenderer(ListSectionRenderer):
     def __init__(self, doc, page_cfg: dict[str, Any] | None = None):
         super().__init__(doc, page_cfg)
         self.headers = HeaderRenderer(doc)
+        self._headers_printed = 0
 
     def render(
         self,
@@ -88,6 +122,10 @@ class ExperienceSectionRenderer(ListSectionRenderer):
                 f" {len(items)} experience entries: {names}"
             )
 
+        # Spacing goes before every printed header except the first. Counting
+        # printed headers, not entries, keeps a header-less first entry from
+        # pushing space onto the top of the section.
+        self._headers_printed = 0
         for idx, e in enumerate(items[:max_items]):
             self._render_experience_entry(e, idx, cfg, keywords, opts)
 
@@ -103,7 +141,7 @@ class ExperienceSectionRenderer(ListSectionRenderer):
         title = str(e.title or "").strip()
         company = str(e.company or "").strip()
         loc_txt = str(e.location or "").strip()
-        span = self._format_date_span(e)
+        span = self._format_date_span(e, abbreviate=opts.abbreviate_months)
 
         if title or company:
             self.headers.add_header_line(
@@ -113,9 +151,12 @@ class ExperienceSectionRenderer(ListSectionRenderer):
                     loc_text=loc_txt,
                     span_text=span,
                     style=opts.role_style,
+                    layout=opts.header_layout,
+                    space_before_pt=opts.role_space_before_pt if self._headers_printed else 0,
                 ),
                 sec=cfg,
             )
+            self._headers_printed += 1
 
         # Determine per-role bullet limit
         per_role_limit = self._calculate_bullet_limit(
@@ -145,13 +186,19 @@ class ExperienceSectionRenderer(ListSectionRenderer):
         bullets = self._normalize_bullets(raw_bullets, per_role_limit)
         if bullets:
             self.bullets.add_bullets(
-                bullets, keywords=keywords, glyph=self.bullets.resolve_glyph(cfg)
+                bullets,
+                keywords=keywords,
+                glyph=self.bullets.resolve_glyph(cfg),
+                hanging_indent=opts.bullet_hanging_indent,
             )
 
-    def _format_date_span(self, e: ExperienceEntry) -> str:
+    def _format_date_span(self, e: ExperienceEntry, *, abbreviate: bool = False) -> str:
         """Format the date span for an experience entry."""
         start_txt = str(e.start or "")
         end_txt = str(e.end or "")
+        if abbreviate:
+            start_txt = abbreviate_month(start_txt)
+            end_txt = abbreviate_month(end_txt)
 
         if start_txt and end_txt:
             return f"{self._normalize_present(start_txt)} – {self._normalize_present(end_txt)}"

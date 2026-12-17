@@ -32,6 +32,8 @@ class HeaderLineConfig:
     loc_text: str = ""
     span_text: str = ""
     style: str = "Normal"
+    space_before_pt: float = 0
+    layout: str = "inline"  # "inline" | "dates_right"
 
 
 @dataclass
