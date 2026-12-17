@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import stat
 import string
 import unittest
 from pathlib import Path
@@ -331,6 +332,75 @@ class TestPromotion(BuildCase):
         self.assertEqual(result.rc, 3)
         self.assertEqual([n for n in os.listdir(fx.root) if "tmp" in n], [])
         self.assertFalse(fx.out().exists())
+
+
+def mode(path: str | Path) -> int:
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+class TestPrivateFiles(BuildCase):
+    """Files holding filled values are owner-only whatever the umask, with unpredictable temp names."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        old = os.umask(0o022)  # a permissive umask: default-created files would be 0644
+        self.addCleanup(os.umask, old)
+
+    def test_output_bak_and_render_pngs_are_owner_only(self):
+        fx = self.fixture("flat")
+        self.build(fx)
+        self.assertEqual(mode(fx.out()), 0o600)
+        Path(f"{fx.out()}.bak").write_bytes(b"old")
+        os.chmod(
+            f"{fx.out()}.bak", 0o644
+        )  # an existing, world-readable backup is replaced, not kept
+        self.rewrite_fill(fx, member_name="Second")
+        renders = fx.root / "png"
+        self.assertTrue(self.api(fx, render_dir=str(renders)).written)
+        self.assertEqual(mode(f"{fx.out()}.bak"), 0o600)
+        self.assertEqual(mode(fx.out()), 0o600)
+        pngs = sorted(renders.glob("*.png"))
+        self.assertTrue(pngs)
+        self.assertEqual({mode(p) for p in pngs}, {0o600})
+
+    def test_failed_pair_pdf_is_owner_only(self):
+        fx = self.fixture("flat")
+        with patch_used(
+            "forms.build", "validate_post", "forms.readback", return_value=error_report()
+        ):
+            self.api(fx)
+        self.assertEqual(mode(f"{fx.out()}.failed"), 0o600)
+
+    def test_temp_pdf_is_owner_only_while_it_holds_values(self):
+        fx = self.fixture("flat")
+        seen: list[int] = []
+
+        def spy(spec, fill, pdf_path, **kw):
+            seen.append(mode(pdf_path))
+            return Report("validate")
+
+        with patch_used("forms.build", "validate_post", "forms.readback", side_effect=spy):
+            self.api(fx)
+        self.assertEqual(seen, [0o600])
+
+    def test_temp_name_is_not_the_predictable_pid_name_and_a_planted_symlink_is_not_followed(self):
+        fx = self.fixture("flat")
+        victim = fx.root / "victim.txt"
+        victim.write_text("untouched", encoding="utf-8")
+        planted = Path(f"{fx.out()}.tmp-{os.getpid()}")
+        planted.symlink_to(victim)
+        seen: list[str] = []
+
+        def spy(spec, fill, pdf_path, **kw):
+            seen.append(pdf_path)
+            return Report("validate")
+
+        with patch_used("forms.build", "validate_post", "forms.readback", side_effect=spy):
+            result = self.api(fx)
+        self.assertTrue(result.written)
+        self.assertNotEqual(seen[0], str(planted))
+        self.assertEqual(victim.read_text(encoding="utf-8"), "untouched")
+        self.assertTrue(planted.is_symlink())
 
 
 class TestPostFailure(BuildCase):

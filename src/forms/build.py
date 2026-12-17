@@ -7,13 +7,20 @@ and ``/XFA`` -> attachments -> temp pair -> POST on the temp pair ->
 ``os.replace`` onto ``<out>``. Temp files are removed in ``finally``.
 
 ``<out>``, ``<out>.bak``, ``<out>.failed`` and render PNGs contain filled
-values; the sidecar holds names and hashes only.
+values; the sidecar holds names and hashes only. Those files are created
+owner-only (0o600), like the fill file: the temp PDF comes from ``mkstemp``
+(unpredictable name, never a followed symlink), saves run under a 0o077
+umask, and the rename into ``.failed`` or ``<out>`` keeps that mode; ``.bak``
+copies are written 0o600 too.
 """
 
 from __future__ import annotations
 
 import os
 import shutil
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -51,6 +58,39 @@ class BuildResult:
     failed_path: str | None = None
 
 
+_PRIVATE = 0o600  # files holding filled values: owner read/write only
+
+
+def _private_temp(out: str) -> str:
+    """Create an empty 0o600 sibling of ``out`` under an unpredictable name.
+
+    ``mkstemp`` opens with O_EXCL, so a pre-planted file or symlink at the name
+    cannot redirect the write, and the rename later keeps the owner-only mode.
+    """
+    directory, base = os.path.split(os.path.abspath(out))
+    fd, path = tempfile.mkstemp(prefix=f"{base}.tmp-", dir=directory)
+    os.close(fd)
+    return path
+
+
+@contextmanager
+def _owner_only() -> Iterator[None]:
+    """Create files owner-only inside the block (PyMuPDF's save re-creates the file with the umask mode)."""
+    old = os.umask(0o077)
+    try:
+        yield
+    finally:
+        os.umask(old)
+
+
+def _copy_private(src: str, dst: str) -> None:
+    """Copy ``src`` to a fresh 0o600 ``dst`` (an existing ``dst``, or a symlink there, is unlinked first)."""
+    _remove(dst)
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _PRIVATE)
+    with os.fdopen(fd, "wb") as out, open(src, "rb") as inp:
+        shutil.copyfileobj(inp, out)
+
+
 @dataclass
 class _Paths:
     out: str
@@ -64,7 +104,8 @@ class _Paths:
 
     @classmethod
     def for_out(cls, out: str) -> _Paths:
-        tmp = f"{out}.tmp-{os.getpid()}"
+        """Allocate the temp PDF (an empty 0o600 file) next to ``out``."""
+        tmp = _private_temp(out)
         return cls(
             out=out,
             out_sc=sidecar_path(out),
@@ -123,7 +164,7 @@ def _sidecar(
 
 def _remove(*paths: str) -> None:
     for path in paths:
-        if os.path.exists(path):
+        if os.path.lexists(path):  # lexists: a dangling symlink is removed, not followed
             os.remove(path)
 
 
@@ -154,7 +195,7 @@ def _promote(report: Report, p: _Paths) -> tuple[bool, str | None]:
     backup: str | None = None
     try:
         if had_previous:
-            shutil.copyfile(p.out, p.bak)
+            _copy_private(p.out, p.bak)
             if os.path.exists(p.out_sc):
                 shutil.copyfile(p.out_sc, p.bak_sc)
             backup = p.bak
@@ -167,7 +208,7 @@ def _promote(report: Report, p: _Paths) -> tuple[bool, str | None]:
     except OSError:
         if had_previous:
             restore = f"{p.out}.restore-{os.getpid()}"
-            shutil.copyfile(p.bak, restore)
+            _copy_private(p.bak, restore)
             os.replace(restore, p.out)
         else:
             _remove(p.out)
@@ -206,7 +247,8 @@ def _stage(
     """Save the temp pair, POST it, and (for --flatten) bake and POST again."""
     report = Report("build")
     records = append_attachments(doc, fill.attachment_paths())
-    doc.save(p.tmp, garbage=0)
+    with _owner_only():
+        doc.save(p.tmp, garbage=0)
     write_sidecar(p.tmp_sc, _sidecar(spec, template_pages, p.tmp, False, plan, records))
     post = validate_post(spec, fill, p.tmp, sidecar_path=p.tmp_sc, template_fields=template_fields)
     report.extend(post)
@@ -214,7 +256,8 @@ def _stage(
         return report
     flat = _flatten_form(form_bytes, checkbox_ap, fill.attachment_paths())
     try:
-        flat.save(p.tmp, garbage=0)
+        with _owner_only():
+            flat.save(p.tmp, garbage=0)
     finally:
         flat.close()
     write_sidecar(p.tmp_sc, _sidecar(spec, template_pages, p.tmp, True, plan, records))
@@ -235,9 +278,8 @@ def build(
 ) -> BuildResult:
     """spec.md E.build; see the module docstring for the sequence."""
     _refuse_alias(spec, fill, out_path)
-    p = _Paths.for_out(out_path)
     report = Report("build")
-    result = BuildResult(out_path, p.out_sc, report, False, 0, None)
+    result = BuildResult(out_path, sidecar_path(out_path), report, False, 0, None)
     report.extend(preflight(spec, strict=strict))
     report.extend(validate_pre(spec, fill))
     if spec.inject:
@@ -268,6 +310,7 @@ def build(
         if prepare_acroform(doc):
             report.add("warn", "W_XFA_DROPPED", "")
         form_bytes = doc.tobytes(garbage=0)
+        p = _Paths.for_out(out_path)
         try:
             staged = _stage(
                 spec,

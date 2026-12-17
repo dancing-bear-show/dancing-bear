@@ -28,6 +28,7 @@ def render_field_png(
     clip = pymupdf.Rect(x0 - margin, y0 - margin, x1 + margin, y1 + margin) & page.rect
     pix = page.get_pixmap(clip=clip, dpi=dpi)
     pix.save(out_path)
+    os.chmod(out_path, 0o600)  # the crop shows filled values; keep it owner-only like the fill file
     return out_path
 
 
