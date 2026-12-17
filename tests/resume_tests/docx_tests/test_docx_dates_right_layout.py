@@ -7,15 +7,11 @@ a leak into existing templates fails here.
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 from pathlib import Path
 
-try:
-    import docx  # noqa: F401
-
-    HAVE_DOCX = True
-except ImportError:  # pragma: no cover
-    HAVE_DOCX = False
+HAVE_DOCX = importlib.util.find_spec("docx") is not None
 
 if HAVE_DOCX:
     from docx import Document
