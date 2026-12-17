@@ -10,7 +10,6 @@ import unittest
 from forms.inspect import FieldInfo, has_xfa, list_fields, sha256_file, starter_spec, unique_suffix
 from forms.preflight import preflight
 from forms.spec import dump_spec, parse_spec
-
 from tests.forms_tests.fixtures import (
     FIXTURE_NAMES,
     FormsCase,

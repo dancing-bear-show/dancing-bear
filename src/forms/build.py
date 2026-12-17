@@ -241,7 +241,7 @@ def build(
     report.extend(preflight(spec, strict=strict))
     report.extend(validate_pre(spec, fill))
     if spec.inject:
-        report.add("error", "E_SPEC", "inject", path="inject")
+        report.add("error", "E_SPEC", "inject", reason="inject_unsupported")
     if report.errors(strict):
         return result
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -63,6 +64,14 @@ def _distance(
     return math.hypot(dx, dy)
 
 
+def _inside_any(
+    run: tuple[float, float, float, float], boxes: list[tuple[float, float, float, float]]
+) -> bool:
+    """True when the centre of ``run`` lies inside one of ``boxes``."""
+    cx, cy = (run[0] + run[2]) / 2, (run[1] + run[3]) / 2
+    return any(b[0] <= cx <= b[2] and b[1] <= cy <= b[3] for b in boxes)
+
+
 def _runs(words: list[Any], size: int) -> list[tuple[str, tuple[float, float, float, float]]]:
     """Every run of ``size`` consecutive words on one line, normalised."""
     lines: dict[tuple[int, int], list[Any]] = {}
@@ -102,8 +111,11 @@ def nearby_words(
 ) -> list[tuple[str, float]]:
     """(normalised word run, distance) near ``rect``, nearest first (right of box on ties)."""
     box = _as_tuple(rect)
+    widget_boxes = [_as_tuple(w.rect) for w in page.widgets() or []]
     scored: list[tuple[float, int, float, str]] = []
     for text, run_box in _runs(page.get_text("words"), size):
+        if _inside_any(run_box, widget_boxes):
+            continue  # a tick glyph or stale value drawn by a widget is not printed label text
         dist = _distance(box, run_box)
         if dist > radius:
             continue
@@ -126,9 +138,15 @@ def resolve_labels(
     report = Report("preflight")
     bindings: list[LabelBinding] = []
     owner: dict[int, str] = {}
+    shared = Counter(" ".join(label_tokens(label)) for label in labels.values())
     for key, label in labels.items():
         tokens = label_tokens(label)
         norm = " ".join(tokens)
+        if tokens and shared[norm] > 1:
+            # two options printing the same label cannot be told apart by proximity
+            report.add("error", "E_LABEL_AMBIGUOUS", key, label=label)
+            bindings.append(LabelBinding(key, norm, None))
+            continue
         hits = []
         if tokens:
             for info in candidates.get(key, []):

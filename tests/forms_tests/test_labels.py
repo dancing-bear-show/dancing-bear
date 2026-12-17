@@ -5,9 +5,9 @@ from __future__ import annotations
 import unittest
 
 import pymupdf
+
 from forms.inspect import FieldInfo, list_fields
 from forms.labels import label_for, nearby_words, resolve_labels
-
 from tests.forms_tests.fixtures import (
     FormsCase,
     build_ambiguous_label_pdf,

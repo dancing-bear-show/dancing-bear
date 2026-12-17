@@ -8,7 +8,6 @@ import unittest
 from forms.preflight import preflight, text_width
 from forms.report import Report
 from forms.spec import parse_spec
-
 from tests.forms_tests.fixtures import Fixture, FormsCase, run_forms, template_sha256, write_fixture
 
 FAKE_SHA = "a" * 64
@@ -315,7 +314,7 @@ class TestTemplate(PreflightCase):
             ):
                 widget = pymupdf.Widget()
                 widget.field_name = name
-                widget.field_type = kind
+                widget.field_type = kind  # noqa
                 widget.rect = pymupdf.Rect(400, 700, 500, 716)
                 page.add_widget(widget)
             doc.saveIncr()

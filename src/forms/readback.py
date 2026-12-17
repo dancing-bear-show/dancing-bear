@@ -66,6 +66,7 @@ def _check_pages(report: Report, out: pymupdf.Document, sc: Sidecar, template_pa
             "error",
             "E_PAGE_COUNT",
             "",
+            actual=out.page_count,
             expected=template_pages + sum(a.pages for a in sc.attachments),
         )
 
@@ -151,7 +152,8 @@ def _check_widgets(
     for planned in plan.writes:
         if planned.info.xref not in values:
             continue
-        font = sizes.get(planned.info.xref, float(planned.op.font))
+        # fit is judged at the larger of the spec font and the font the output actually carries
+        font = max(sizes.get(planned.info.xref, 0.0), float(planned.op.font))
         _check_write(report, planned, values[planned.info.xref], font)
     for info in resolution.unmapped:
         actual = values.get(info.xref)
@@ -186,7 +188,11 @@ def validate_post(
         report.add("error", "E_SIDECAR", "", reason="pdf_sha256")
     if sc.template_sha256 != spec.template_sha256.casefold():
         report.add("error", "E_TEMPLATE_HASH", "", change="sidecar")
-    tdoc = open_pdf(template_path or spec.template_abspath())
+    try:
+        tdoc = open_pdf(template_path or spec.template_abspath())
+    except (OSError, ValueError):
+        report.add("error", "E_TEMPLATE", "")
+        return report
     out = open_pdf(pdf_path)
     try:
         fields = template_fields if template_fields is not None else list_fields_doc(tdoc)

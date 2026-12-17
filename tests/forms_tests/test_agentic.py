@@ -9,7 +9,6 @@ import unittest
 
 from forms.cli import main
 from forms.meta import META
-
 from tests.agentic_builder_contract import AgenticBuilderContractMixin
 from tests.agentic_cli_contract import AgenticCLIContractMixin
 

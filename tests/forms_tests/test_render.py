@@ -6,11 +6,11 @@ import os
 import unittest
 
 import pymupdf
+
 from forms.inspect import list_fields
 from forms.names import resolve
 from forms.render import render_field_png, render_fields
 from forms.spec import load_spec
-
 from tests.forms_tests.fixtures import FormsCase
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"

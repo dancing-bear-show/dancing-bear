@@ -12,13 +12,13 @@ import unittest
 from pathlib import Path
 
 import pymupdf
+
 from forms.fillfile import load_fill
 from forms.preflight import preflight
 from forms.readback import validate_post
 from forms.report import MESSAGES, Report
 from forms.rules import validate_pre
 from forms.spec import load_spec
-
 from tests.forms_tests.fixtures import (
     CliResult,
     Fixture,

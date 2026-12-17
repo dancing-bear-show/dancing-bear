@@ -54,7 +54,7 @@ def run_guarded(command: str, body: Callable[[], Report]) -> Report:
         raise
     except SpecError as exc:
         report = Report(command)
-        report.add("error", exc.code, "", **{**exc.params, "path": exc.path})
+        report.add("error", exc.code, exc.path, **exc.message_params)
         return report
     except Exception as exc:  # nosec B110 - single boundary: report the type name, never str(exc)
         report = Report(command)
@@ -62,12 +62,9 @@ def run_guarded(command: str, body: Callable[[], Report]) -> Report:
         return report
 
 
-def _emit_report(
-    report: Report, fmt: str, strict: bool, extra: dict[str, object] | None = None
-) -> None:
+def _emit_report(report: Report, fmt: str, strict: bool) -> None:
     if fmt == "json":
-        data = {**report.to_dict(strict), **(extra or {})}
-        print(json.dumps(normalize_for_output(data), indent=2))
+        print(json.dumps(normalize_for_output(report.to_dict(strict)), indent=2))
     else:
         print(report.render_text(strict))
 
@@ -249,7 +246,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 
     report = run_guarded("build", body)
     ok = bool(written and written[0])
-    _emit_report(report, args.format, args.strict, {"written": ok, "out": args.out})
+    _emit_report(report, args.format, args.strict)
     if ok and args.format == "text":
         print(f"wrote {args.out}")
     return report.exit_code(args.strict)

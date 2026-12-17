@@ -108,7 +108,14 @@ class SpecError(ValueError):
         self.code = code
         self.path = path
         self.params: dict[str, Param] = dict(params or {})
-        super().__init__(render_message(code, {"path": path, **self.params}))
+        super().__init__(render_message(code, self.message_params))
+
+    @property
+    def message_params(self) -> dict[str, Param]:
+        """Template parameters; a YAML syntax error (line/column only) renders reason yaml_syntax."""
+        if "line" in self.params:
+            return {"reason": "yaml_syntax", **self.params}
+        return dict(self.params)
 
 
 def spec_error(path: str, reason: str, code: str = "E_SPEC") -> SpecError:
@@ -116,12 +123,13 @@ def spec_error(path: str, reason: str, code: str = "E_SPEC") -> SpecError:
     return SpecError(code, path, {"reason": reason})
 
 
-def yaml_error_where(exc: BaseException) -> str:
-    """'line L, column C' (1-based) from a YAML error mark; never the problem text."""
+def yaml_syntax_error(code: str, exc: BaseException) -> SpecError:
+    """SpecError carrying only line/column (1-based) from a YAML error mark; never the problem text."""
     mark = getattr(exc, "problem_mark", None)
     if mark is None:
-        return "-"
-    return f"line {mark.line + 1}, column {mark.column + 1}"
+        return SpecError(code, "", {"reason": "yaml_syntax"})
+    line, column = mark.line + 1, mark.column + 1
+    return SpecError(code, f"line {line}, column {column}", {"line": line, "column": column})
 
 
 def did_you_mean(name: str, candidates: list[str] | tuple[str, ...]) -> str:
@@ -289,7 +297,7 @@ def _load_yaml_mapping(text: str, code: str, what: str) -> dict[str, Any]:
     try:
         data = yaml.load(text, Loader=_spec_loader_class())  # nosec B506 - SafeLoader subclass
     except yaml.YAMLError as exc:
-        raise SpecError(code, yaml_error_where(exc), {"reason": "yaml_syntax"}) from None
+        raise yaml_syntax_error(code, exc) from None
     if not isinstance(data, dict):
         raise spec_error(what, "not_a_mapping", code)
     return data
@@ -744,8 +752,10 @@ def _ignore(raw: Any, path: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
         ipath = f"{path}[{i}]"
         if isinstance(item, dict):
             prefixes.append(_ignore_prefix(item, ipath))
+        elif isinstance(item, str):
+            exact.append(item)
         else:
-            exact.append(_as_str(item, ipath))
+            raise spec_error(ipath, "bad_type")
     return tuple(exact), tuple(prefixes)
 
 

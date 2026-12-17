@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 
 import pymupdf
-from forms.inspect import list_fields
 
+from forms.inspect import list_fields
 from tests.forms_tests.fixtures import (
     FormsCase,
     dump_fill,

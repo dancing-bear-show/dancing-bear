@@ -11,17 +11,18 @@ from pathlib import Path
 from unittest import mock
 
 import pymupdf
+
 from forms.build import BuildResult
 from forms.build import build as build_api
 from forms.fillfile import load_fill
 from forms.report import MESSAGES, Report
 from forms.spec import load_spec
-
 from tests.forms_tests.fixtures import (
     EXPECTED_FLAT_TEXT,
     FLAT_UNUSED_SLOT_FIELDS,
     Fixture,
     FormsCase,
+    make_attachment,
     patch_used,
     read_widgets,
     rewrite_template,
@@ -100,14 +101,15 @@ class TestSuccessfulBuild(BuildCase):
 
     def test_attachment_order_follows_the_fill_not_the_filename(self):
         fx = self.fixture("flat", attachments=["receipts/receipt-2.pdf", "receipts/receipt-1.pdf"])
+        # the fixture tags attachments by position in the fill; pin the tags to the file names
+        make_attachment(fx.root / "receipts/receipt-1.pdf", tag="a")
+        make_attachment(fx.root / "receipts/receipt-2.pdf", tag="b")
         self.build(fx)
         with pymupdf.open(str(fx.out())) as doc:
             self.assertIn("attachment b page 1", doc[1].get_text())
             self.assertIn("attachment a page 1", doc[2].get_text())
 
     def test_multi_page_attachment(self):
-        from tests.forms_tests.fixtures import make_attachment
-
         fx = self.fixture("flat")
         make_attachment(fx.root / "receipts" / "receipt-1.pdf", pages=3, tag="m")
         self.assertEqual(self.build(fx).rc, 0)

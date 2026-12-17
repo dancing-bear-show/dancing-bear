@@ -15,7 +15,6 @@ from forms.formats import (
     worst_case,
 )
 from forms.spec import FieldSpec, OptionSpec
-
 from tests.forms_tests.fixtures import sentinel
 
 

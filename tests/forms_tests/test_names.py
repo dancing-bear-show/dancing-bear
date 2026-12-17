@@ -7,7 +7,6 @@ import unittest
 from forms.inspect import list_fields
 from forms.names import expand, expand_pattern, match_name, resolve
 from forms.spec import parse_spec
-
 from tests.forms_tests.fixtures import FormsCase, make_spec
 
 ZERO = "0" * 64
@@ -141,7 +140,11 @@ class TestResolve(FormsCase):
         res, spec = self.resolution()
         self.assertEqual(res.findings, [])
         self.assertEqual(res.unmapped, [])
-        self.assertEqual(len(res.resolved), len(expand(spec)))
+        # a radio group is one Expanded entry bound to every widget of the group
+        self.assertEqual(
+            sorted({item.expanded.key for item in res.resolved}),
+            sorted(entry.key for entry in expand(spec)),
+        )
         for item in res.resolved:
             self.assertEqual(item.info.name, item.expanded.pdf)
 

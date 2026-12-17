@@ -12,7 +12,6 @@ from forms.fillfile import load_fill
 from forms.report import Report
 from forms.rules import validate_pre
 from forms.spec import load_spec
-
 from tests.forms_tests.fixtures import (
     Fixture,
     FormsCase,

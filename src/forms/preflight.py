@@ -124,7 +124,8 @@ def _drift(report: Report, resolution: Resolution, retyped: set[str]) -> None:
     """Field-level drift diff reported under E_TEMPLATE_HASH."""
     for finding in resolution.findings:
         if finding.code == "E_UNRESOLVED" and dict(finding.params).get("reason") == "missing":
-            report.add("error", "E_TEMPLATE_HASH", finding.field, change="removed")
+            name = str(dict(finding.params).get("pdf") or finding.field)
+            report.add("error", "E_TEMPLATE_HASH", name, change="removed")
     for name in sorted({info.name for info in resolution.unmapped}):
         report.add("error", "E_TEMPLATE_HASH", name, change="added")
     for name in sorted(retyped):

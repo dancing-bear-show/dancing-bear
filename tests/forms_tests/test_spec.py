@@ -7,7 +7,6 @@ import unittest
 from pathlib import Path
 
 from forms.spec import FORM_ID_RE, OptionSpec, SpecError, dump_spec, find_spec, parse_spec
-
 from tests.forms_tests.fixtures import FormsCase, make_spec
 
 ZERO_SHA = "0" * 64
@@ -300,7 +299,7 @@ class TestSpecErrors(unittest.TestCase):
     def test_ignore_entries_are_exact_names_or_prefix_maps_only(self):
         parse_spec(mini("  a: {pdf: a, kind: text}", "ignore:\n  - x\n  - {prefix: 'p.'}"))
         self.assertSpecError(mini("  a: {pdf: a, kind: text}", "ignore:\n  - {glob: 'p.*'}"))
-        self.assertSpecError(mini("  a: {pdf: a, kind: text}", "ignore:\n  - 7"))
+        self.assertSpecError(mini("  a: {pdf: a, kind: text}", "ignore:\n  - [7]"))
 
 
 class TestFormIdPattern(unittest.TestCase):

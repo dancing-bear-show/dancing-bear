@@ -16,23 +16,23 @@ Param = int | float | str
 
 MESSAGES: dict[str, str] = {
     # any command
-    "E_SPEC": "spec invalid: {reason} ({path})",
-    "E_FILL": "fill invalid: {reason} ({path})",
+    "E_SPEC": "spec invalid: {reason}",
+    "E_FILL": "fill invalid: {reason}",
     "E_SPEC_NOT_FOUND": "no spec found for form {form}",
     "E_FORM_MISMATCH": "fill form id differs from the spec form id",
     "E_INTERNAL": "internal error: {type}",
     # preflight
     "E_TEMPLATE": "template missing or unreadable",
     "E_NO_WIDGETS": "template has 0 AcroForm widgets; use an inject: section (phase 2); see forms spec docs",
-    "E_UNRESOLVED": "pdf name {pdf} resolves to {matches} widgets, expected 1",
-    "E_KIND_MISMATCH": "kind {kind} does not fit widget type {widget}",
-    "E_OVERFLOW": "worst case needs {need} pt, widget offers {have} pt at font {font}",
+    "E_UNRESOLVED": "pdf name {pdf} does not resolve to exactly one widget ({reason})",
+    "E_KIND_MISMATCH": "kind {kind} does not fit widget type {widget_type}",
+    "E_OVERFLOW": "worst-case value does not fit the widget ({width} pt wide at font {font})",
     "W_UNMAPPED": "template field {pdf} is neither mapped nor ignored",
     "W_NO_LABEL": "no label set; cannot verify the widget by proximity",
     "E_LABEL_NOT_FOUND": "no printed word near a candidate widget equals label {label}",
-    "E_LABEL_AMBIGUOUS": "label {label} binds {matches} widgets or collides with another option",
+    "E_LABEL_AMBIGUOUS": "label {label} binds more than one widget or collides with another option",
     "W_NO_MAX_LEN": "text field has no max_len; overflow not checked",
-    "E_TEMPLATE_HASH": "template sha256 differs from spec (added: {added}; removed: {removed}; retyped: {retyped})",
+    "E_TEMPLATE_HASH": "template differs from spec ({change})",
     "I_LABEL_MAP": "label {label} -> {pdf} page {page}",
     "W_XFA": "template AcroForm carries /XFA; build drops it and sets NeedAppearances",
     # validate PRE
@@ -51,11 +51,11 @@ MESSAGES: dict[str, str] = {
     "E_TRUNCATED": "value does not fit its box ({width} pt wide at font {font})",
     "E_PAGE_COUNT": "page count {actual} differs from expected {expected}",
     "E_ATTACHMENT_ORDER": "pages after the form do not match the attachments in fill order",
-    "E_SIDECAR": "sidecar missing, unparseable or paired with a different PDF",
+    "E_SIDECAR": "sidecar problem: {reason}",
     "I_POST_FLATTENED": "flattened output; widget checks skipped",
     # build
     "W_XFA_DROPPED": "removed /XFA from the AcroForm and set NeedAppearances",
-    "E_WRITE": "could not promote the output; previous pair kept or restored",
+    "E_WRITE": "could not promote the {stage}; previous pair kept or restored",
 }
 
 # Warnings that --strict does not promote (build corrects the condition itself).

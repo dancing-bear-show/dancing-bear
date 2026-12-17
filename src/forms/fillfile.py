@@ -15,10 +15,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from .spec import FORM_ID_RE, SpecError, spec_error, yaml_error_where
+from .spec import FORM_ID_RE, spec_error, yaml_syntax_error
 
 _STR_TAG = "tag:yaml.org,2002:str"
-_PLAIN_TAGS = frozenset({_STR_TAG, "tag:yaml.org,2002:map", "tag:yaml.org,2002:seq"})
+_IMPLICIT_STR_TAG = (
+    "!forms.implicit-str"  # given to every untagged scalar; an explicit !!str keeps _STR_TAG
+)
+_PLAIN_TAGS = frozenset({_IMPLICIT_STR_TAG, "tag:yaml.org,2002:map", "tag:yaml.org,2002:seq"})
 _TOP_KEYS = ("form", "values", "tables", "attachments")
 
 
@@ -32,9 +35,10 @@ def str_loader_class() -> Any:
 
         def resolve(self, kind: Any, value: Any, implicit: Any) -> str:
             if kind is yaml.ScalarNode:
-                return _STR_TAG
+                return _IMPLICIT_STR_TAG
             return super().resolve(kind, value, implicit)
 
+    StrLoader.add_constructor(_IMPLICIT_STR_TAG, StrLoader.construct_yaml_str)
     return StrLoader
 
 
@@ -98,7 +102,7 @@ def _load_document(text: str) -> tuple[Any, list[str]]:
         _walk(node, "", unquoted, set())
         return loader.construct_document(node), unquoted
     except yaml.YAMLError as exc:
-        raise SpecError("E_FILL", yaml_error_where(exc), {"reason": "yaml_syntax"}) from None
+        raise yaml_syntax_error("E_FILL", exc) from None
     finally:
         loader.dispose()
 
@@ -195,5 +199,5 @@ def load_fill(path: str | os.PathLike[str]) -> FillFile:
         text = p.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         raise spec_error("fill", "unreadable", "E_FILL") from None
-    resolved = p.resolve()
-    return parse_fill(text, str(resolved.parent), str(resolved))
+    absolute = os.path.abspath(p)
+    return parse_fill(text, os.path.dirname(absolute), absolute)

@@ -63,7 +63,7 @@ def _add(
 
     widget = pymupdf.Widget()
     widget.field_name = name
-    widget.field_type = _widget_type(kind)
+    widget.field_type = _widget_type(kind)  # noqa
     widget.rect = pymupdf.Rect(x, y, x + w, y + h)
     for key, value in attrs.items():
         setattr(widget, key, value)
@@ -397,7 +397,7 @@ template:
   path: @TEMPLATE@
   sha256: @SHA@
 fields:
-  title: {pdf: form_title, kind: text, max_len: 20}
+  title: {pdf: form_title, kind: text, max_len: 16}
 tables:
   lines:
     slots: 3
@@ -1004,13 +1004,6 @@ class FormsCase(unittest.TestCase):
             "json",
             *extra,
         )
-
-    def assertCode(self, result: CliResult, code: str, *, present: bool = True) -> None:  # noqa: N802
-        codes = result.codes()
-        if present:
-            self.assertIn(code, codes, f"{code} missing from {codes}")
-        else:
-            self.assertNotIn(code, codes, f"{code} unexpectedly present in {codes}")
 
 
 def refresh_sidecar_hash(pdf: str | Path) -> None:

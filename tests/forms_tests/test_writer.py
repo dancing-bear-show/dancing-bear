@@ -6,9 +6,9 @@ import re
 import unittest
 
 import pymupdf
+
 from forms.inspect import list_fields
 from forms.writer import WriteOp, apply_ops, prepare_acroform
-
 from tests.forms_tests.fixtures import FormsCase, read_widgets, text_values, widget_xref
 
 

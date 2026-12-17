@@ -7,7 +7,6 @@ import unittest
 from forms.fillfile import parse_fill
 from forms.rules import check_rules
 from forms.spec import parse_spec
-
 from tests.forms_tests.fixtures import FormsCase
 
 HEAD = f"""\

@@ -47,8 +47,10 @@ class TestFlatten(FormsCase):
     def test_filled_text_survives_on_the_page(self):
         with pymupdf.open(str(self.fx.out())) as doc:
             text = doc[0].get_text()
-        for expected in ("Testperson", "1,200.50", "2026-01-15", "AB123456"):
+        for expected in ("Testperson", "1,200.50", "2026-01-15"):
             self.assertIn(expected, text)
+        # a comb field renders one cell per character, so extraction splits it; the order must hold
+        self.assertIn("AB123456", "".join(text.split()))
 
     def test_ticked_checkbox_region_renders_and_differs_from_its_unticked_sibling(self):
         template = {w.name: w for w in read_widgets(self.fx.pdf)}
@@ -102,7 +104,7 @@ class TestFlattenedPostStillChecks(FormsCase):
         def add_widget(doc):
             widget = pymupdf.Widget()
             widget.field_name = "leftover"
-            widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+            widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT  # noqa
             widget.rect = pymupdf.Rect(300, 700, 400, 716)
             doc[0].add_widget(widget)
 

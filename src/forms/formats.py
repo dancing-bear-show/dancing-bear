@@ -46,10 +46,9 @@ def parse_bool(raw: str) -> bool:
 
 def parse_integer(raw: str) -> int:
     """Base-10 ASCII digits only."""
-    text = raw.strip()
-    if not (text.isascii() and text.isdigit()) or len(text) > _MAX_NUMBER_CHARS:
+    if not (raw.isascii() and raw.isdigit()) or len(raw) > _MAX_NUMBER_CHARS:
         raise FormatError("format")
-    return int(text)
+    return int(raw)
 
 
 def parse_date(raw: str) -> date:
