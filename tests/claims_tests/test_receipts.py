@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import unittest
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 import openpyxl
 
-from claims.receipts import load_receipts, person_key, receipt_group
+from claims.receipts import _read_xlsx, iso_date, load_receipts, person_key, receipt_group
 from core.cli_errors import ConfigError
 from tests.claims_tests.fixtures import ClaimsEnv
 
@@ -66,6 +66,12 @@ class TestCsv(ReceiptCase):
             load_receipts(self.cfg)
         self.assertIn("rows.csv:3", str(ctx.exception))
         self.assertIn("'2026-13-01'", str(ctx.exception))
+
+    def test_csv_date_with_trailing_text_raises(self) -> None:
+        self.env.add_rows(1, [["2026-03-07xyz", "Pat", "Chiro", "X", "", "80"]])
+        with self.assertRaises(ConfigError) as ctx:
+            load_receipts(self.cfg)
+        self.assertIn("'2026-03-07xyz' is not YYYY-MM-DD", str(ctx.exception))
 
     def test_csv_wins_over_xlsx(self) -> None:
         self.xlsx(
@@ -166,6 +172,26 @@ class TestXlsx(ReceiptCase):
         self.assertIn("round.xlsx:row 2", str(ctx.exception))
         self.assertIn("YYYY-MM-DD", str(ctx.exception))
 
+    def test_short_row_without_invoice_or_notes_cells(self) -> None:
+        class ShortRows:
+            def iter_rows(self, values_only: bool = False):
+                header = ("Date", "Person", "Category", "Provider", "Amount", "Invoice", "Notes")
+                return iter([header, ("2026-10-03", "Pat", "Chiro", "X", 80)])
+
+        rnd = self.cfg.rounds[1]
+        rows = _read_xlsx(ShortRows(), rnd.dir / "round.xlsx", rnd, self.cfg)
+        self.assertEqual([(r.amount, r.invoice) for r in rows.receipts], [(80.0, "")])
+
+    def test_short_row_falls_back_to_notes_when_invoice_cell_is_missing(self) -> None:
+        class ShortRows:
+            def iter_rows(self, values_only: bool = False):
+                header = ("Date", "Person", "Category", "Provider", "Amount", "Notes", "Invoice")
+                return iter([header, ("2026-10-03", "Pat", "Chiro", "X", 80, "inv 22")])
+
+        rnd = self.cfg.rounds[1]
+        rows = _read_xlsx(ShortRows(), rnd.dir / "round.xlsx", rnd, self.cfg)
+        self.assertEqual([r.invoice for r in rows.receipts], ["22"])
+
     def test_invoice_column_preferred(self) -> None:
         self.xlsx(
             1,
@@ -200,6 +226,16 @@ class TestXlsx(ReceiptCase):
         self.addCleanup(env.cleanup)
         with self.assertRaises(ConfigError):
             load_receipts(env.config())
+
+
+class TestIsoDate(unittest.TestCase):
+    def test_cells_and_strict_strings(self) -> None:
+        self.assertEqual(iso_date(datetime(2026, 3, 7, 9, 30), "x"), "2026-03-07")
+        self.assertEqual(iso_date(date(2026, 3, 7), "x"), "2026-03-07")
+        self.assertEqual(iso_date(" 2026-03-07 ", "x"), "2026-03-07")
+        for bad in ("2026-03-07xyz", "2026-03-07 09:30", "20260307", "2026-W10-6", "", None):
+            with self.subTest(bad=bad), self.assertRaises(ConfigError):
+                iso_date(bad, "x")
 
 
 class TestPersonAndGroup(ReceiptCase):

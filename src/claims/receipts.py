@@ -19,6 +19,7 @@ ROWS_CSV = "rows.csv"
 CSV_COLUMNS = ("date", "person", "category", "provider", "invoice", "amount")
 RE_NOTES_INVOICE = re.compile(r"\b(?:invoice|inv)\b\s*#?\s*(\d[\w-]*)", re.I)
 RE_HEADER_UNIT = re.compile(r"\s*\(\$\)\s*$")
+RE_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 @dataclass
@@ -85,10 +86,15 @@ def iso_date(value: Any, where: str) -> str:
     if isinstance(value, date):
         return value.isoformat()
     text = str(value or "").strip()
+    # The whole string, and only YYYY-MM-DD: fromisoformat alone also takes
+    # 20260307 and 2026-W10-6, and a slice would let trailing text through.
+    bad = f"{where}: date {value!r} is not YYYY-MM-DD"
+    if not RE_ISO_DATE.fullmatch(text):
+        raise ConfigError(bad)
     try:
-        return date.fromisoformat(text[:10]).isoformat()
-    except ValueError as exc:
-        raise ConfigError(f"{where}: date {value!r} is not YYYY-MM-DD") from exc
+        return date.fromisoformat(text).isoformat()
+    except ValueError as exc:  # out-of-range month or day
+        raise ConfigError(bad) from exc
 
 
 def _load_csv(path: Path, rnd: Round, cfg: ClaimsConfig) -> list[Receipt]:
@@ -119,9 +125,9 @@ def _norm_header(cell: Any) -> str:
 
 
 def _invoice(row: tuple, col: dict[str, int]) -> str:
-    inv = row[col["invoice"]] if "invoice" in col else ""
+    inv = _cell(row, col, "invoice") if "invoice" in col else ""
     if not inv and "notes" in col:
-        m = RE_NOTES_INVOICE.search(str(row[col["notes"]] or ""))
+        m = RE_NOTES_INVOICE.search(str(_cell(row, col, "notes") or ""))
         inv = m.group(1) if m else ""
     return str(inv or "").strip()
 
