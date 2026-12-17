@@ -7,8 +7,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from docx.enum.text import WD_TAB_ALIGNMENT
+
 from .docx_styles import StyleManager
 from .render_config import HeaderLineConfig, MetaRunConfig
+
+# ``header_layout`` value that right-aligns dates; anything else is inline.
+DATES_RIGHT_LAYOUT = "dates_right"
 
 
 class HeaderRenderer:
@@ -48,6 +53,42 @@ class HeaderRenderer:
         if cfg.brackets:
             p.add_run(cfg.close_br)
 
+    def _text_width(self):
+        """Width between the left and right margins of the first section.
+
+        Resumes are single-section today. A multi-section document (say, a
+        landscape page) would need the section the paragraph lands in instead.
+        """
+        sec = self.doc.sections[0]
+        return sec.page_width - sec.left_margin - sec.right_margin
+
+    def _fill_dates_right(
+        self,
+        p,
+        c: HeaderLineConfig,
+        item_color: str | None,
+        dur_color: str | None,
+        meta_pt: float | None,
+    ) -> None:
+        """Fill ``p`` as ``Title, Company<TAB>Dates`` with dates at the right margin.
+
+        Location is not shown and dates carry no brackets. Without dates no
+        tab or tab stop is emitted.
+        """
+        if c.title_text:
+            self._add_bold_colored_run(p, c.title_text, item_color)
+        if c.title_text and c.company_text:
+            p.add_run(", ")
+        if c.company_text:
+            self._add_bold_colored_run(p, c.company_text, item_color)
+        if not c.span_text:
+            return
+        p.paragraph_format.tab_stops.add_tab_stop(self._text_width(), WD_TAB_ALIGNMENT.RIGHT)
+        p.add_run("\t")
+        r = p.add_run(c.span_text)
+        self.styles.apply_run_size(r, meta_pt)
+        self.styles.apply_run_color(r, dur_color)
+
     def add_header_line(
         self,
         content: HeaderLineConfig | None = None,
@@ -65,13 +106,17 @@ class HeaderRenderer:
         c = content or HeaderLineConfig()
         cfg = sec or {}
         p = self.doc.add_paragraph(style=c.style)
-        self.styles.tight_paragraph(p, after_pt=0)
+        self.styles.tight_paragraph(p, before_pt=c.space_before_pt, after_pt=0)
         self.styles.flush_left(p)
 
         item_color = cfg.get("item_color") or cfg.get("header_color")
         loc_color = cfg.get("location_color") or item_color
         dur_color = cfg.get("duration_color") or cfg.get("location_color") or item_color
         meta_pt = self._parse_meta_pt(cfg)
+
+        if c.layout == DATES_RIGHT_LAYOUT:
+            self._fill_dates_right(p, c, item_color, dur_color, meta_pt)
+            return p
 
         # Title
         if c.title_text:
