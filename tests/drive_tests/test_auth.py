@@ -8,9 +8,48 @@ import sys
 import tempfile
 import unittest
 import unittest.mock
+import warnings
 
 from core.cli_errors import AuthError, ConfigError
 from drive import auth
+
+
+class TestPythonEolWarningFilter(unittest.TestCase):
+    """drive.auth hides google.api_core's 3.11 EOL notice and nothing else."""
+
+    def _emit(self, module: str) -> list:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("default")
+            auth.silence_python_eol_notice()
+            warnings.warn_explicit(
+                "Python 3.11 support ends", FutureWarning, "x.py", 1, module=module
+            )
+        return caught
+
+    def test_api_core_version_notice_is_hidden(self):
+        self.assertEqual(self._emit("google.api_core._python_version_support"), [])
+
+    def test_build_service_installs_filter_before_google_imports(self):
+        calls: list[str] = []
+        with (
+            unittest.mock.patch.object(
+                auth, "silence_python_eol_notice", side_effect=lambda: calls.append("filter")
+            ),
+            unittest.mock.patch.object(
+                auth, "load_credentials", side_effect=lambda _p: calls.append("creds")
+            ),
+            unittest.mock.patch(
+                "googleapiclient.discovery.build",
+                side_effect=lambda *a, **k: calls.append("build"),
+            ),
+        ):
+            auth.build_service(auth.DrivePaths(credentials="c.json", token="t.json"))  # nosec B106 - test paths
+        self.assertEqual(calls[0], "filter")
+
+    def test_other_future_warnings_still_show(self):
+        for module in ("google.api_core.retry", "drive.client", "googleapiclient.discovery"):
+            with self.subTest(module=module):
+                self.assertEqual(len(self._emit(module)), 1)
 
 
 class TestResolvePaths(unittest.TestCase):

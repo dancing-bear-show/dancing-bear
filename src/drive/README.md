@@ -27,10 +27,11 @@ token = /path/to/drive_token.json
 ```
 
 The first run opens a browser consent screen and writes the token (mode 0600).
-The scope is `drive.file`, so only files this app creates are visible: `list`,
-`--overwrite`, and `mkdir` lookups see only those. In particular `--folder NAME`
-only finds folders this app created; for a folder made in the Drive UI pass its ID
-with `--folder-id`. Use a token file separate from
+The scope is `drive.file`, which Google grants per OAuth client, not per tool:
+`list`, `--overwrite`, and `mkdir` lookups see the files created or opened through
+the client in `credentials.json`. That includes files other tools made with the
+same client, such as Slides decks. Files you made in the Drive UI stay hidden, so
+`--folder NAME` won't find a folder created there; pass its ID with `--folder-id`. Use a token file separate from
 Gmail's; a token without the Drive scope is refused rather than overwritten.
 
 ## Sharing
