@@ -290,5 +290,5 @@ def _loss_bar(loss_pct: float | None, width: int = 18) -> str:
     if loss_pct is None:
         return "[" + "?" * width + "]"
     success_pct = max(0.0, min(100.0, 100.0 - loss_pct))
-    fill = int(round((success_pct / 100.0) * width))
+    fill = round((success_pct / 100.0) * width)
     return "[" + "#" * fill + "." * (width - fill) + "]"

@@ -77,8 +77,8 @@ def check_path_safe(repo_root: str, candidate: str) -> None:
 
     try:
         st = os.stat(real_target)
-    except FileNotFoundError:
-        raise PathGuardError(f"path does not exist: {candidate}")
+    except FileNotFoundError as exc:
+        raise PathGuardError(f"path does not exist: {candidate}") from exc
 
     if not stat.S_ISREG(st.st_mode):
         raise PathGuardError(f"path is not a regular file: {candidate}")

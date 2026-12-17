@@ -26,7 +26,7 @@ class AppleMusicClient:
         self._http = HttpClient(base_url, session=session)
 
     def _make_path(self, path: str) -> str:
-        if path.startswith("http://") or path.startswith("https://"):
+        if path.startswith(("http://", "https://")):
             return path
         stripped = path.lstrip("/")
         if stripped.startswith("v1/"):

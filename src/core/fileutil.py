@@ -188,12 +188,12 @@ def load_json_or_exit(path: str | Path) -> Any:
     """
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raise CLIError(f"File not found: {path}", ExitCode.NOT_FOUND)
+    except FileNotFoundError as exc:
+        raise CLIError(f"File not found: {path}", ExitCode.NOT_FOUND) from exc
     except json.JSONDecodeError as exc:
-        raise CLIError(f"Invalid JSON in {path}: {exc}", ExitCode.ERROR)
+        raise CLIError(f"Invalid JSON in {path}: {exc}", ExitCode.ERROR) from exc
     except Exception as exc:  # catch-all for unexpected read errors
-        raise CLIError(f"Failed to load {path}: {exc}", ExitCode.ERROR)
+        raise CLIError(f"Failed to load {path}: {exc}", ExitCode.ERROR) from exc
 
 
 def find_rotated_files(base_path: Path) -> list[Path]:

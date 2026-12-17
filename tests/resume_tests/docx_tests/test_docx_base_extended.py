@@ -50,7 +50,7 @@ class TestApplyPageStylesCompact(unittest.TestCase):
         writer = self._get_writer({"compact": True, "body_pt": 10.5})
         writer._apply_page_styles()
         # Normal style font size should be set
-        writer.doc.styles["Normal"].font.size is not None
+        self.assertIsNotNone(writer.doc.styles["Normal"].font.size)
 
     def test_compact_sets_heading1_styles(self):
         writer = self._get_writer({"compact": True, "h1_pt": 12, "h1_color": "#336699"})
@@ -86,7 +86,7 @@ class TestApplyPageStylesCompact(unittest.TestCase):
         writer = self._get_writer({"compact": False})
         writer._apply_page_styles()
         # sections should not have been touched (no margin assignments attempted)
-        writer.doc.sections[0].top_margin  # accessing is fine, but shouldn't raise
+        _ = writer.doc.sections[0].top_margin  # accessing is fine, but shouldn't raise
 
     def test_compact_handles_exception_gracefully(self):
         writer = self._get_writer({"compact": True})

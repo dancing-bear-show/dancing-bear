@@ -178,7 +178,7 @@ def _verdict(external: int, internal: int, defs: int) -> str:
 def scan_python() -> list[dict]:
     if not os.path.isdir(CORE):
         return []
-    call_sites = [p for p in iter_py(SRC)] + [p for p in iter_py(TESTS)]
+    call_sites = list(iter_py(SRC)) + list(iter_py(TESTS))
     findings: list[dict] = []
     for core_file in iter_py(CORE):
         for name, kind, lineno in public_symbols(core_file):

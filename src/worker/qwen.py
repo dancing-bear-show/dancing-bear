@@ -1775,8 +1775,8 @@ def _prompt_files(contents: dict[str, bytes], root: Path) -> dict[str, str]:
             raise QwenGuardError(f"terminal-binary-input: {rel}")
         try:
             result[rel] = data.decode("utf-8")
-        except UnicodeDecodeError:
-            raise QwenGuardError(f"terminal-not-utf8: {rel}")
+        except UnicodeDecodeError as err:
+            raise QwenGuardError(f"terminal-not-utf8: {rel}") from err
     return result
 
 

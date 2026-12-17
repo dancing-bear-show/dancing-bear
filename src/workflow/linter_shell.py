@@ -89,6 +89,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from core.text_utils import truncate_text
@@ -357,7 +358,7 @@ def _check_params_call(cmd: SimpleCommand) -> tuple[int, list[str]] | None:
 
 def _check_param_names(operands: list[str]) -> list[str]:
     """Param names named by every ``--check <spec>``/``--check=<spec>`` in *operands*."""
-    specs = [nxt for tok, nxt in zip(operands, operands[1:]) if tok == "--check"]
+    specs = [nxt for tok, nxt in pairwise(operands) if tok == "--check"]
     specs += [tok[len("--check=") :] for tok in operands if tok.startswith("--check=")]
     names = []
     for spec in specs:

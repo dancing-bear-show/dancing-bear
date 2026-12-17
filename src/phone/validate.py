@@ -63,7 +63,7 @@ def _validate_dock(dock: object, issues: list[ValidationIssue]) -> set[str]:
             ValidationIssue("error", f"dock has {len(dock)} items; max is {_MAX_DOCK_ITEMS}")
         )
 
-    return set(item for item in dock if isinstance(item, str))
+    return {item for item in dock if isinstance(item, str)}
 
 
 def _validate_bundle_id(

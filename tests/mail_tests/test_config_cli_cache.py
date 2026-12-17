@@ -230,7 +230,6 @@ class ConfigInspectTests(TestCase):
             f.write("[mail_assistant.test]\n")
             f.write("credentials = /path/to/creds.json\n")
             f.write("token = /path/to/token.json\n")
-            f.name
 
         try:
             request = ConfigInspectRequest(path=f.name)
@@ -255,7 +254,6 @@ class ConfigInspectTests(TestCase):
         with tempfile.NamedTemporaryFile(mode="w", suffix=".ini", delete=False) as f:
             f.write("[section1]\nkey1 = value1\n")
             f.write("[section2]\nkey2 = value2\n")
-            f.name
 
         try:
             request = ConfigInspectRequest(path=f.name, section="section1")

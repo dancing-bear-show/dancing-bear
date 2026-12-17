@@ -60,7 +60,7 @@ def _docx_find_sections(helper: _DocxParaHelper) -> tuple[list[int], dict[str, d
     # last recognized section run to the end of the document and swallow every
     # unrecognized section after it — talk titles arriving as degrees.
     sorted_h1 = sorted(h1_indices)
-    for key, info in sections.items():
+    for info in sections.values():
         starts_after = [s for s in sorted_h1 if s > info["start"]]
         info["end"] = (starts_after[0] - 1) if starts_after else (len(helper) - 1)
     return h1_indices, sections

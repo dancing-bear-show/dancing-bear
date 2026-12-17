@@ -11,15 +11,10 @@ lets the gap hide from every dev workflow.
 
 from __future__ import annotations
 
-import sys
+import tomllib
 import unittest
 
 from tests.fixtures import repo_root
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:  # pragma: no cover - repo requires Python >=3.11
-    import tomli as tomllib  # type: ignore[no-redef]
 
 
 def _top_level_src_packages() -> set[str]:

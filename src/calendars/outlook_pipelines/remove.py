@@ -195,7 +195,7 @@ class OutlookRemoveProcessor(EventIterationProcessor):
         single_end = (event.get("end") or "").strip()
         start_time = (event.get("start_time") or "").strip()
         end_time = (event.get("end_time") or "").strip()
-        want_days = set(d.lower() for d in (event.get("byday") or []) if d)
+        want_days = {d.lower() for d in (event.get("byday") or []) if d}
 
         ctx = EventMatchingCriteria(
             single_start=single_start,

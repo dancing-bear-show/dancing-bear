@@ -325,7 +325,7 @@ class CapsuleCommandsAreShellSafeTests(unittest.TestCase):
             line = raw.strip().lstrip("-").strip()
             if ": " in line and ("./bin/" in line or "python3 -m" in line):
                 line = line.split(": ", 1)[1]
-            if not (line.startswith("./bin/") or line.startswith("python3 -m")):
+            if not (line.startswith(("./bin/", "python3 -m"))):
                 continue
             # Multi-step setup lines joined with && are two commands by intent,
             # and a trailing backslash is a wrapped line, not a real argv.

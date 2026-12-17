@@ -48,11 +48,17 @@ class TestFetchRulesWithResilienceHappyPath(unittest.TestCase):
         client.list_filters.assert_called_once_with(use_cache=True, ttl=300)
 
 
+class _HttpError(Exception):
+    """Stand-in for an HTTP error carrying a `response` attribute."""
+
+    response: MagicMock
+
+
 class TestFetchRulesWithResilienceAuthError(unittest.TestCase):
     """Auth errors (401/403) must propagate, not fall back to cache."""
 
     def _make_auth_error(self, status_code: int) -> Exception:
-        err = Exception(f"HTTP {status_code}")
+        err = _HttpError(f"HTTP {status_code}")
         err.response = MagicMock(status_code=status_code)  # type: ignore[attr-defined]
         return err
 
@@ -60,21 +66,21 @@ class TestFetchRulesWithResilienceAuthError(unittest.TestCase):
         client = MagicMock()
         client.list_filters.side_effect = self._make_auth_error(401)
 
-        with self.assertRaises(Exception):
+        with self.assertRaises(_HttpError):
             _fetch_rules_with_resilience(client)
 
     def test_403_propagates(self):
         client = MagicMock()
         client.list_filters.side_effect = self._make_auth_error(403)
 
-        with self.assertRaises(Exception):
+        with self.assertRaises(_HttpError):
             _fetch_rules_with_resilience(client)
 
     def test_401_does_not_fall_back_to_cache(self):
         client = MagicMock()
         client.list_filters.side_effect = self._make_auth_error(401)
 
-        with self.assertRaises(Exception):
+        with self.assertRaises(_HttpError):
             _fetch_rules_with_resilience(client)
 
         # list_filters must have been called exactly once — no cache fallback

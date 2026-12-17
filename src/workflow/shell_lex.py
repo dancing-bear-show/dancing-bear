@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 __all__ = [
     "Heredoc",
@@ -435,6 +436,6 @@ def _heredoc_delimiters(text: str) -> list[_Delimiter]:
     tokens = _Lexer(text).tokens()
     return [
         _Delimiter(nxt, strip_tabs=tok.text == "<<-")
-        for tok, nxt in zip(tokens, tokens[1:])
+        for tok, nxt in pairwise(tokens)
         if tok.kind == "redirect" and tok.text in _HEREDOC_OPS and nxt.kind == "word"
     ]

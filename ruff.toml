@@ -40,14 +40,6 @@ ignore = [
   "RUF005",  # [*a, b] vs a + [b]
   "RET504",  # assign-then-return often aids debugging
   "RUF022",  # __all__ ordering is often deliberate grouping
-  # BURN-DOWN: real signal, pre-existing findings, not auto-fixable. Remove a
-  # code once its findings are fixed by hand; do not add new codes here.
-  "B904",    # raise ... from err inside except
-  "B905",    # zip() without strict=
-  "B007", "B015", "B017", "B018", "B023",
-  "C401", "C416", "PIE810", "RET503",
-  "RUF007", "RUF015", "RUF046", "RUF059",
-  "UP022", "UP036",
 ]
 
 [format]
