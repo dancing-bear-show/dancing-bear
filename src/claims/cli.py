@@ -89,8 +89,8 @@ def _print_import(r: ImportResult) -> None:
     )
     for name in r.imported:
         print(f"  + {name}")
-    for name in r.skipped:
-        print(f"  ! {name} (not a PDF)")
+    for sk in r.skipped:
+        print(f"  ! {sk.name} ({sk.reason})")
 
 
 # ------------------------------------------------------------------ reconcile

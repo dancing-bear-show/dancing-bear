@@ -254,12 +254,29 @@ class TestStatementsImport(Scenario):
         rc, out, _ = run("statements", "import", *self.cfg_arg, "--from", str(dl), "--dry-run")
         self.assertEqual(rc, 0)
         self.assertIn("would import 1, duplicate 0, skipped 1", out)
+        self.assertIn("  ! Claim Statement 10.pdf (not a PDF)", out)
         self.assertFalse((self.env.statements / "Claim Statement 9.pdf").exists())
         rc, out, _ = run(
             "statements", "import", *self.cfg_arg, "--from", str(dl), "--format", "json"
         )
         self.assertEqual(json.loads(out)["imported"], ["Claim Statement 9.pdf"])
         self.assertTrue((self.env.statements / "Claim Statement 9.pdf").exists())
+
+    def test_symlink_is_reported_as_skipped_symlink(self) -> None:
+        dl = self.env.root / "dl"
+        dl.mkdir()
+        real = self.env.root / "elsewhere.pdf"
+        real.write_bytes(b"%PDF-1.4 x")
+        (dl / "Claim Statement 11.pdf").symlink_to(real)
+        rc, out, _ = run("statements", "import", *self.cfg_arg, "--from", str(dl))
+        self.assertEqual(rc, 0)
+        self.assertIn("  ! Claim Statement 11.pdf (symlink skipped)", out)
+        self.assertNotIn("not a PDF", out)
+        rc, out, _ = run(
+            "statements", "import", *self.cfg_arg, "--from", str(dl), "--format", "json"
+        )
+        skipped = json.loads(out)["skipped"]
+        self.assertEqual(skipped, [{"name": "Claim Statement 11.pdf", "reason": "symlink skipped"}])
 
     def test_from_must_be_a_directory(self) -> None:
         rc, _, err = run(

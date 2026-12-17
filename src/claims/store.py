@@ -13,16 +13,25 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-STATEMENT_GLOB = "Claim Statement*.pdf"
+STATEMENT_PREFIX = "Claim Statement"
+PDF_SUFFIX = ".pdf"  # compared case-insensitively, as statement_files() does
 PDF_MAGIC = b"%PDF"
 _CHUNK = 1 << 16
+NOT_A_PDF = "not a PDF"
+SYMLINK = "symlink skipped"
+
+
+@dataclass
+class SkippedFile:
+    name: str
+    reason: str
 
 
 @dataclass
 class ImportResult:
     imported: list[str] = field(default_factory=list)
     duplicate: list[str] = field(default_factory=list)
-    skipped: list[str] = field(default_factory=list)
+    skipped: list[SkippedFile] = field(default_factory=list)
     dest: str = ""
     dry_run: bool = False
 
@@ -35,11 +44,24 @@ def file_hash(path: Path) -> str:
     return h.hexdigest()
 
 
-def _is_pdf(path: Path) -> bool:
-    if not path.is_file() or path.is_symlink():
-        return False
+def _is_pdf_name(path: Path) -> bool:
+    return path.suffix.lower() == PDF_SUFFIX
+
+
+def _skip_reason(path: Path) -> str:
+    """Why ``path`` is not imported, or "" when it is a regular PDF file."""
+    if path.is_symlink():
+        return SYMLINK
+    if not path.is_file():
+        return NOT_A_PDF
     with path.open("rb") as fh:
-        return fh.read(len(PDF_MAGIC)) == PDF_MAGIC
+        return "" if fh.read(len(PDF_MAGIC)) == PDF_MAGIC else NOT_A_PDF
+
+
+def _candidates(src: Path) -> list[Path]:
+    return sorted(
+        p for p in src.iterdir() if p.name.startswith(STATEMENT_PREFIX) and _is_pdf_name(p)
+    )
 
 
 def _free_name(dest: Path, name: str, taken: set[str]) -> Path:
@@ -52,13 +74,18 @@ def _free_name(dest: Path, name: str, taken: set[str]) -> Path:
 
 
 def import_statements(src: Path, dest: Path, *, dry_run: bool = False) -> ImportResult:
-    """Copy new ``Claim Statement*.pdf`` files from ``src`` into ``dest``."""
+    """Copy new ``Claim Statement*.pdf`` files (any suffix case) from ``src`` into ``dest``."""
     result = ImportResult(dest=str(dest), dry_run=dry_run)
-    have = {file_hash(p) for p in dest.glob("*.pdf") if p.is_file()} if dest.is_dir() else set()
+    have = (
+        {file_hash(p) for p in dest.iterdir() if _is_pdf_name(p) and p.is_file()}
+        if dest.is_dir()
+        else set()
+    )
     taken: set[str] = set()
-    for p in sorted(src.glob(STATEMENT_GLOB)):
-        if not _is_pdf(p):
-            result.skipped.append(p.name)
+    for p in _candidates(src):
+        reason = _skip_reason(p)
+        if reason:
+            result.skipped.append(SkippedFile(p.name, reason))
             continue
         h = file_hash(p)
         if h in have:
