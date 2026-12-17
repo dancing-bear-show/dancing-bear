@@ -37,37 +37,6 @@ regression shapes specific to automated review-fix runs.
 - **cause**: INCOMPLETE_FIX — the fix targeted the reviewer's specific example
   rather than the class of inputs the guard must handle
 
-### new-scanner-edge-cases
-- **severity**: critical
-- **check**: A fix that adds a hand-written lexer, quote scanner, or keyword
-  counter introduces its own edge cases in both directions — false-safe (input
-  that should trigger but does not) and false-unsafe (input that should not
-  trigger but does). Verify with adversarial inputs in both directions.
-- **triggers**: A fix commit adds a function or loop that tracks quote state,
-  counts shell keywords, or parses structured text character by character or
-  token by token.
-- **example**: PR #437 — a quote scanner treated `'` inside a double-quoted
-  string as opening a single-quoted span, so `"'$CMD'"` was classified
-  statically safe (false-safe). PR #454 — a keyword counter counted argument
-  words, so `echo fi` closed a shell block (false-unsafe). Fix: construct at
-  least one false-safe adversarial input (input that should fire but doesn't)
-  and one false-unsafe adversarial input (input that shouldn't fire but does),
-  and add tests for both.
-- **sweep**: procedure, applied to the diff when the trigger matches:
-  1. Identify the scanner's state machine (quote modes, nesting counters,
-     keyword sets).
-  2. Construct a false-safe input: something that should trigger the scanner
-     but doesn't because of an edge in the state machine (e.g. `'` inside
-     double quotes, a keyword used as an argument).
-  3. Construct a false-unsafe input: something that should NOT trigger the
-     scanner but does (e.g. a keyword that appears as a string literal, a
-     quote that is escaped).
-  4. Run each input through the changed code and record the result.
-  5. Report a finding for each direction that lacks a test or probe.
-- **cause**: FIX_REGRESSION — the new scanner introduced an untested edge case;
-  INCOMPLETE_FIX — the scanner was tested only with the reviewer's example and
-  not with adversarial inputs
-
 ### partial-fix-stated-cause
 - **severity**: major
 - **check**: The fix addresses a symptom named in the reviewer's comment but

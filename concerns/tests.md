@@ -199,25 +199,6 @@ source files introduce new `sys.exit()` paths, HTTP clients, or mock boundaries.
       resolve_auth_or_exit('missing_profile')
   ```
 
-### test-unused-import
-- **severity**: minor
-- **check**: Verify that test modules contain no unused imports — every imported name must be referenced in at least one test function, fixture, decorator, or type annotation in the file.
-- **triggers**: New or modified test files (`tests/**/*.py`); imports of standard library modules (`time`, `dataclasses`, `typing`), third-party packages, or project symbols that do not appear in the file body.
-- **example**:
-  ```python
-  # bad — SomeClass imported but never used in the test
-  from mail.labels import LabelSync
-
-  def test_run_outputs_table(self):
-      result = self.cli.run([])
-      self.assertIn('Title', result)
-
-  # good — remove the unused import
-  def test_run_outputs_table(self):
-      result = self.cli.run([])
-      self.assertIn('Title', result)
-  ```
-
 ### test-file-parent-path
 - **severity**: minor
 - **check**: Verify that test files do not compute the repository root via `Path(__file__).parents[N]` — the parent index is fragile and resolves to the wrong directory if the test file is moved or the directory nesting changes.

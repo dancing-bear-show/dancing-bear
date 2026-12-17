@@ -398,3 +398,36 @@ def parse_claude_reviews(
         "superseded": [_first_comment(t).get("database_id") for t in reviews[:-1]],
     }
     return summary, records
+
+
+def claude_finding_comments(
+    threads: list[dict[str, Any]], repo_files: Iterable[str] = ()
+) -> list[dict[str, Any]]:
+    """Every finding of EVERY finished Claude review, as flat comment objects.
+
+    For mining, not fixing: unlike ``parse_claude_reviews`` this keeps older
+    reviews (each reviewed different code, so each holds distinct findings) and
+    ignores answers. In-progress versions never qualify (``is_claude_review``).
+    The unsplit parent comment is not emitted. Ids are ``claude:<comment>:<n>``.
+    """
+    by_name = _basename_index(repo_files)
+    out: list[dict[str, Any]] = []
+    for review in sorted((t for t in threads if is_claude_review(t)), key=_order):
+        comment = _first_comment(review)
+        for n, finding in enumerate(split_findings(comment.get("body") or ""), start=1):
+            record = _record("", finding, comment, current=True, by_name=by_name)
+            out.append(
+                {
+                    "comment_id": f"{ID_PREFIX}{comment.get('database_id')}:{n}",
+                    "author": f"{CLAUDE_LOGIN}[bot]",
+                    "body": finding.body,
+                    "path": record["path"],
+                    "line": record["line"],
+                    "is_bot": True,
+                    "role": "finding",
+                    "disposition": "unknown",
+                    "title": finding.title,
+                    "severity": finding.severity,
+                }
+            )
+    return out

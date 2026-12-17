@@ -207,6 +207,12 @@ stages:
           # 2. REST inline (diff-line) comments — Copilot inline feedback
           #    lives here; threads fetch does not return this endpoint.
           ./bin/github pr comments --pr '<PR>' --kind review
+          # 3. @claude review: the Claude app posts ONE PR-level issue comment
+          #    holding many findings. Split every FINISHED review (earlier
+          #    in-progress versions are ignored by the command) into one
+          #    comment object per finding. Deterministic; do not parse the
+          #    markdown yourself.
+          ./bin/workflow parse-overview "{workspace}/outputs/threads-<PR>.json" --pr '<PR>' --all-claude-reviews --out "{workspace}/outputs/claude-findings-<PR>.json"
         Write merged-prs.json as a single-element list with the PR's metadata:
           ./bin/github pr view --pr '<PR>' --fields number,title,mergedAt
         Set min_occurrences threshold to 1 for this mode — a single PR is the
@@ -244,6 +250,14 @@ stages:
           "disposition": "accepted" | "rebutted" | "unknown"
         }
 
+      CLAUDE REVIEWS: from the threads-<PR>.json issue-comment surface, drop
+      every comment authored by claude[bot] (the unsplit review blob, finished
+      or in progress) and merge in the "comments" of
+      claude-findings-<PR>.json instead. Those objects are already shaped like
+      the above (author "claude[bot]", is_bot true, role "finding", path null
+      when no location resolved, comment_id "claude:<comment_id>:<n>"). Copy
+      them as-is, adding pr_number, pr_title and merged_at.
+
       Skip comments with empty body. Include PR-level comments even without a
       path — they may still describe a recurring code pattern.
 
@@ -268,11 +282,16 @@ stages:
           - "accepted"  — a reply confirms and fixes ("Fixed in <sha>",
             "Valid —", "Confirmed and fixed").
           - "unknown"   — no reply on that thread.
+        Claude findings (comment_id "claude:...") are always role "finding"
+        and are PR-level, so there is no path+line thread to inspect: their
+        disposition is "unknown" unless an author_reply clearly references
+        that specific finding (its title, or the cited file and line).
 
         This matters: a rebutted finding encodes a reviewer FALSE POSITIVE.
         Mining it produces a concern that will generate the same false positive
         on every future PR. Example from a real run — several findings claimed
-        `{workspace}` was an undeclared workflow variable; it is in fact a
+        the workspace placeholder (`workspace` wrapped in braces) was an
+        undeclared workflow variable; it is in fact a
         runtime builtin declared in `src/workflow/linter.py`
         (`_RUNTIME_BUILTIN_VARS`), so those findings were rebutted and must be
         dropped rather than turned into a concern.

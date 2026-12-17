@@ -142,6 +142,21 @@ class TestRenderedPrompts(unittest.TestCase):
                 self.assertEqual(left, set())
                 self.assertNotIn("{{", self.prompts[name])
 
+    def test_fetch_review_threads_splits_claude_reviews(self) -> None:
+        text = _prompts("/ws", mode="topics", pr_number="406")["fetch-review-threads"]
+        self.assertIn(
+            "./bin/workflow parse-overview \"/ws/outputs/threads-<PR>.json\" --pr '<PR>' "
+            "--all-claude-reviews",
+            text,
+        )
+        self.assertIn('disposition is "unknown"', text)
+
+    def test_false_positive_example_has_no_rendered_workspace_path(self) -> None:
+        text = _prompts("/ws", mode="topics", pr_number="406")["fetch-review-threads"]
+        example = text.split("Example from a real run", 1)[1].split("must be", 1)[0]
+        self.assertNotIn("/ws", example)
+        self.assertIn("workspace placeholder", example)
+
     def test_params_reach_shell_quoted(self) -> None:
         text = self.prompts["fetch-round-history"]
         self.assertIn('review-rounds --prs "406" --out-dir "/ws/outputs/rounds"', text)

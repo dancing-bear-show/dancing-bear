@@ -138,7 +138,7 @@ stages:
           e.g. Read concerns/workflow.md, Read concerns/patterns.md, etc.
         These contain named concerns with IDs (e.g. unused-trigger-params,
         missing-human-gate, model-null, hardcoded-absolute-path,
-        fragment-standalone-execution, skill-dag-sync, fanout-writes-to-gather-output,
+        fragment-standalone-execution, fanout-writes-to-gather-output,
         sub-workflow-field-not-copied-in-include, correctness IDs, security IDs, etc.).
         Apply every concern whose check is relevant to the plan as a structured
         checklist — "does this plan violate or risk this pattern?" — before

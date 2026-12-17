@@ -605,6 +605,7 @@ class TestStaleFetchGuard(unittest.TestCase):
                 threads_json=str(path),
                 pr_number="1",
                 out_path=str(Path(tmp) / "out.json"),
+                all_claude_reviews=False,
             )
             try:
                 return _cmd_parse_overview(args), ""
@@ -1204,6 +1205,7 @@ class TestParseOverviewCli(unittest.TestCase):
                 threads_json=str(path),
                 pr_number=pr_number,
                 out_path=str(out_path) if out else "",
+                all_claude_reviews=False,
             )
             stdout = io.StringIO()
             try:
@@ -1235,7 +1237,10 @@ class TestParseOverviewCli(unittest.TestCase):
         from workflow.cli_dispatch_review import _cmd_parse_overview
 
         args = argparse.Namespace(
-            threads_json="/nonexistent/threads.json", pr_number="1", out_path=""
+            threads_json="/nonexistent/threads.json",
+            pr_number="1",
+            out_path="",
+            all_claude_reviews=False,
         )
         with self.assertRaises(CLIError):
             _cmd_parse_overview(args)

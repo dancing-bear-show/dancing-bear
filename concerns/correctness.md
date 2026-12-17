@@ -24,10 +24,15 @@ changes — new functions, modified logic, CLI `run()` methods, and datetime han
 - **triggers**: `except` blocks; `try/except` without `raise`, `log`, or
   `sys.exit`; bare `except:` clauses; callers that do `_, data = fn()` or
   `result[1]` on a two-element return without checking `result[0]`; `or []` /
-  `or {}` applied to values that could carry error information.
+  `or {}` applied to values that could carry error information; bash scripts
+  with `cmd || true` (or `|| :`) whose failure is discarded.
 - **example**: `except Exception: pass` in a data-fetch method — the caller
   receives `None` and proceeds as if the fetch succeeded. Bare `except` blocks
-  require `# nosec B110/B112` with an explanation of intent.
+  require `# nosec B110/B112` with an explanation of intent. Shell variant
+  (PR #517): a wrapper runs `acquire_lock || true`, then a later weaker check
+  lets execution proceed anyway (e.g. past a lock timeout) — the failure is
+  discarded and the guard it protected is gone. Fix: branch on the exit status,
+  or fail loud when the later check cannot prove the earlier step succeeded.
 - **see also**: `exit-code-coverage` in tests.md — tests that only check
   `exit_code == 0` won't catch silent failures swallowed by the code under test.
 
@@ -115,7 +120,7 @@ changes — new functions, modified logic, CLI `run()` methods, and datetime han
 ### inconsistent-fallback-default
 - **severity**: major
 - **check**: Verify that the same optional/missing field has a consistent fallback value at every call site — mixing `""` and `"unknown"` (or `None` and `0`) for the same key produces different behavior in different code paths.
-- **triggers**: `dict.get("key", ...)` where the same field key appears more than once with different default values; f-strings or format strings that embed the same optional field in multiple places with different guards.
+- **triggers**: `dict.get("key", ...)` where the same field key appears more than once with different default values; f-strings or format strings that embed the same optional field in multiple places with different guards; sibling functions or dataclasses sharing a parameter name with different defaults (two request dataclasses with different `top`); two renderers bucketing an unknown category differently. Evidence: PRs #35, #59.
 - **example**: `item.get("label", "unknown")` in one path and `i.get("label", "")` in another — downstream comparisons or exports diverge silently. Pick one fallback and apply it consistently.
 
 ### lowercase-any-annotation
@@ -180,14 +185,14 @@ changes — new functions, modified logic, CLI `run()` methods, and datetime han
 
 ### noqa-f401-on-used-import
 - **severity**: minor
-- **check**: Verify that `# noqa: F401` suppressions are only applied to imports that are genuinely unused in the file — not to imports that are actively referenced in the same file.
+- **check**: Verify that `# noqa: F401` suppressions are only applied to imports that are genuinely unused in the file — not to imports that are actively referenced in the same file. Also: a `# noqa: F401` (or `__all__` entry, or `A = B` alias) that exists only to re-export a symbol is a facade. Grep for an importer outside the module; if the re-export exists only for backward compat, delete it and update every call site, including `mock.patch("old.path.X")` string targets. Internal APIs get no compat wrappers (CLAUDE.md). Evidence: PRs #20, #38, #162.
 - **triggers**: Any `.py` file containing `# noqa: F401` where the suppressed import name appears in the file body.
 - **example**: `from .parser import parse  # noqa: F401` — `parse` is then called in the same file, making the suppression incorrect. Fix: remove `# noqa: F401` from any import that is actually referenced.
 
 ### help-text-behavior-mismatch
 - **severity**: major
 - **check**: Verify that every CLI flag's `help=` string accurately describes the flag's actual implementation behavior.
-- **triggers**: CLI `add_argument(` calls where the `help=` string describes a capability that is only triggered by a different input path; help strings containing "auto-extracted from" or "supports" when the implementation only handles that case elsewhere.
+- **triggers**: CLI `add_argument(` calls where the `help=` string describes a capability that is only triggered by a different input path; help strings containing "auto-extracted from" or "supports" when the implementation only handles that case elsewhere; deliberate semantic choices callers must know that help omits (e.g. skipped/neutral results counted as failure); output transforms that contradict a "faithful"/"exact" claim (e.g. silently renaming duplicates). Evidence: PRs #479, #516.
 - **example**: `--config` help reads "YAML config or URL (auto-fetched)" but URL fetching only runs for positional args — passing a URL to `--config` directly uses the string as a file path. Fix: narrow the help string to describe only what the flag itself handles.
 
 ### cli-error-to-stdout
@@ -541,3 +546,16 @@ changes — new functions, modified logic, CLI `run()` methods, and datetime han
   to include unverified content. Fix: capture the verified set once and pass it
   explicitly to the mutation step, or use a private copy (e.g. `GIT_INDEX_FILE` pointing
   at a per-invocation temp file seeded from the verified HEAD SHA).
+
+### new-scanner-edge-cases
+- **severity**: critical
+- **check**: A new or modified regex, hand-written lexer, quote scanner, keyword counter, or parser over untrusted or semi-structured text has edge cases in both directions. Probe both: inputs that should match but don't (false-safe: `KEY=value`, quoted, or prefixed secret forms; a heading form with prose after the emoji) and inputs that shouldn't match but do (false-unsafe). Unparseable input must fail loud, not silently drop items or accept trailing junk.
+- **triggers**: Any new or modified regex, lexer, scanner, or parser over markdown review bodies, secret/PII scrub patterns, filenames/amounts in receipts, shell text, or other semi-structured input — not only fix commits. Includes functions that track quote state, count shell keywords, or parse character by character or token by token.
+- **example**: PR #437 — a quote scanner treated `'` inside a double-quoted string as opening a single-quoted span, so `"'$CMD'"` was classified statically safe (false-safe). PR #454 — a keyword counter counted argument words, so `echo fi` closed a shell block (false-unsafe). PR #485 — scrubber patterns missed `KEY=value` and prefixed secret forms. PR #519 — a review-body parser dropped headings with prose after the emoji. PR #525 — a lenient parse accepted trailing junk. Fix: add at least one should-match-but-doesn't input and one shouldn't-match-but-does input, plus an unparseable input asserting a loud failure.
+- **sweep**: procedure, applied to the diff when the trigger matches:
+  1. Identify the scanner's state machine (quote modes, nesting counters, keyword sets) or the regex's accepted forms.
+  2. Construct a false-safe input: something that should match but doesn't (e.g. `'` inside double quotes, `KEY=value`, a keyword used as an argument).
+  3. Construct a false-unsafe input: something that should NOT match but does (e.g. a keyword inside a string literal, an escaped quote, trailing junk).
+  4. Run each input, plus one unparseable input, through the changed code and record the result.
+  5. Report a finding for each direction that lacks a test or probe, and for any unparseable input that is silently dropped.
+- **cause**: FIX_REGRESSION — the new scanner introduced an untested edge case; INCOMPLETE_FIX — the scanner was tested only with the reviewer's example and not with adversarial inputs
