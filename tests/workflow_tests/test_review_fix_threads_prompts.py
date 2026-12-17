@@ -1477,3 +1477,29 @@ class TestSweepPipelineFailClosed(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPrDescribeAmend(unittest.TestCase):
+    """update-pr-description must amend a substantive body, not rewrite it.
+
+    A rewrite into four fixed sections discards content the template has no
+    slot for (test plans, design decisions, known gaps).
+    """
+
+    def setUp(self) -> None:
+        self.prompt = _flat(_prompts()["update-pr-description"])
+
+    def test_substantive_body_is_amended(self) -> None:
+        self.assertIn("AMEND is the default", self.prompt)
+        self.assertIn('contains at least one line starting with "## "', self.prompt)
+        self.assertIn("Keep every existing section and its wording", self.prompt)
+        self.assertIn('Add or replace only "## Review threads addressed"', self.prompt)
+
+    def test_empty_or_placeholder_body_is_rewritten(self) -> None:
+        self.assertIn('REWRITE (body empty, or a placeholder with no "## " heading)', self.prompt)
+
+    def test_old_rewrite_default_is_gone(self) -> None:
+        self.assertNotIn("Otherwise, rewrite as below", self.prompt)
+
+    def test_result_schema_records_mode(self) -> None:
+        self.assertIn('"mode": "amend|rewrite"', self.prompt)

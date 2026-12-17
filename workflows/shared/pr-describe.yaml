@@ -15,10 +15,10 @@ fragment: true
 name: pr-describe
 version: "1.0"
 description: >
-  Shared PR title/description fragment. Regenerates the PR title and body from
-  the final state of the diff — after fixes have landed, not from the original
-  commit messages — and checks the prose against .claude/WRITING_GUIDE.md
-  before pushing it to GitHub.
+  Shared PR title/description fragment. Amends an existing description to
+  reflect the fixes that landed (rewrites only an empty or placeholder body),
+  derives every number from the final diff and checks the prose against
+  .claude/WRITING_GUIDE.md before pushing it to GitHub.
 
   Params consumed from trigger.params: {pr_number}.
 
@@ -29,8 +29,9 @@ stages:
     depends_on: []      # overridden by include.depends_on
     reads_from: []      # overridden by include.reads_from
     description: >
-      Rewrite the title and description of PR {pr_number} to match what the
-      branch actually does now.
+      Update the title and description of PR {pr_number} to match what the
+      branch actually does now. Amend a substantive existing description;
+      rewrite only an empty or placeholder one (Step 3b).
 
       Use the github CLI for all GitHub access — it handles GITHUB_TOKEN
       scrubbing internally. Do not re-implement this with raw gh.
@@ -59,22 +60,44 @@ stages:
       domain (mail, calendar, resume, workflow, core, …) — never a file name or
       an adjective. The title describes the PR's net effect, not its last commit.
 
-      Step 3b — decide: rewrite, or amend. The rewrite below exists because
-      fixes made during this run leave the original description stale. When
-      this run changed NO code, that premise is false, and a rewrite into the
-      four sections below only destroys what the author wrote -- including
-      sections the template has no slot for (costs, known gaps, trade-offs).
-      Observed on PR #408, where it would have dropped two fact-checked
-      sections.
+      Step 3b — decide: amend, or rewrite. AMEND is the default. A body the
+      author or an earlier workflow wrote and fact-checked usually holds
+      content the four-section template below has no slot for (test plans
+      with exact commands, design decisions, owner-declined items, known
+      gaps, costs). A rewrite discards it to describe a change that is often
+      a few lines. Observed on PR #408 (two fact-checked sections dropped)
+      and on PR #533 (a 5-line fix would have replaced a full test plan).
 
-      This run changed no code when {workspace}/outputs/commit-result.json
-      exists with "committed": false, or {workspace}/outputs/fix-results.json
-      exists with an empty "files_changed". In that case: keep the title
-      (unless it is not conventional-commit form), keep the current body
-      verbatim, and only add or replace its "## Review threads addressed"
-      section as described in Step 4, placed before a trailing
-      "Generated with" attribution line if there is one. Then continue at
-      Step 5. Otherwise, rewrite as below.
+      The body is substantive when it is non-empty and contains at least one
+      line starting with "## ". Check it mechanically from the Step 1 body:
+      count the lines matching "^## ".
+
+      AMEND (substantive body, whether or not this run changed code):
+        - Keep the title unless it is not conventional-commit form; then fix
+          only its form.
+        - Keep every existing section and its wording.
+        - Add or replace only "## Review threads addressed" (Step 4), placed
+          before a trailing "Generated with" attribution line if there is
+          one, with a blank line before the heading.
+        - When this run committed code (commit-result.json has "committed":
+          true, or fix-results.json has a non-empty "files_changed"): add a
+          bullet for each change under the existing changes-like section
+          (Changes or Summary, whichever exists), and record this run's
+          verification under the existing testing-like section (Testing or
+          Test plan), using the exact commands and results from
+          validation/verify-results.json. If neither section exists, add a
+          "## Testing" section with those commands and results.
+        - Correct an existing claim only when this run's commit made it false
+          (a line count, a file list, a behaviour statement). Change nothing
+          else.
+        - When this run changed no code (commit-result.json "committed":
+          false, or fix-results.json with an empty "files_changed"), make
+          no change beyond the review-threads section.
+
+      REWRITE (body empty, or a placeholder with no "## " heading): compose
+      the four sections in Step 4.
+
+      Set "mode" to "amend" or "rewrite" in pr-describe-result.json.
 
       Whichever path, RE-DERIVE every number and factual claim you carry over
       from another stage's prose (triage "reason"/"evidence", a fixer's
@@ -84,7 +107,10 @@ stages:
       had been compared. If you cannot check a claim, leave it out.
 
       Step 4 — compose the body. Write it to
-      {workspace}/outputs/pr-description.md with these sections:
+      {workspace}/outputs/pr-description.md. When rewriting, use these
+      sections; when amending, start from the current body and touch only
+      what Step 3b allows (the "## Review threads addressed" section below
+      is added or replaced either way):
 
         ## Summary
         Two to four sentences: what changed and why. Prose, not bullets.
@@ -139,6 +165,7 @@ stages:
           "old_title": "...",
           "new_title": "...",
           "title_changed": true,
+          "mode": "amend|rewrite",
           "body_bytes": N,
           "sections": ["Summary", "Changes", "Testing"],
           "verified": true,
