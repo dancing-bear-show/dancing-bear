@@ -7,7 +7,7 @@ and ``/XFA`` -> attachments -> temp pair -> POST on the temp pair ->
 ``os.replace`` onto ``<out>``. Temp files are removed in ``finally``.
 
 ``<out>``, ``<out>.bak``, ``<out>.failed`` and render PNGs contain filled
-values; the sidecar holds names and hashes only. Those files are created
+values; the sidecar holds names and hashes only. All of them are created
 owner-only (0o600), like the fill file: the temp PDF comes from ``mkstemp``
 (unpredictable name, never a followed symlink), saves run under a 0o077
 umask, and the rename into ``.failed`` or ``<out>`` keeps that mode; ``.bak``
@@ -199,7 +199,7 @@ def _stage_backup(p: _Paths) -> str:
     _remove(p.bak_sc)
     _copy_private(p.out, p.bak)
     if os.path.exists(p.out_sc):
-        shutil.copyfile(p.out_sc, p.bak_sc)
+        _copy_private(p.out_sc, p.bak_sc)
     restore = _private_temp(p.out)
     try:
         _copy_private(p.bak, restore)

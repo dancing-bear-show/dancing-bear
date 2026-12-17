@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 
 from .attachments import AttachmentRecord
@@ -29,7 +30,7 @@ def sidecar_path(pdf_path: str) -> str:
 
 
 def write_sidecar(path: str, sc: Sidecar) -> None:
-    """Write exactly ``path``."""
+    """Write exactly ``path``, owner-only (0o600) like the PDF it describes."""
     data = {
         "version": sc.version,
         "form": sc.form,
@@ -48,7 +49,9 @@ def write_sidecar(path: str, sc: Sidecar) -> None:
             for a in sc.attachments
         ],
     }
-    with open(path, "w", encoding="utf-8") as fh:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)  # an existing file keeps its mode through O_TRUNC; owner-only regardless
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2, sort_keys=True)
         fh.write("\n")
 

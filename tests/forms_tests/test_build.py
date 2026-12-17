@@ -363,6 +363,18 @@ class TestPrivateFiles(BuildCase):
         self.assertTrue(pngs)
         self.assertEqual({mode(p) for p in pngs}, {0o600})
 
+    def test_sidecars_are_owner_only_including_the_bak_copy(self):
+        """Neuter: write_sidecar's 0o600 open, or _copy_private for the .bak sidecar."""
+        fx = self.fixture("flat")
+        self.build(fx)
+        out_sc = f"{fx.out()}.forms.json"
+        self.assertEqual(mode(out_sc), 0o600)
+        os.chmod(out_sc, 0o644)  # a sidecar left world-readable by an older run
+        self.rewrite_fill(fx, member_name="Second")
+        self.assertTrue(self.api(fx).written)
+        self.assertEqual(mode(out_sc), 0o600)
+        self.assertEqual(mode(f"{fx.out()}.bak.forms.json"), 0o600)
+
     def test_failed_pair_pdf_is_owner_only(self):
         fx = self.fixture("flat")
         with patch_used(
