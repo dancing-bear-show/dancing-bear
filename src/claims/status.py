@@ -7,7 +7,7 @@ from datetime import date
 
 from .config import ClaimsConfig
 from .match import MatchKind
-from .receipts import Receipt
+from .receipts import ZERO, Receipt
 from .statements import StatementLine
 
 PAID = "Paid"
@@ -22,7 +22,6 @@ PAID_VIA = "Paid via s{n}"
 NOT_ON_STATEMENT = "not on any statement"
 # A paid figure this far under the expected share counts as reduced.
 REDUCED_SLACK = 0.5
-ZERO = 0.005
 
 
 @dataclass

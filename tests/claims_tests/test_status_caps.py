@@ -208,6 +208,48 @@ class TestCaps(StatusCase):
             ACTION_RESUBMIT, [f.action for f in followups(outcomes, lines, self.cfg, [])]
         )
 
+    def test_denied_original_does_not_cover_its_copy(self) -> None:
+        first, again = copies(1, 2)
+        lines = [line(0, when=COPY_DATE, claimed=100.0, paid=0.0)]
+        match([first, again], lines, self.cfg)
+        self.assertIsNone(again.paid_via)
+        late = date(2027, 3, 1)
+        self.assertEqual(status_of(first, self.cfg, late).status, NOT_PAID)
+        self.assertEqual(status_of(again, self.cfg, TODAY).status, AWAITING)
+        self.assertEqual(status_of(again, self.cfg, late).status, MISSING)
+        late_outcomes = [Outcome(o, status_of(o, self.cfg, late)) for o in (first, again)]
+        self.assertIn(
+            ACTION_RESUBMIT, [f.action for f in followups(late_outcomes, lines, self.cfg, [])]
+        )
+        outcomes = [Outcome(o, status_of(o, self.cfg, TODAY)) for o in (first, again)]
+        c = self.cap(compute_caps(self.cfg, lines, outcomes, 2026))
+        self.assertEqual((c.paid, c.expected), (0.0, 90.0))
+
+    def test_denied_original_then_paid_resubmission_is_counted_once(self) -> None:
+        first, again = copies(1, 2)
+        lines = [
+            line(0, when=COPY_DATE, claimed=100.0, paid=0.0),
+            line(1, when=COPY_DATE, claimed=100.0, paid=90.0, stmt_date="2026-12-10", claim="C-2"),
+        ]
+        outcomes = self.outcomes([first, again], lines)
+        self.assertEqual([oc.status.status for oc in outcomes], [NOT_PAID, PAID])
+        c = self.cap(compute_caps(self.cfg, lines, outcomes, 2026))
+        self.assertEqual((c.paid, c.expected), (90.0, 0.0))
+
+    def test_denied_first_copy_is_not_the_source_of_a_later_paid_one(self) -> None:
+        cfg = self.three_mailed_rounds()
+        rows = copies(1, 2, 3)
+        lines = [
+            line(0, when=COPY_DATE, claimed=100.0, paid=0.0),
+            line(1, when=COPY_DATE, claimed=100.0, paid=90.0, stmt_date="2026-12-10", claim="C-2"),
+        ]
+        match(rows, lines, cfg)
+        got = [status_of(o, cfg, TODAY).status for o in rows]
+        self.assertEqual(got, [NOT_PAID, PAID, "Paid via s2"])
+        outcomes = [Outcome(o, status_of(o, cfg, TODAY)) for o in rows]
+        c = self.cap(compute_caps(cfg, lines, outcomes, 2026))
+        self.assertEqual((c.paid, c.expected, c.waiting), (90.0, 0.0, 0.0))
+
     def test_three_copies_with_the_first_paid(self) -> None:
         cfg = self.three_mailed_rounds()
         rows = copies(1, 2, 3)

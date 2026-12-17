@@ -20,6 +20,8 @@ CSV_COLUMNS = ("date", "person", "category", "provider", "invoice", "amount")
 RE_NOTES_INVOICE = re.compile(r"\b(?:invoice|inv)\b\s*#?\s*(\d[\w-]*)", re.I)
 RE_HEADER_UNIT = re.compile(r"\s*\(\$\)\s*$")
 RE_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# A paid figure under this counts as nothing paid.
+ZERO = 0.005
 
 
 @dataclass
@@ -248,12 +250,13 @@ def mark_paid_copies(rows: list[Receipt]) -> None:
     resubmission is left unmatched. Without this mark that copy would be
     expected against the cap a second time and, once the resubmit window
     passes, reported missing. A copy already superseded by a later round
-    (``resub_in``) keeps that status.
+    (``resub_in``) keeps that status. Only a copy whose lines paid something
+    counts: a denied copy leaves its resubmission to be awaited and chased.
     """
     paid_rounds: dict[tuple[str, str, float], list[int]] = defaultdict(list)
     for r in rows:
         r.paid_via = None
-        if r.invoice and r.lines:
+        if r.invoice and r.lines and sum(ln.paid for ln in r.lines) >= ZERO:
             paid_rounds[_resub_key(r)].append(r.round)
     for r in rows:
         if r.invoice and not r.lines and r.resub_in is None:
