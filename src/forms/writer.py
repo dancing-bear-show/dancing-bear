@@ -48,12 +48,21 @@ class PlannedWrite:
     clear: bool
 
 
+@dataclass(frozen=True)
+class SkippedWrite:
+    """A value key that could not be planned: its field kind and an enum-word reason."""
+
+    key: str
+    kind: str
+    reason: str
+
+
 @dataclass
 class WritePlan:
     """Every widget write for one fill, plus value keys that could not be planned."""
 
     writes: list[PlannedWrite]
-    skipped: list[str]
+    skipped: list[SkippedWrite]
 
 
 def _parent_field(doc: pymupdf.Document, xref: int) -> int | None:
@@ -129,50 +138,54 @@ def _plan_text(plan: WritePlan, items: list[Resolved], raw: object) -> None:
             plan.writes.append(PlannedWrite(item.expanded.key, item.info, op, True))
         return
     if not isinstance(raw, str):
-        plan.skipped.append(value_key)
+        plan.skipped.append(SkippedWrite(value_key, field.kind, "not_scalar"))
         return
     try:
         parts = dict(format_value(field, raw))
-    except (FormatError, ValueError):
-        plan.skipped.append(value_key)
+    except FormatError as exc:
+        plan.skipped.append(SkippedWrite(value_key, field.kind, exc.reason))
+        return
+    except ValueError:
+        plan.skipped.append(SkippedWrite(value_key, field.kind, "format"))
         return
     for item in items:
         part = item.expanded.part
         if part not in parts:
-            plan.skipped.append(item.expanded.key)
+            plan.skipped.append(SkippedWrite(item.expanded.key, field.kind, "part"))
             continue
         op = WriteOp(item.info.xref, "text", parts[part], field.font)
         plan.writes.append(PlannedWrite(item.expanded.key, item.info, op, False))
 
 
-def _chosen_option(field_kind: str, raw: object) -> tuple[str | None, bool]:
-    """(option key to tick or None, ok). ``ok`` is False for an unparseable value."""
+def _chosen_option(field_kind: str, raw: object) -> tuple[str | None, str | None]:
+    """(option key to tick or None, failure reason). The reason is None when ``raw`` is usable."""
     if raw is None or raw == "":
-        return None, True
+        return None, None
     if not isinstance(raw, str):
-        return None, False
+        return None, "not_scalar"
     if field_kind == "checkbox":
         from .formats import FormatError, parse_bool
 
         try:
-            return ("true" if parse_bool(raw) else None), True
+            return ("true" if parse_bool(raw) else None), None
         except (FormatError, ValueError):
-            return None, False
-    return raw, True
+            return None, "format"
+    return raw, None
 
 
 def _plan_choice(
     plan: WritePlan, slot: ChoiceSlot, raw: object, by_option: dict[str, ChoiceBinding]
 ) -> None:
     """Tick the bound widget of the chosen option; clear every other slot widget."""
-    option, ok = _chosen_option(slot.field.kind, raw)
+    option, reason = _chosen_option(slot.field.kind, raw)
     target: ChoiceBinding | None = None
-    if ok and option is not None:
+    if reason is None and option is not None:
         key = f"{slot.key}.{option}" if slot.field.kind == "choice" else slot.key
         target = by_option.get(key)
-        ok = target is not None and target.info is not None and bool(target.state)
-    if not ok:
-        plan.skipped.append(slot.key)
+        if not (target is not None and target.info is not None and bool(target.state)):
+            reason = "option"
+    if reason is not None:
+        plan.skipped.append(SkippedWrite(slot.key, slot.field.kind, reason))
         return
     ticked = target.info.xref if target is not None and target.info is not None else None
     for info in slot.widgets():

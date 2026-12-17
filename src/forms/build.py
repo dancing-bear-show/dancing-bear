@@ -252,8 +252,10 @@ def build(
         resolution = resolve(spec, template_fields)
         bindings, _findings = bind_choices(doc, choice_slots(resolution))
         plan = plan_writes(fill, resolution, bindings)
-        for key in plan.skipped:
-            report.add("error", "E_BAD_VALUE", key)
+        for skipped in plan.skipped:
+            report.add(
+                "error", "E_BAD_VALUE", skipped.key, kind=skipped.kind, reason=skipped.reason
+            )
         _fit_gate(report, plan)
         if report.errors(strict):
             return result

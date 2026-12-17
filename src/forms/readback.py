@@ -144,8 +144,8 @@ def _check_widgets(
     resolution = resolve(spec, template_fields)
     bindings, _label_findings = bind_choices(tdoc, choice_slots(resolution))
     plan = plan_writes(fill, resolution, bindings)
-    for key in plan.skipped:
-        report.add("error", "E_READBACK", key, pdf="")
+    for skipped in plan.skipped:
+        report.add("error", "E_READBACK", skipped.key)
     planned_infos = [p.info for p in plan.writes]
     values = read_field_values(out, planned_infos + resolution.unmapped)
     sizes = _out_font_sizes(out)

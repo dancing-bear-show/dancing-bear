@@ -230,6 +230,19 @@ class TestRefusals(BuildCase):
         self.assertRefused(fx, result, before, "E_TRUNCATED")
         self.assertEqual([f["field"] for f in result.find("E_TRUNCATED")], ["member_name"])
 
+    def test_unplannable_value_names_its_kind_and_reason_in_the_message(self):
+        # PRE normally stops a bad value first; let it through to reach the build-time plan
+        fx = self.fixture("flat", signed_on="2026-02-30", member_name=["a", "b"])
+        before = listing(fx.root)
+        with patch_used("forms.build", "validate_pre", "forms.rules", return_value=Report("v")):
+            result = self.api(fx)
+        self.assertFalse(result.written)
+        found = {f.field: f for f in result.report.findings if f.code == "E_BAD_VALUE"}
+        self.assertEqual(found["signed_on"].message, "value invalid for kind date: format")
+        self.assertEqual(found["member_name"].message, "value invalid for kind text: not_scalar")
+        self.assertNotIn("-", [f.message.rsplit(" ", 1)[-1] for f in found.values()])
+        self.assertEqual(listing(fx.root), before)
+
     def test_value_that_fits_is_not_refused(self):
         fx = self.fixture("flat", member_name="W" * 30)
         self.assertEqual(self.build(fx).rc, 0)

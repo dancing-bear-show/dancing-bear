@@ -107,6 +107,18 @@ class TestReadback(PostCase):
         result = self.post(self.fx)
         self.assertIn("E_READBACK", result.codes())
 
+    def test_unplannable_fill_value_is_a_readback_error_with_no_placeholder_params(self):
+        from forms.fillfile import load_fill
+        from forms.readback import validate_post
+        from forms.spec import load_spec
+
+        self.fx.fill.write_text(
+            dump_fill(fill_data("flat", signed_on="2026-02-30")), encoding="utf-8"
+        )
+        report = validate_post(load_spec(self.fx.spec), load_fill(self.fx.fill), str(self.fx.out()))
+        found = [f for f in report.findings if f.code == "E_READBACK" and f.field == "signed_on"]
+        self.assertEqual([f.params for f in found], [()])
+
     def test_only_the_changed_field_is_reported(self):
         xref = self.xref("3.plan_paid")
         bad = self.variant(lambda doc: doc.xref_set_key(xref, "V", "(999.99)"))
