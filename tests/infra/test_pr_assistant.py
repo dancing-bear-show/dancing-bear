@@ -47,18 +47,37 @@ def _load_module() -> types.ModuleType:
     Setting ``_DANCING_BEAR_VENV_EXEC`` to the current interpreter tells the
     script's preamble that we are already the intended interpreter, so the
     ``os.execv`` guard is skipped and control returns to us.
+
+    The variable is scoped to the load. Left set, it leaked into every later
+    test's subprocesses: under ``make test`` its value equals the repo venv
+    python, so each ``bin/*`` wrapper launched afterwards took it as "already
+    re-exec'd" and stayed on the system python3 -- 31 wrapper tests then
+    failed with ``No module named 'yaml'``. ``patch.dict`` also undoes any
+    other environment write the script's preamble makes while loading.
     """
-    os.environ["_DANCING_BEAR_VENV_EXEC"] = os.path.realpath(sys.executable)
+    sentinel = {"_DANCING_BEAR_VENV_EXEC": os.path.realpath(sys.executable)}
     loader = importlib.machinery.SourceFileLoader("pr_assistant_under_test", str(SCRIPT))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     if spec is None:  # pragma: no cover - defensive
         raise ImportError(f"cannot load {SCRIPT}")
     module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
+    with patch.dict(os.environ, sentinel):
+        loader.exec_module(module)
     return module
 
 
 PRA = _load_module()
+
+
+class TestLoadDoesNotLeakEnvironment(unittest.TestCase):
+    """Loading the script must leave os.environ exactly as it found it."""
+
+    def test_sentinel_is_not_left_in_environ(self):
+        env = {k: v for k, v in os.environ.items() if k != "_DANCING_BEAR_VENV_EXEC"}
+        with patch.dict(os.environ, env, clear=True):
+            _load_module()
+            self.assertNotIn("_DANCING_BEAR_VENV_EXEC", os.environ)
+            self.assertEqual(dict(os.environ), env)
 
 
 # ---------------------------------------------------------------------------
