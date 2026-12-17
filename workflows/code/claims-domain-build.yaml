@@ -7,11 +7,10 @@
 # The split is deliberate: claims builds against a receipts package that is
 # proven and on main, rather than one written minutes earlier in the same run.
 #
-# This workflow owns the font-size migration -- moving the Sun Life prefixes
-# out of core.pdf_forms.DEFAULT_FONT_SIZES into claims/forms.py:CLAIM_FONT_SIZES.
-# That edit touches a merged, tested module (PR #349, 30 unit tests + 5
-# doctests), which is why it sits here behind an explicit equivalence check
-# against a real shipped claim form rather than on the receipts critical path.
+# The font-size migration is complete: core.pdf_forms.DEFAULT_FONT_SIZES has
+# been removed and sizes= is required.  Insurer-specific sizes live in the
+# consumer (claims, or a forms spec fonts: section).  migrate-font-sizes is
+# kept as a verify-only stage so the DAG and reads_from wiring stay intact.
 #
 # Dependency direction enforced throughout:
 #   claims -> receipts -> core.pdf_read / core.pdf_forms
@@ -21,7 +20,7 @@
 #
 #   preflight-check          -- receipts package present and importable
 #       |
-#   migrate-font-sizes       -- with shipped-form equivalence proof
+#   migrate-font-sizes       -- verify-only: DEFAULT_FONT_SIZES absent
 #       |
 #   implement-claims
 #       |
@@ -41,8 +40,8 @@ description: >
   plan-year windows, credited duplicates), form filling delegated entirely to
   core.pdf_forms, and packet assembly with render verification.
 
-  Also migrates the insurer-specific font-size constants out of
-  core.pdf_forms.DEFAULT_FONT_SIZES into claims/forms.py, leaving core generic.
+  Core is already generic (DEFAULT_FONT_SIZES removed; sizes= is required);
+  insurer-specific sizes live in claims/forms.py.
 
   Part 2 of 2.  Requires workflows/code/receipts-domain-build.yaml to have
   merged first; a preflight stage fails the run if src/receipts/ is absent.
@@ -81,10 +80,10 @@ stages:
         imports fitz.
         `make venv` installs ".[dev]", which does NOT include PyMuPDF --
         core.pdf_forms and core.pdf_read import fitz lazily precisely so the
-        core CLIs stay dependency-light.  migrate-font-sizes imports fitz
-        directly (blank-template check, equivalence proof), so without this a
-        clean worktree dies with ModuleNotFoundError before it can accept or
-        reject anything.
+        core CLIs stay dependency-light.  Later stages (packet render
+        verification) import fitz directly, so without this a clean worktree
+        dies with ModuleNotFoundError before it can accept or reject
+        anything.
 
           test -x .venv/bin/python || make venv > /tmp/venv-create.log 2>&1
           test -x .venv/bin/python || { tail -20 /tmp/venv-create.log; \
@@ -164,412 +163,55 @@ stages:
     depends_on: [preflight-check]
     reads_from: [preflight-check]
     description: >
-      Migrate insurer-specific font-size constants from core.pdf_forms into
-      claims/forms.py, where they belong.
+      Verify-only.  core.pdf_forms.DEFAULT_FONT_SIZES has already been removed:
+      font_size_for / set_text_field / fill_text_fields require an explicit
+      sizes= mapping, and insurer-specific sizes live in the consumer (claims
+      or a forms spec fonts: section).  This stage edits nothing; it confirms
+      that state and writes the manifest the later stages read.
 
-      Step 0 -- ensure fitz is importable in this worktree.
-        preflight-check installed ".[pdf,ocr]", but stages run as separate
-        agents and a venv may not be shared.  This is idempotent, so just
-        confirm and install if needed:
+      Step 1 -- confirm DEFAULT_FONT_SIZES is absent.
+        grep -rn "DEFAULT_FONT_SIZES" src bin
+        The grep MUST print nothing.  Any hit is a regression: report it in
+        call_sites_found and set migration_safe false.
 
-          test -x .venv/bin/python || make venv > /tmp/venv-create.log 2>&1
-          test -x .venv/bin/python || { tail -20 /tmp/venv-create.log; \
-            echo "FATAL: no .venv"; exit 1; }
-          if ! .venv/bin/python -I -c "import fitz" 2>/dev/null; then
-            .venv/bin/python -I -m pip install -e ".[pdf,ocr]" > /tmp/pdf-install.log 2>&1
-            status=$?; tail -2 /tmp/pdf-install.log; echo "INSTALL_EXIT=$status"
-          fi
-          .venv/bin/python -I -c "import fitz; print('fitz ok')" 2>&1
+      Step 2 -- confirm sizes= is required.
+        ./bin/py -c "import inspect, core.pdf_forms as f; \
+          print(inspect.signature(f.font_size_for)); \
+          print(inspect.signature(f.fill_text_fields))"
+        Both signatures must show sizes with no default.
 
-        The trailing import is the check that matters -- it must succeed
-        before this stage does any work.  Piping the install into tail would
-        report success regardless of whether it worked.
-
-        Every python invocation below uses .venv/bin/python.  fitz is used
-        directly by the blank-template check and the equivalence proof.
-
-      Step 1 -- read the current state.
-        Read src/core/pdf_forms.py in full.
-        Confirm DEFAULT_FONT_SIZES contains these insurer-specific prefixes:
-          "2.day_phone.", "4.DOB.", "5.date.", "3.total_claimed", "dateOfBirth"
-        Run: grep -n "DEFAULT_FONT_SIZES\|font_size_for" src/**/*.py tests/**/*.py \
-               bin/* 2>/dev/null | grep -v "^Binary"
-        Record every call site.
-
-      Step 2 -- determine the safe residual.
-        DEFAULT_FONT_SIZES in core can be EMPTIED ({} or a clearly commented
-        generic default dict), since all five prefixes are Sun Life specific.
-        FALLBACK_FONT_SIZE (9) stays in core -- it is the mechanism default,
-        not insurer-specific.
-        font_size_for() stays in core unchanged -- it accepts any sizes dict.
-
-        Check whether any call site passes sizes=DEFAULT_FONT_SIZES explicitly
-        or relies on the implicit default.
-
-        EXPECT THE EXISTING TESTS TO BE SUCH CALL SITES, and do NOT stop on
-        them.  tests/core_tests/test_core_pdf_forms.py calls font_size_for()
-        with no sizes= argument and asserts 7 and 8.  Verified against the
-        merged file: exactly THREE test methods break --
-          test_narrow_date_and_phone_cells_shrink     (asserts 7)
-          test_repeated_row_suffixes_match_by_prefix  (asserts 7)
-          test_currency_fields_use_intermediate_size  (asserts 8)
-        The fallback tests and the explicit-sizes tests keep passing untouched;
-        do not edit those.  font_size_for() does
-        `table = DEFAULT_FONT_SIZES if sizes is None else sizes`, so emptying
-        the dict makes every one of those return FALLBACK_FONT_SIZE (9) and
-        turn red.  That is expected and is fixed in Step 5, not a reason to
-        halt: those assertions are migrated in this same stage.
-
-        Stop ONLY if you find a call site in src/ or bin/ (i.e. shipped code,
-        not tests) that relies on the implicit default with insurer prefixes.
-        That would mean production code depends on core knowing about Sun
-        Life, which the migration cannot silently break.
-
-      Step 3 -- make the edit to src/core/pdf_forms.py.
-        Replace DEFAULT_FONT_SIZES with an empty dict and update its docstring:
-          # Generic mechanism default.  Insurer-specific sizes belong in the
-          # caller's own sizes map (e.g. claims/forms.py:CLAIM_FONT_SIZES),
-          # passed as the sizes= argument to font_size_for().
-          DEFAULT_FONT_SIZES: dict[str, int] = {}
-        Use the Edit tool.
-
-      Step 4 -- verify the import smoke check passes.
-        ./bin/py -c \
-          "from core.pdf_forms import DEFAULT_FONT_SIZES, font_size_for, \
-           format_da, pdf_string, set_text_field, fill_text_fields, set_checkbox; \
-           print('import ok'); \
-           print('DEFAULT_FONT_SIZES empty:', DEFAULT_FONT_SIZES == {})"
-
-      Step 5 -- re-run the EXISTING test suite for the file you just edited.
-        src/core/pdf_forms.py shipped in PR #349 with 30 passing unit tests and
-        5 doctests.  Emptying DEFAULT_FONT_SIZES changes what font_size_for()
-        returns for every unmatched field, so those tests are the guard against
-        breaking a merged, working module.
-
-        ./bin/py -m unittest \
-          tests.core_tests.test_core_pdf_forms > /tmp/pdf-forms-tests.log 2>&1
+      Step 3 -- run the existing core tests.
+        ./bin/py -m unittest tests.core_tests.test_core_pdf_forms \
+          > /tmp/pdf-forms-tests.log 2>&1
         unit_status=$?; tail -5 /tmp/pdf-forms-tests.log
-        ./bin/py -m doctest src/core/pdf_forms.py -v \
-          > /tmp/pdf-forms-doctest.log 2>&1
-        doc_status=$?; tail -3 /tmp/pdf-forms-doctest.log
-        echo "UNIT_EXIT=$unit_status DOCTEST_EXIT=$doc_status"
+        echo "UNIT_EXIT=$unit_status"
+        Do not pipe the run into tail: its zero exit would mask a failure.
+        existing_pdf_forms_tests is "PASS" only when the exit is 0.
 
-        Neither may be piped into tail directly -- tail's zero exit would mask
-        a failure and let existing_pdf_forms_tests record PASS on a red run,
-        which is exactly what the migration_safe gate depends on.
+      Step 4 -- write {workspace}/outputs/font-size-migration.json.
+        migration_safe is DERIVED, never a default:
 
-        existing_pdf_forms_tests is "PASS" only when BOTH exits are 0.
-
-        THE DOCTEST WILL FAIL UNTIL YOU FIX IT, and that is expected: the
-        docstring of font_size_for() in src/core/pdf_forms.py contains
-
-            >>> font_size_for("2.day_phone.area")
-            7
-
-        which asserts the very default this migration removes.  Update that
-        doctest in the same edit -- pass an explicit sizes map so it still
-        demonstrates longest-prefix matching:
-
-            >>> font_size_for("2.day_phone.area", {"2.day_phone.": 7})
-            7
-
-        Do not delete the doctest and do not weaken it to assert 9; the point
-        of the example is the prefix mechanism, which core still owns.
-
-        Tests asserting the OLD Sun Life prefixes (e.g. font_size_for(
-        "2.day_phone.area") == 7) will now fail, because that knowledge has
-        moved.  Do NOT delete them, and do NOT weaken them to match the new
-        behaviour -- the assertion that a phone cell renders at 7pt is the
-        whole point of the original work.
-
-        Because claims/ does not exist yet (implement-claims is four stages
-        later), rewrite them IN PLACE in tests/core_tests/test_core_pdf_forms.py
-        to pass an explicit local sizes map rather than relying on the removed
-        default:
-
-          SUNLIFE_SIZES = {"dateOfBirth": 7, "2.day_phone.": 7, "4.DOB.": 7,
-                            "5.date.": 7, "3.total_claimed": 8}
-          self.assertEqual(font_size_for("2.day_phone.area", SUNLIFE_SIZES), 7)
-
-        This keeps the mechanism under test in core where it belongs (core owns
-        longest-prefix matching; it just no longer owns the insurer's prefixes).
-        implement-claims will separately add tests that the REAL
-        CLAIM_FONT_SIZES has these values -- record in your manifest which
-        assertions you rewrote so that stage can cross-check.
-
-        Every other test must still pass unchanged.
-
-      Step 6 -- prove the migration did not change SHIPPED output.
-        This is the check that actually matters: unit tests confirm the
-        constants moved, but not that a real form still fills identically.
-
-        ORDERING NOTE: claims/forms.py does not exist yet -- it is written in
-        implement-claims, four stages later -- so CLAIM_FONT_SIZES is NOT
-        importable here.  Define the map inline in your throwaway verification
-        script, using the exact prefixes you just removed from core:
-
-          CLAIM_FONT_SIZES = {
-              "dateOfBirth": 7, "2.day_phone.": 7, "4.DOB.": 7,
-              "5.date.": 7, "3.total_claimed": 8,
-          }
-
-        These same five entries are what implement-claims will later write into
-        claims/forms.py; defining them here is not duplication of shipped code,
-        it is the verification fixture for this stage.  Do NOT create
-        src/claims/forms.py from this stage -- implement-claims owns that file,
-        and writing it early would collide.
-
-        PRIVACY BOUNDARY -- do NOT read real claim PDFs.  Files under
-        ~/Documents/sunlife-claims/ contain real names, dates of birth, a home
-        address, a member ID and claim amounts.  Never open one, never copy one
-        into the workspace, and never quote its contents.  The same rule that
-        makes the receipt fixtures synthetic applies here.
-
-        The check does not need real data -- it needs the SAME VALUES written
-        twice through two code paths.  Build both sides yourself from invented
-        values:
-
-          1. Generate the approved BLANK template.  There is exactly one,
-             and it is generated rather than found:
-
-               .venv/bin/python tests/receipts_fixtures/build_claim_template.py
-               -> tests/receipts_fixtures/blank_claim_template.pdf
-
-             It is a real AcroForm carrying the same field NAMES the size map
-             keys on, every widget empty, no personal data.  Field names are
-             the form's schema, not personal data.
-
-             Do NOT accept a caller-supplied path, and do NOT search the
-             filesystem.  Both were tried in earlier revisions of this stage
-             and both are unsound for the same reason: deciding whether a PDF
-             is blank means READING ITS PAGE TEXT, so a filled claim form
-             would already have been read by the time it was rejected.
-             Opening is the disclosure.  A check cannot be the safeguard when
-             performing the check is itself the exposure -- the only safe
-             input is one that was never a real claim form.
-
-             This also removes the reason a real template was ever wanted:
-             the insurer-supplied file on this machine is NOT blank (it
-             arrives pre-populated with member ID, name, date of birth and
-             address), so it could never have served as a baseline anyway.
-
-             The blank check below still runs on the generated template.  It
-             is cheap, and it now catches a broken generator rather than
-             vetting an untrusted input.  If it rejects, record
-             shipped_form_equivalence: "SKIPPED -- template generator failed"
-             and CONTINUE TO STEP 7 to write the manifest.  Do not jump back
-             to an earlier step: the skip is recorded here, in Step 6, while
-             Step 7 is the only step that writes font-size-migration.json --
-             going backwards re-runs the equivalence checks, reaches this
-             same branch again, and loops without ever producing the manifest
-             a human needs to see why the run stopped.
-
-             A SKIP IS NOT EXPECTED.  The template is generated, so the
-             proof should normally run and report PASS or FAIL.  A skip means
-             the generator or the blank check failed, which is a defect to
-             report -- not a normal outcome, and never a reason to go looking
-             for another template.  Step 7 treats any skip as unverified and
-             halts the run.
-
-             VERIFY THE GENERATED TEMPLATE IS BLANK.  The check is cheap and
-             now guards against a broken generator rather than vetting an
-             untrusted input -- there is no caller-supplied path any more.
-
-             Counting filled WIDGETS is not sufficient on its own: a flattened
-             or scanned PDF has no AcroForm widgets at all, so it reports zero
-             filled fields while its page text still carries every name and
-             amount.  Require BOTH:
-
-               a. an intact AcroForm with every text widget empty, AND
-               b. page text that contains none of the identifying tokens a
-                  filled claim would carry.
-
-               The template path is now a FIXED, repo-relative constant, so
-               nothing needs to hand a path to this program: no environment
-               variable, no workspace file, no shell interpolation.  That
-               closes the injection surface rather than trying to quote it --
-               {workspace} itself is derived from a user-overridable
-               --workspace/work_dir, so interpolating it into an inline Python
-               string would be shell source too.
-
-               ./bin/py -c "
-               import pathlib, re, fitz
-               cand = 'tests/receipts_fixtures/blank_claim_template.pdf'
-               if not pathlib.Path(cand).is_file():
-                   raise SystemExit('REJECT: generator did not produce ' + cand)
-               d = fitz.open(cand)
-               widgets = [w for pno in range(d.page_count)
-                          for w in (d[pno].widgets() or [])]
-               text_widgets = [w for w in widgets
-                               if w.field_type_string in ('Text','ComboBox')]
-               filled = [w.field_name for w in text_widgets
-                         if (w.field_value or '').strip()]
-               page_text = ' '.join(p.get_text() for p in d)
-               d.close()
-               # A blank template is a FORM: it must have text widgets.
-               if not text_widgets:
-                   raise SystemExit('REJECT: no AcroForm text widgets -- '
-                                    'flattened or scanned, not a blank template')
-               if filled:
-                   raise SystemExit(f'REJECT: {len(filled)} filled field(s)')
-               # Belt and braces: a blank form carries LABELS, not data.
-               # These patterns are a backstop, NOT a proof of blankness --
-               # they cannot enumerate every way a name or amount can appear.
-               # The real guarantee is the widget check above plus the
-               # approved-source rule below.
-               import itertools
-               PATTERNS = [
-                   r'\b\d{3}[-. ]\d{3}[-. ]\d{4}\b',      # phone, any sep
-                   r'\b(19|20)\d{2}-\d{2}-\d{2}\b',        # ISO date
-                   r'\b\d{1,2}/\d{1,2}/(19|20)\d{2}\b',    # slashed date
-                   r'\$\s?\d[\d,]*\.\d{2}',                # currency amount
-                   r'\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b',        # CA postal code
-               ]
-               hits = [pat for pat in PATTERNS if re.search(pat, page_text)]
-               if hits:
-                   raise SystemExit(f'REJECT: page text matches {len(hits)} '
-                                    'data pattern(s) -- not a blank template')
-               print('BLANK OK')"
-
-             On BLANK OK, record the path as blank_template_path in your
-             manifest (it is the fixed generated path, but recording it keeps
-             verify from having to know the convention).  verify reads it from there rather than searching
-             again -- re-discovering a template in a later stage could pick a
-             different file than the one validated here, which would make the
-             approval meaningless.
-
-             The path reaches Python through that workspace file only.  Do
-             not pass it via a TEMPLATE environment variable and do not
-             interpolate it into the command text: resolve_params does a
-             plain str.replace with no shell quoting, so a path containing a
-             quote, $() or a backtick would execute.
-
-             THE PATTERNS ARE A BACKSTOP, NOT A GUARANTEE.  They cannot
-             enumerate every way personal data can appear -- a form whose
-             static text carries a name, a member ID, or a space-separated
-             phone number can still slip past.  So the rule is source-based
-             first and pattern-based second:
-
-               ACCEPT exactly ONE path, hard-coded:
-
-                 tests/receipts_fixtures/blank_claim_template.pdf
-
-               produced by build_claim_template.py in this same step.  There
-               is no second approved source and no override.  A
-               user-identified path reopens the untrusted-input problem this
-               section exists to close -- the blank check cannot vet it,
-               because running the check means reading the page text, and a
-               filled claim would be read before it was rejected.
-
-               Note the file is NOT committed: *.pdf is gitignored, so the
-               generator is the source of truth and the PDF is rebuilt each
-               run.  "A fixture committed to this repo" would be the wrong
-               rule to write down, because no such file exists.
-
-             Anything else -- a caller-supplied path, a filesystem search
-             result, a file that merely looks clean -- is rejected without
-             being opened.
-
-             On ANY reject, STOP -- do not open it further, do not copy it, do
-             not quote its contents.  Record shipped_form_equivalence:
-             "SKIPPED -- candidate template was not blank" and CONTINUE TO
-             STEP 7 to write the manifest.  Do not jump back: Step 4 precedes
-             the equivalence proof, so returning there repeats it and can
-             loop indefinitely without ever reaching the manifest.
-
-             Never search under ~/Documents/sunlife-claims/ or any directory
-             holding real claims.  The template is generated, so there is
-             nothing to look for.
-
-             THE PROOF IS NOW EXPECTED TO RUN, not to skip.  Earlier
-             revisions of this stage searched for a template and were told to
-             expect nothing -- verified on the author's machine, the
-             insurer-supplied file in ~/Downloads is NOT blank (Sun Life
-             pre-populates member ID, full name, date of birth and home
-             address), so it carries PII before anyone fills a claim and the
-             check correctly rejects it.
-
-             Generating a synthetic template removes that dead end: the
-             equivalence proof should normally produce PASS or FAIL.  A SKIP
-             now means the GENERATOR failed, which is a defect worth
-             reporting rather than a normal outcome.
-
-             Do NOT relax the check, strip fields to manufacture a blank, or
-             fall back to a real insurer form under any circumstances.
-
-          2. Fill a copy using SYNTHETIC values only -- the same "Pat Doe"
-             placeholder style as tests/receipts_fixtures/build_fixtures.py:
-               lastName "Doe", firstName "Pat", dateOfBirth 1990-01-01,
-               phone 555 555 0100, address "1 Test Street", amounts 45.00 /
-               200.00 / 245.00, member id "000000000".
-             Path A: the PRE-migration code path (git stash your edit, or use
-             `git show HEAD:src/core/pdf_forms.py` in a scratch module) with no
-             sizes= argument.
-             Path B: the POST-migration path passing the inline map as sizes=.
-
-          3. Compare the two generated PDFs field-by-field:
-
-               for each text widget in both PDFs:
-                   assert field_value matches
-                   assert the /DA string matches EXACTLY (font and point size)
-
-        A /DA mismatch means the migration changed RENDERING even though the
-        values are right -- exactly the class of bug that reading values back
-        cannot see.  Any mismatch is BLOCKING: report it and stop rather than
-        proceeding.
-
-        This is strictly stronger than diffing against a shipped form: it
-        controls both sides, so a difference can only come from the migration
-        itself rather than from a form that was generated months ago under
-        different inputs.
-
-      Step 7 -- write {workspace}/outputs/font-size-migration.json.
-
-        migration_safe is a DERIVED value, not a default.  Set it true ONLY
-        when the equivalence proof actually ran and passed:
-
-          migration_safe = (existing_pdf_forms_tests == "PASS"
-                            and import_smoke_check   == "PASS"
-                            and shipped_form_equivalence == "PASS")
-
-        A SKIPPED equivalence check means the migration is UNVERIFIED, which
-        is not the same as safe.  Writing migration_safe: true on a skip would
-        let implement-claims build on an unproven edit to a merged module --
-        the precise failure this stage exists to prevent.
+          migration_safe = (Step 1 grep printed nothing
+                            and Step 2 shows sizes required
+                            and existing_pdf_forms_tests == "PASS")
 
           {
             "call_sites_found": [],
             "call_sites_outside_claims": [],
             "migration_safe": false,
-            "core_pdf_forms_edited": true,
+            "core_pdf_forms_edited": false,
             "import_smoke_check": "PASS|FAIL",
             "existing_pdf_forms_tests": "PASS|FAIL",
             "tests_rewritten_in_core": [],
-            "shipped_form_equivalence": "PASS|FAIL|SKIPPED -- <reason>",
+            "shipped_form_equivalence": "PASS -- not applicable (migration already merged)",
             "blank_template_path": null,
             "da_mismatches": []
           }
 
         If migration_safe is false, report this stage's status as "failed".
-
-        Be clear about what that does, because it is NOT a pause at the human
-        gate: _any_required_failed in src/workflow/orchestrator.py:220-222
-        returns immediately when a required stage fails, so the run STOPS
-        here.  implement-claims, verify and human-gate never execute, and
-        there is no gate report.
-
-        That is the intended outcome, and it is the right one -- continuing
-        would build the claims package on an edit to a merged, tested module
-        that was never shown to preserve rendering.  But it means this
-        manifest IS the record: a human reads
-        {workspace}/outputs/font-size-migration.json to see why the run
-        stopped, so shipped_form_equivalence must carry a specific reason
-        ("SKIPPED -- template generator failed", "FAIL -- 3 /DA mismatches")
-        rather than a bare status.  Nothing downstream will summarise it for
-        them.
-
-        Resuming: a human fixes whatever made the proof fail and re-runs.
-        Do not weaken this to a warning so the pipeline can continue.
+        A required stage failure stops the run (_any_required_failed in
+        src/workflow/orchestrator.py), so this manifest is the record a human
+        reads to see why.  Do not weaken it to a warning.
     agent:
       role: code-writer
       model: sonnet
@@ -579,7 +221,7 @@ stages:
       - name: font-size-migration
         mode: generate
         description: >
-          Edit to src/core/pdf_forms.py: DEFAULT_FONT_SIZES emptied.
+          Verify-only check that DEFAULT_FONT_SIZES is absent from core.
           Migration report at {workspace}/outputs/font-size-migration.json.
     required: true
     writes_to:
@@ -710,8 +352,8 @@ stages:
           "3.total_claimed": 8,
           "dateOfBirth": 7,
         }
-        # These were previously in core.pdf_forms.DEFAULT_FONT_SIZES.
-        # They are Sun Life EHC-specific and belong here, not in core.
+        # Sun Life EHC-specific; core.pdf_forms carries no sizes table, so
+        # these are passed as sizes= to fill_text_fields.
 
         VERIFY THE REAL SIGNATURE BEFORE WRITING THIS.  Run:
           ./bin/py -c \
@@ -862,8 +504,8 @@ stages:
         Any hit is a BLOCKING violation.
 
       Step 3 -- verify CLAIM_FONT_SIZES is in claims/forms.py, NOT in
-        core/pdf_forms.DEFAULT_FONT_SIZES.
-        grep -n "DEFAULT_FONT_SIZES" src/core/pdf_forms.py
+        a core default table (DEFAULT_FONT_SIZES no longer exists).
+        grep -n "DEFAULT_FONT_SIZES" src/core/pdf_forms.py   # must print nothing
         grep -n "CLAIM_FONT_SIZES" src/claims/forms.py
         grep -n "sizes=CLAIM_FONT_SIZES" src/claims/forms.py
         Confirm fill_text_fields is called with sizes= kwarg.
@@ -973,7 +615,7 @@ stages:
 
         a. shipped_form_equivalence == "FAIL"
              The migration genuinely changed rendering.  Fix it:
-             ensure DEFAULT_FONT_SIZES is {} in src/core/pdf_forms.py,
+             ensure DEFAULT_FONT_SIZES is absent from src/core/pdf_forms.py,
              CLAIM_FONT_SIZES exists in src/claims/forms.py, and
              fill_text_fields is called with sizes=CLAIM_FONT_SIZES.
 
@@ -1142,11 +784,9 @@ stages:
           - CLAIM_FONT_SIZES["2.day_phone."] == 7.
           - CLAIM_FONT_SIZES["3.total_claimed"] == 8.
           SAD (migration regression guard):
-          - core.pdf_forms.DEFAULT_FONT_SIZES is empty (== {}). This test fails
-            if someone accidentally re-adds Sun Life prefixes to core.
-          - CLAIM_FONT_SIZES is NOT the same object as
-            core.pdf_forms.DEFAULT_FONT_SIZES (import both and assert they are
-            distinct dicts).
+          - core.pdf_forms has no DEFAULT_FONT_SIZES attribute
+            (assertFalse(hasattr(core.pdf_forms, "DEFAULT_FONT_SIZES"))). This
+            test fails if someone re-adds an insurer table to core.
 
       Step 2 -- run the new tests:
         A pipeline reports the LAST command's status, so
@@ -1264,8 +904,7 @@ stages:
 
         If the generator cannot produce the template, record
         packet_render_check: "SKIPPED -- template generator failed".  That is
-        a defect worth reporting, not a normal outcome: migrate-font-sizes
-        reports status failed in the same situation, and the orchestrator
+        a defect worth reporting, not a normal outcome: the orchestrator
         skips downstream stages of a failed required stage, so this branch is
         reached mainly when a human resumes a halted run.
 
@@ -1353,8 +992,7 @@ stages:
 
         ### What Was Built
         - src/core/pdf_read.py      -- PdfDocument + PdfParser ABC (OCR fallback)
-        - src/core/pdf_forms.py     -- MIGRATED: DEFAULT_FONT_SIZES emptied;
-                                       Sun Life constants moved to claims/forms.py
+        - src/core/pdf_forms.py     -- generic: no font-size table, sizes= required
         - src/receipts/models.py    -- Receipt, LineItem dataclasses
         - src/receipts/sidecar.py   -- .amount.json fallback (last resort)
         - src/receipts/parsers/     -- jane, costco, generic
@@ -1373,7 +1011,7 @@ stages:
         - Field values escaped with pdf_string() before writing
 
         ### Font-Size Migration
-        (confirm CLAIM_FONT_SIZES in claims/forms.py; DEFAULT_FONT_SIZES = {} in core)
+        (confirm CLAIM_FONT_SIZES in claims/forms.py; DEFAULT_FONT_SIZES absent from core)
 
         ### Test / Lint Status
         (from verify-results.json)

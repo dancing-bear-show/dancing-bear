@@ -75,7 +75,7 @@ always confirm against the live list before presenting an invocation:
 | **mail-filter-apply** | `workflows/mail/mail-filter-apply.yaml` | Review unified filter config, plan per provider, human sign-off, apply to Gmail + Outlook | `profile`, `dry_run` |
 | **calendar-sync** | `workflows/calendar/calendar-sync.yaml` | Gather Outlook events, generate a schedule plan, human review, apply | `days`, `profile` |
 | **ios-reorg** | `workflows/ios-reorg.yaml` | iPhone Home Screen reorganization: export layout, merge folders, apply | `device_label`, `keep` |
-| **pdffill-domain-build** | `workflows/code/pdffill-domain-build.yaml` | Design and implement the `src/pdffill/` PDF form-filling domain | `real_pdf`, `run_qlty` |
+| **forms-domain-build** | `workflows/code/forms-domain-build.yaml` | Design and implement `src/forms/`: spec-driven AcroForm toolkit (inspect/preflight/validate/build) | `run_qlty`, `include_inject`, `parity_manifest`, `pr_base` |
 
 ### Demos
 
