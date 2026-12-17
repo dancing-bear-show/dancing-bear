@@ -216,7 +216,7 @@ def _stage_backup(p: _Paths) -> str:
     restore = _private_temp(p.out)
     try:
         _copy_private(p.bak, restore)
-    except OSError:
+    except BaseException:  # clean up on any exit incl. KeyboardInterrupt, then re-raise
         _remove(restore)
         raise
     return restore

@@ -525,6 +525,28 @@ class TestWriteFailures(BuildCase):
         self.rewrite_fill(fx)
         self.assertEqual(self.post(fx).rc, 0)  # the surviving pair is still a consistent, valid one
 
+    def test_interrupt_while_staging_the_restore_copy_leaves_no_temp_file(self):
+        from forms import build as build_module
+
+        fx = self.fixture("flat")
+        self.build(fx)
+        self.rewrite_fill(fx, member_name="Never")
+        real = build_module._copy_private
+        calls: list[str] = []
+
+        def interrupt_on_restore(src: str, dst: str) -> None:
+            calls.append(dst)
+            if os.path.basename(dst).startswith(f"{fx.out().name}.tmp-"):
+                raise KeyboardInterrupt  # the restore temp is the only tmp-named copy target
+            real(src, dst)
+
+        with mock.patch.object(build_module, "_copy_private", side_effect=interrupt_on_restore):
+            with self.assertRaises(KeyboardInterrupt):
+                self.api(fx)
+        self.assertTrue(calls, "the restore copy was never attempted")
+        leftovers = [n for n in os.listdir(fx.root) if ".tmp-" in n]
+        self.assertEqual(leftovers, [])
+
     def test_failure_replacing_the_sidecar_restores_the_previous_output(self):
         fx = self.fixture("flat")
         self.build(fx)
