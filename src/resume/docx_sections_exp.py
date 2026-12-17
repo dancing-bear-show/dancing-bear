@@ -15,7 +15,7 @@ from typing import Any
 
 from .docx_header import DATES_RIGHT_LAYOUT, HeaderRenderer
 from .docx_list_sections import ListSectionRenderer
-from .render_config import HeaderLineConfig
+from .render_config import HeaderLineConfig, config_flag
 from .schema import ExperienceEntry, PriorityItem, Resume
 
 _logger = logging.getLogger(__name__)
@@ -86,8 +86,8 @@ class _ExperienceRenderOpts:
             recent_max_bullets=int(cfg.get("recent_max_bullets", max_bullets)),
             prior_max_bullets=int(cfg.get("prior_max_bullets", max_bullets)),
             header_layout=layout,
-            abbreviate_months=bool(cfg.get("abbreviate_months", False)),
-            bullet_hanging_indent=bool(cfg.get("bullet_hanging_indent", False)),
+            abbreviate_months=config_flag(cfg, "abbreviate_months", False),
+            bullet_hanging_indent=config_flag(cfg, "bullet_hanging_indent", False),
             role_space_before_pt=float(cfg.get("role_space_before_pt", 0) or 0),
         )
 

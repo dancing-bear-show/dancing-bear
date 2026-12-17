@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from .docx_bullets import BulletRenderer
 from .docx_styles import TextFormatter
+from .render_config import config_flag
 from .schema import _Item
 
 if TYPE_CHECKING:
@@ -185,7 +186,7 @@ class ListSectionRenderer:
         ]
 
         if lines:
-            if not cfg.get("bullets", True):
+            if not config_flag(cfg, "bullets", True):
                 _logger.warning(
                     "section config sets 'bullets: false', which is no longer "
                     "honoured: list items always render as one bullet per line. "

@@ -5,8 +5,26 @@ Reduces parameter count by grouping related rendering options.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
+
+from core.coerce import coerce_bool
+
+
+def config_flag(cfg: Mapping[str, Any], key: str, default: bool) -> bool:
+    """Read an on/off template setting, honouring quoted YAML strings.
+
+    ``bool("false")`` is True, so a template that wrote ``bullets: "false"``
+    switched the option on. Strings now go through ``coerce_bool``:
+    true/false, yes/no, on/off and 1/0 in any case, with an unrecognised string
+    falling back to ``default``. Every other value keeps plain truthiness, so a
+    YAML ``true``/``false``, a missing key or an explicit null behave as before.
+    """
+    value = cfg.get(key, default)
+    if isinstance(value, str):
+        return coerce_bool(value, default)
+    return bool(value)
 
 
 @dataclass

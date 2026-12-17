@@ -33,7 +33,7 @@ from .docx_styles import (
     _parse_hex_color,
     _tight_paragraph,
 )
-from .render_config import CenteredHeaderLineStyle, IndentedRunStyle
+from .render_config import CenteredHeaderLineStyle, IndentedRunStyle, config_flag
 from .schema import ExperienceEntry, Presentation, PriorityItem, Project, Resume, _Item
 
 
@@ -378,7 +378,7 @@ class SidebarResumeWriter(ResumeWriterBase):
         #     usable) which the template never asked for, while the documented
         #     column defaults total 7.5". Measuring there would reject the
         #     shipped defaults, so fall back to the documented width.
-        if self.page_cfg.get("compact"):
+        if config_flag(self.page_cfg, "compact", False):
             usable = _usable_width_in(self.doc)
         else:
             usable = max(_usable_width_in(self.doc), _DEFAULT_USABLE_WIDTH_IN)
