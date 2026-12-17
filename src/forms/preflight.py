@@ -125,6 +125,32 @@ def _worst_fits(item: Resolved, worst: list[tuple[str | None, str]]) -> bool:
     return _line_fits(text, item.info.width, field.font)
 
 
+def _warn_no_max_len(report: Report, item: Resolved, seen: set[str]) -> None:
+    """W_NO_MAX_LEN once per spec field (table rows share one key)."""
+    field = item.expanded.field
+    table = item.expanded.table
+    spec_key = field.name if table is None else f"{table}.{field.name}"
+    if spec_key not in seen:
+        seen.add(spec_key)
+        report.add("warn", "W_NO_MAX_LEN", spec_key)
+
+
+def _report_overflow(report: Report, item: Resolved) -> None:
+    field = item.expanded.field
+    extra = {}
+    if field.kind == "text":
+        extra["fit"] = max_fitting_len(field, item.info.width)
+    report.add(
+        "error",
+        "E_OVERFLOW",
+        item.expanded.key,
+        pdf=item.info.name,
+        width=round(item.info.width, 1),
+        font=field.font,
+        **extra,
+    )
+
+
 def _check_overflow(report: Report, resolution: Resolution) -> None:
     no_max_len: set[str] = set()
     for item in resolution.resolved:
@@ -133,24 +159,9 @@ def _check_overflow(report: Report, resolution: Resolution) -> None:
             continue
         worst = worst_case(field)
         if not worst:
-            table = item.expanded.table
-            spec_key = field.name if table is None else f"{table}.{field.name}"
-            if spec_key not in no_max_len:
-                no_max_len.add(spec_key)
-                report.add("warn", "W_NO_MAX_LEN", spec_key)
+            _warn_no_max_len(report, item, no_max_len)
         elif not _worst_fits(item, worst):
-            extra = {}
-            if field.kind == "text":
-                extra["fit"] = max_fitting_len(field, item.info.width)
-            report.add(
-                "error",
-                "E_OVERFLOW",
-                item.expanded.key,
-                pdf=item.info.name,
-                width=round(item.info.width, 1),
-                font=field.font,
-                **extra,
-            )
+            _report_overflow(report, item)
 
 
 def _drift(report: Report, resolution: Resolution, retyped: set[str]) -> None:

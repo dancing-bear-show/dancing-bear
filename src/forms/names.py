@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from .inspect import FieldInfo
 from .report import Finding, Report
-from .spec import DATE_PARTS, MONEY_SPLIT_PARTS, FieldSpec, FormSpec, MatchMode
+from .spec import DATE_PARTS, MONEY_SPLIT_PARTS, FieldSpec, FormSpec, MatchMode, TableSpec
 
 _PLACEHOLDER = re.compile(r"\{([a-z]+)(?::0([1-9]))?\}")
 _KNOWN = ("n", "i", "part", "f")
@@ -180,6 +180,18 @@ def _expand_field(field: FieldSpec, slot: _Slot) -> list[Expanded]:
     return [entry(base_key, pdf_for(pattern))]
 
 
+def _expand_table(table: TableSpec) -> list[Expanded]:
+    out: list[Expanded] = []
+    for idx in range(table.slots):
+        for col in table.row.values():
+            f_value = None
+            if col.base is not None and table.stride is not None:
+                f_value = col.base + table.stride * idx
+            slot = _Slot(table.name, idx + 1, idx + 1, idx, f_value, table.n_omit_first)
+            out.extend(_expand_field(col, slot))
+    return out
+
+
 def expand(spec: FormSpec) -> list[Expanded]:
     """Expand fields, table slots, parts and per-option pdf; deterministic order."""
     out: list[Expanded] = []
@@ -187,13 +199,7 @@ def expand(spec: FormSpec) -> list[Expanded]:
     for field in spec.fields.values():
         out.extend(_expand_field(field, top))
     for table in spec.tables.values():
-        for idx in range(table.slots):
-            for col in table.row.values():
-                f_value = None
-                if col.base is not None and table.stride is not None:
-                    f_value = col.base + table.stride * idx
-                slot = _Slot(table.name, idx + 1, idx + 1, idx, f_value, table.n_omit_first)
-                out.extend(_expand_field(col, slot))
+        out.extend(_expand_table(table))
     return out
 
 
@@ -246,6 +252,38 @@ def by_key(resolution: Resolution) -> dict[str, list[Resolved]]:
     return out
 
 
+def _checkbox_slot(value_key: str, items: list[Resolved]) -> ChoiceSlot:
+    field = items[0].expanded.field
+    option = ChoiceOption(
+        key=value_key,
+        option="true",
+        label=field.label,
+        on=field.on,
+        candidates=tuple(r.info for r in items),
+    )
+    return ChoiceSlot(value_key, field, (option,))
+
+
+def _choice_options(value_key: str, field: FieldSpec, items: list[Resolved]) -> list[ChoiceOption]:
+    options: list[ChoiceOption] = []
+    group = tuple(r.info for r in items if r.expanded.option is None)
+    for opt, spec_opt in (field.options or {}).items():
+        own = tuple(r.info for r in items if r.expanded.option == opt)
+        cands = own if spec_opt.pdf else group
+        if not cands:
+            continue
+        options.append(
+            ChoiceOption(
+                key=f"{value_key}.{opt}",
+                option=opt,
+                label=spec_opt.label,
+                on=spec_opt.on,
+                candidates=cands,
+            )
+        )
+    return options
+
+
 def choice_slots(resolution: Resolution) -> list[ChoiceSlot]:
     """Every choice/checkbox value slot whose widgets resolved, in expansion order."""
     grouped: dict[str, list[Resolved]] = {}
@@ -256,30 +294,8 @@ def choice_slots(resolution: Resolution) -> list[ChoiceSlot]:
     for value_key, items in grouped.items():
         field = items[0].expanded.field
         if field.kind == "checkbox":
-            option = ChoiceOption(
-                key=value_key,
-                option="true",
-                label=field.label,
-                on=field.on,
-                candidates=tuple(r.info for r in items),
-            )
-            slots.append(ChoiceSlot(value_key, field, (option,)))
-            continue
-        options: list[ChoiceOption] = []
-        group = tuple(r.info for r in items if r.expanded.option is None)
-        for opt, spec_opt in (field.options or {}).items():
-            own = tuple(r.info for r in items if r.expanded.option == opt)
-            cands = own if spec_opt.pdf else group
-            if not cands:
-                continue
-            options.append(
-                ChoiceOption(
-                    key=f"{value_key}.{opt}",
-                    option=opt,
-                    label=spec_opt.label,
-                    on=spec_opt.on,
-                    candidates=cands,
-                )
-            )
-        slots.append(ChoiceSlot(value_key, field, tuple(options)))
+            slots.append(_checkbox_slot(value_key, items))
+        else:
+            options = _choice_options(value_key, field, items)
+            slots.append(ChoiceSlot(value_key, field, tuple(options)))
     return slots

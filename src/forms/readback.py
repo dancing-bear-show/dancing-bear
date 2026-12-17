@@ -130,6 +130,38 @@ def _check_write(report: Report, planned: PlannedWrite, actual: str, font: float
         )
 
 
+def _check_xref_drift(
+    report: Report, template_fields: list[FieldInfo], out: pymupdf.Document
+) -> None:
+    out_by_xref = {info.xref: info for info in list_fields_doc(out)}
+    for info in template_fields:
+        got = out_by_xref.get(info.xref)
+        if got is None or got.name != info.name:
+            report.add("error", "E_XREF_DRIFT", info.name, xref=info.xref)
+
+
+def _check_planned(
+    report: Report, writes: list[PlannedWrite], values: dict[int, str], sizes: dict[int, float]
+) -> None:
+    for planned in writes:
+        if planned.info.xref not in values:
+            continue
+        # fit is judged at the larger of the spec font and the font the output actually carries
+        font = max(sizes.get(planned.info.xref, 0.0), float(planned.op.font))
+        _check_write(report, planned, values[planned.info.xref], font)
+
+
+def _check_unmapped(report: Report, unmapped: list[FieldInfo], values: dict[int, str]) -> None:
+    """Widgets the spec does not map must still be empty in the output."""
+    for info in unmapped:
+        actual = values.get(info.xref)
+        if actual is None:
+            continue
+        empty = actual == "Off" if info.type in _BUTTONS else actual == ""
+        if not empty:
+            report.add("error", "E_STALE_VALUE", info.name, pdf=info.name)
+
+
 def _check_widgets(
     report: Report,
     spec: FormSpec,
@@ -138,11 +170,7 @@ def _check_widgets(
     template_fields: list[FieldInfo],
     out: pymupdf.Document,
 ) -> None:
-    out_by_xref = {info.xref: info for info in list_fields_doc(out)}
-    for info in template_fields:
-        got = out_by_xref.get(info.xref)
-        if got is None or got.name != info.name:
-            report.add("error", "E_XREF_DRIFT", info.name, xref=info.xref)
+    _check_xref_drift(report, template_fields, out)
     resolution = resolve(spec, template_fields)
     bindings, _label_findings = bind_choices(tdoc, choice_slots(resolution))
     plan = plan_writes(fill, resolution, bindings)
@@ -151,19 +179,8 @@ def _check_widgets(
     planned_infos = [p.info for p in plan.writes]
     values = read_field_values(out, planned_infos + resolution.unmapped)
     sizes = _out_font_sizes(out)
-    for planned in plan.writes:
-        if planned.info.xref not in values:
-            continue
-        # fit is judged at the larger of the spec font and the font the output actually carries
-        font = max(sizes.get(planned.info.xref, 0.0), float(planned.op.font))
-        _check_write(report, planned, values[planned.info.xref], font)
-    for info in resolution.unmapped:
-        actual = values.get(info.xref)
-        if actual is None:
-            continue
-        empty = actual == "Off" if info.type in _BUTTONS else actual == ""
-        if not empty:
-            report.add("error", "E_STALE_VALUE", info.name, pdf=info.name)
+    _check_planned(report, plan.writes, values, sizes)
+    _check_unmapped(report, resolution.unmapped, values)
     report.checked += len(plan.writes) + len(resolution.unmapped)
 
 
