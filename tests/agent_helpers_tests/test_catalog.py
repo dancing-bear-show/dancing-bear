@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from unittest import mock
 
-from agent_helpers import test_catalog as tc
+from agent_helpers import catalog as tc
 from tests.agent_helpers_tests.helpers import run_json, run_main
 
 SHA = "a" * 40

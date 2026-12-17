@@ -18,10 +18,10 @@ from core.cli_errors import ExitCode
 from core.cli_framework import CLIApp
 from core.cli_output import emit_one, emit_rows
 
+from . import catalog as _catalog
 from . import findings as _findings
 from . import git_ops as _git_ops
 from . import patch as _patch
-from . import test_catalog as _catalog
 from . import validate as _validate
 from .checks import TOOL_CHOICES, CheckResult, run_check
 from .meta import META
