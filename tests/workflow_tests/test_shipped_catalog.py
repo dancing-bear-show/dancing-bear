@@ -628,7 +628,8 @@ class TestValidateKindContractFits(unittest.TestCase):
     def test_validate_stages_declare_a_validation_block(self) -> None:
         """A validate stage with no validation.criteria renders no criteria.
 
-        Its prompt shows ``## Strategy: unknown`` and an empty criteria list.
+        Its prompt has no Criteria section, and with no validation block at
+        all it also reads ``## Strategy: unknown``.
         """
         grandfathered = _baseline()["validate_stage_missing_validation_block"]
         offenders: list[str] = []
@@ -640,9 +641,8 @@ class TestValidateKindContractFits(unittest.TestCase):
             offenders,
             [],
             "kind:validate stages declare no validation.criteria. Their "
-            "prompts (workflow/dispatch.py's _validate) render "
-            "`## Strategy: unknown` and no criteria, so the only contract is "
-            "the description. Add validation.criteria, or use kind:execute:\n  "
+            "prompts (workflow/dispatch.py's _validate) render no Criteria "
+            "section, so the only contract is the description. Add validation.criteria, or use kind:execute:\n  "
             + "\n  ".join(offenders),
         )
 

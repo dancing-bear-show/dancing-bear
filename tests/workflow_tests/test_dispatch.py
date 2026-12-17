@@ -319,6 +319,31 @@ class TestBuildAgentPromptValidate(unittest.TestCase):
         self.assertNotIn("## Task", prompt)
         self.assertIn("## Criteria", prompt)
 
+    def _validate_fan_out_prompt(self, description: str) -> str:
+        from workflow.models import FanOutSpec
+
+        stage = make_stage_spec(
+            name="scan-x",
+            kind=StageKind.validate,
+            description=description,
+            validation=make_validation_spec(strategy="unit", criteria=("c1",)),
+            fan_out=FanOutSpec(source="dispatch", field="items", key="index"),
+        )
+        return build_agent_prompt(make_resolved_stage(spec=stage, index=4), "wf", "/ws")
+
+    def test_fan_out_note_follows_the_task(self) -> None:
+        prompt = self._validate_fan_out_prompt("Check group {index}.")
+        self.assertIn("Check group {index}.", prompt)
+        self.assertLess(prompt.index("## Task"), prompt.index("## Fan-out"))
+        self.assertIn("/stages/004-scan-x-{fan_out_index}.json", prompt)
+
+    def test_fan_out_note_renders_without_a_description(self) -> None:
+        """The per-item result path needs the note even when there is no Task."""
+        prompt = self._validate_fan_out_prompt("")
+        self.assertNotIn("## Task", prompt)
+        self.assertEqual(prompt.count("## Fan-out"), 1)
+        self.assertIn("/stages/004-scan-x-{fan_out_index}.json", prompt)
+
 
 # ---------------------------------------------------------------------------
 # build_agent_prompt — returns non-empty string

@@ -441,6 +441,9 @@ def _validate(stage: ResolvedStage, wf: str, ws: str) -> str:
     ]
     if stage.spec.description.strip():
         lines += _task_section(stage, ws)
+    else:
+        # The per-item result path still needs explaining without a Task.
+        lines += _fan_out_section(stage)
     if spec and spec.criteria:
         lines += _section("Criteria", [_resolve_ws(c, ws) for c in spec.criteria])
     if spec and spec.domain_rules:
