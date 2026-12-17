@@ -105,12 +105,38 @@ class _Paths:
         )
 
 
-def _refuse_alias(spec: FormSpec, fill: FillFile, out_path: str) -> None:
-    if not os.path.exists(out_path):
-        return
+def _written_paths(out_path: str) -> set[str]:
+    """Every path a build of ``out_path`` may write or replace, resolved."""
+    names = [out_path, f"{out_path}.bak", f"{out_path}.failed"]
+    return {os.path.realpath(n) for n in (*names, *map(sidecar_path, names))}
+
+
+def _inside_render_dir(candidate: str, render_dir: str | None) -> bool:
+    """True for a ``.png`` under ``render_dir``: the only files render writes."""
+    if not render_dir or not candidate.lower().endswith(".png"):
+        return False
+    root = os.path.join(os.path.realpath(render_dir), "")
+    return os.path.realpath(candidate).startswith(root)
+
+
+def _same_file(candidate: str, out_path: str) -> bool:
+    """Existing ``candidate`` is the (hard- or symlinked) ``out_path``."""
+    return os.path.exists(out_path) and os.path.samefile(candidate, out_path)
+
+
+def _refuse_alias(
+    spec: FormSpec, fill: FillFile, out_path: str, render_dir: str | None = None
+) -> None:
+    """Refuse when an input is any file this build writes or replaces."""
     inputs = [spec.template_abspath(), spec.source_path, fill.source_path, *fill.attachment_paths()]
-    for candidate in inputs:
-        if candidate and os.path.exists(candidate) and os.path.samefile(candidate, out_path):
+    written = _written_paths(out_path)
+    for candidate in filter(None, inputs):
+        aliased = (
+            os.path.realpath(candidate) in written
+            or _inside_render_dir(candidate, render_dir)
+            or (os.path.exists(candidate) and _same_file(candidate, out_path))
+        )
+        if aliased:
             raise UsageError("--out names an input file (template, spec, fill or attachment)")
 
 
@@ -308,7 +334,7 @@ def build(
     render_dir: str | None = None,
 ) -> BuildResult:
     """spec.md E.build; see the module docstring for the sequence."""
-    _refuse_alias(spec, fill, out_path)
+    _refuse_alias(spec, fill, out_path, render_dir)
     report = Report("build")
     result = BuildResult(out_path, sidecar_path(out_path), report, False, 0, None)
     report.extend(preflight(spec, strict=strict))

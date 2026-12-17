@@ -12,6 +12,7 @@ from unittest import mock
 
 import pymupdf
 
+from core.cli_errors import UsageError
 from core.fileutil import file_sha256
 from forms.build import BuildResult
 from forms.build import build as build_api
@@ -660,14 +661,40 @@ class TestOutAliasing(BuildCase):
         self.assertEqual(result.rc, 2)
         self.assertEqual(fx.pdf.read_bytes(), before)
 
+    def fill_copy(self, fx: Fixture, path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(fx.fill.read_bytes())
+        return path
+
+    def test_an_input_that_is_a_derived_output_path_is_refused(self):
+        fx = self.fixture("flat")
+        out = fx.root / "mine.pdf"
+        for suffix in (".bak", ".failed", ".forms.json", ".bak.forms.json", ".failed.forms.json"):
+            with self.subTest(suffix):
+                alias = self.fill_copy(fx, fx.root / f"mine.pdf{suffix}")
+                before = alias.read_bytes()
+                with self.assertRaises(UsageError):
+                    build_api(load_spec(fx.spec), load_fill(str(alias)), str(out))
+                self.assertEqual(alias.read_bytes(), before)
+                self.assertFalse(out.exists())
+                alias.unlink()
+
+    def test_an_input_that_is_a_render_png_is_refused(self):
+        fx = self.fixture("flat")
+        pngs = fx.root / "pngs"
+        alias = self.fill_copy(fx, pngs / "field-1.png")
+        with self.assertRaises(UsageError):
+            build_api(
+                load_spec(fx.spec), load_fill(str(alias)), str(fx.out()), render_dir=str(pngs)
+            )
+        self.assertFalse(fx.out().exists())
+
     def test_a_distinct_existing_output_is_not_an_alias(self):
         fx = self.fixture("flat")
         self.assertEqual(self.build(fx).rc, 0)
         self.assertEqual(self.build(fx).rc, 0)
 
     def test_api_raises_usage_error(self):
-        from core.cli_errors import UsageError
-
         fx = self.fixture("flat")
         with self.assertRaises(UsageError):
             self.api(fx, out=fx.pdf)
