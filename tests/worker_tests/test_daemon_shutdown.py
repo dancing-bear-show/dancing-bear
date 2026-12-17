@@ -211,16 +211,22 @@ class TestStopSignals(_ShutdownTestBase):
     def test_run_daemon_exits_on_event_and_restores_handlers(self) -> None:
         runner = _make_runner(self.root, interval=30.0, shutdown_grace=0.1)
         during: list[object] = []
+        setter = threading.Timer(0.05, runner.stop_event.set)
+        self.addCleanup(setter.cancel)
 
+        # Arm the stop timer from inside the first tick, not before run_daemon.
+        # Armed up front, a slow runner could reach the loop after the event
+        # was already set, exit without ticking, and leave `during` empty.
+        # Armed here, it still fires during the 30s sleep, so the elapsed-time
+        # check below still proves the sleep wakes on stop.
         def _tick() -> int:
             during.append(signal.getsignal(signal.SIGTERM))
             during.append(signal.getsignal(signal.SIGINT))
+            if setter.ident is None:  # not started yet
+                setter.start()
             return 0
 
-        setter = threading.Timer(0.05, runner.stop_event.set)
-        self.addCleanup(setter.cancel)
         with patch.object(runner, "tick", side_effect=_tick):
-            setter.start()
             started = time.monotonic()
             self.assertEqual(runner.run_daemon(), 0)
         self.assertLess(time.monotonic() - started, 5.0, "sleep did not wake on stop")
