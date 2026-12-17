@@ -11,10 +11,16 @@ import contextlib
 import dataclasses
 import io
 import json
+import os
+import tempfile
 import unittest
 from datetime import timedelta
+from pathlib import Path
 from unittest import mock
 
+import yaml
+
+from core.cli_errors import ExitCode
 from telemetry.agentic import build_agentic_capsule
 from telemetry.cli_sessions import main
 from telemetry.insights import BlameRow, CompareRow, TipRow
@@ -156,6 +162,29 @@ class TestBlameCommand(_CliCase):
         self.assertEqual(out.getvalue(), "")
         self.assertIn("rules file not found", err.getvalue())
 
+    def test_rules_path_failures_exit_not_found(self):
+        self.write_usage()
+        for label, rules in (
+            ("missing", "/nonexistent/rules.yaml"),
+            ("directory", "."),
+            ("empty", ""),
+        ):
+            with self.subTest(case=label):
+                rc, out, err = self.run_cli(["blame", "--rules", rules], with_rules=False)
+                self.assertEqual(rc, int(ExitCode.NOT_FOUND))
+                self.assertEqual(out, "")
+                self.assertIn("rules file not found", err)
+
+    def test_tilde_rules_path_is_expanded_for_load(self):
+        self.write_usage()
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        Path(home, "rules.yaml").write_text(yaml.safe_dump(RULES))
+        with mock.patch.dict(os.environ, {"HOME": home}):
+            rows = self.run_json(["blame", "--rules", "~/rules.yaml"], with_rules=False)
+        bash = {r["key"]: r for r in rows}["Bash"]
+        # Custom rules mark the cat/grep calls avoidable; DEFAULT_RULES would not.
+        self.assertEqual(bash["avoidable_calls"], 3)
+
     def test_by_outside_choices_exits_2(self):
         with self.assertRaises(SystemExit) as ctx, contextlib.redirect_stderr(io.StringIO()):
             main(["blame", "--by", "model", "--projects-dir", str(self.projects_dir)])
@@ -196,8 +225,13 @@ class TestTipsCommand(_CliCase):
         rc, out, err = self.run_cli(
             ["tips", "--rules", "/nonexistent/rules.yaml"], with_rules=False
         )
-        self.assertNotEqual(rc, 0)
+        self.assertEqual(rc, int(ExitCode.NOT_FOUND))
         self.assertEqual(out, "")
+        self.assertIn("rules file not found", err)
+
+    def test_directory_rules_path_is_not_found_not_a_crash(self):
+        rc, _, err = self.run_cli(["tips", "--rules", "."], with_rules=False)
+        self.assertEqual(rc, int(ExitCode.NOT_FOUND))
         self.assertIn("rules file not found", err)
 
 

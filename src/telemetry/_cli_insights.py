@@ -10,7 +10,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from core.cli_errors import CLIError
+from core.cli_errors import CLIError, ExitCode
 from core.cli_output import emit_rows
 from core.date_utils import now_utc
 from telemetry.insights import (
@@ -64,9 +64,12 @@ def _load_rules_checked(rules_path: str | None) -> dict[str, Any]:
     """Load rules; an explicit path that does not exist is an error."""
     from telemetry.rules import load_rules
 
-    if rules_path is not None and not Path(rules_path).expanduser().exists():
-        raise CLIError(f"rules file not found: {rules_path}")
-    return load_rules(rules_path)
+    if rules_path is None:
+        return load_rules(None)
+    path = Path(rules_path).expanduser()
+    if not path.is_file():
+        raise CLIError(f"rules file not found: {rules_path}", ExitCode.NOT_FOUND)
+    return load_rules(path)
 
 
 def _provider(projects_dir: str | None) -> TranscriptProvider:

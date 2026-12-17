@@ -373,6 +373,8 @@ class TranscriptProvider:
         call is in *billed*; the call's cost is split evenly across its distinct
         tool_use ids and written to ``cost_usd``. A tool_use without a message
         key cannot be matched to a call: it is kept as is, not deduplicated.
+        A tool_use without an id has nothing to deduplicate on, so each one is
+        kept and counted in the split.
         """
         call_cost = {
             key: e.cost_usd or 0.0
@@ -381,15 +383,16 @@ class TranscriptProvider:
         }
         kept: list[SessionEvent] = []
         per_call: dict[MessageKey, list[SessionEvent]] = {}
-        seen: set[tuple[MessageKey, str | None]] = set()
+        seen: set[tuple[MessageKey, str]] = set()
         for e in events:
             if e.event_type != "tool_use":
                 continue
             key = message_key(e.message_id, e.request_id)
             if key is None:
                 kept.append(e)
-            elif key in call_cost and (key, e.tool_use_id) not in seen:
-                seen.add((key, e.tool_use_id))
+            elif key in call_cost and (e.tool_use_id is None or (key, e.tool_use_id) not in seen):
+                if e.tool_use_id is not None:
+                    seen.add((key, e.tool_use_id))
                 per_call.setdefault(key, []).append(e)
                 kept.append(e)
         for key, tools in per_call.items():

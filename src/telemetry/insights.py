@@ -24,6 +24,10 @@ MISSING_KEY: str = "(none)"
 
 _WORKTREE_MARKER = "//claude/worktrees/"
 _WORKFLOW_FLAG = "--workflow"
+_WORKFLOW_PROGRAM = "workflow"
+_SEPARATOR_CHARS = frozenset("();<>|&")
+# `workflow run` options that consume the next token (see `./bin/workflow run --help`).
+_RUN_VALUE_FLAGS = frozenset({"--workspace", "--params", "--run-id", "--format", "-f"})
 
 _KeyedEvents = list[tuple[str, SessionEvent]]
 
@@ -68,9 +72,14 @@ class CompareRow:
 
 
 def _split_words(text: str) -> list[str] | None:
-    """Return shell-style tokens of *text*, or None when it cannot be tokenised."""
+    """Return shell-style tokens of *text*, or None when it cannot be tokenised.
+
+    Shell operators (``;``, ``&&``, ``|`` ...) come back as their own tokens.
+    """
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
     try:
-        return shlex.split(text)
+        return list(lexer)
     except ValueError:
         return None
 
@@ -85,13 +94,65 @@ def _skill_workflow(tokens: list[str]) -> str | None:
     return None
 
 
-def _bash_workflow(tokens: list[str]) -> str | None:
-    """Return X from ``<path>/workflow run X`` in *tokens*."""
-    for i, tok in enumerate(tokens[:-2]):
-        if Path(tok).name == "workflow" and tokens[i + 1] == "run":
-            target = tokens[i + 2]
-            return None if target.startswith("-") else target
+def _is_separator(tok: str) -> bool:
+    return all(c in _SEPARATOR_CHARS for c in tok)
+
+
+def _is_assignment(tok: str) -> bool:
+    name, eq, _ = tok.partition("=")
+    return bool(eq) and name.isidentifier()
+
+
+def _simple_commands(tokens: list[str]) -> list[list[str]]:
+    """Split *tokens* at shell operators; drop leading ``VAR=value`` words."""
+    commands: list[list[str]] = []
+    current: list[str] = []
+    for tok in [*tokens, ";"]:
+        if _is_separator(tok):
+            if current:
+                commands.append(current)
+            current = []
+        elif current or not _is_assignment(tok):
+            current.append(tok)
+    return commands
+
+
+def _run_target(args: list[str]) -> str | None:
+    """Return the first positional of ``workflow run`` args, skipping flags and their values."""
+    skip_value = False
+    for tok in args:
+        if skip_value:
+            skip_value = False
+        elif tok in _RUN_VALUE_FLAGS:
+            skip_value = True
+        elif not tok.startswith("-"):
+            return tok
     return None
+
+
+def _bash_workflow(tokens: list[str]) -> str | None:
+    """Return X from a ``<path>/workflow run X`` command in *tokens*.
+
+    Only a command word counts: ``echo workflow run foo`` names no workflow.
+    """
+    for cmd in _simple_commands(tokens):
+        if len(cmd) >= 3 and Path(cmd[0]).name == _WORKFLOW_PROGRAM and cmd[1] == "run":
+            target = _run_target(cmd[2:])
+            if target:
+                return target
+    return None
+
+
+def _label_source(evt: SessionEvent) -> tuple[Callable[[list[str]], str | None], str] | None:
+    """Return (finder, text) for a tool_use that can carry a workflow label."""
+    inp = evt.tool_input or {}
+    if evt.tool_name == "Skill":
+        finder, text = _skill_workflow, inp.get("args")
+    elif evt.tool_name == "Bash":
+        finder, text = _bash_workflow, inp.get("command")
+    else:
+        return None
+    return (finder, text) if isinstance(text, str) else None
 
 
 def workflow_name(evt: SessionEvent) -> str | None:
@@ -100,18 +161,22 @@ def workflow_name(evt: SessionEvent) -> str | None:
     Reads Skill args (``--workflow X``) and Bash commands
     (``./bin/workflow run X``); the label is ``Path(X).stem``.
     """
-    inp = evt.tool_input or {}
-    if evt.tool_name == "Skill":
-        finder, text = _skill_workflow, inp.get("args")
-    elif evt.tool_name == "Bash":
-        finder, text = _bash_workflow, inp.get("command")
-    else:
+    source = _label_source(evt)
+    if source is None:
         return None
-    if not isinstance(text, str):
-        return None
+    finder, text = source
     tokens = _split_words(text)
     target = finder(tokens) if tokens else None
     return Path(target).stem if target else None
+
+
+def _unparseable_workflow_call(evt: SessionEvent) -> bool:
+    """True when a tool_use mentions a workflow but its text cannot be tokenised."""
+    source = _label_source(evt)
+    if source is None:
+        return False
+    text = source[1]
+    return _WORKFLOW_PROGRAM in text and _split_words(text) is None
 
 
 def repo_key(project_path: str) -> str:
@@ -134,11 +199,18 @@ def _keys_by_repo(session: BilledSession, since: datetime) -> _KeyedEvents:
 
 
 def _keys_by_workflow(session: BilledSession, since: datetime) -> _KeyedEvents:
-    """Attribute each tool_use to the latest workflow named at or before it."""
+    """Attribute each tool_use to the latest workflow named at or before it.
+
+    A workflow call whose text cannot be tokenised ends the previous label
+    rather than inheriting it: its true workflow is unknown.
+    """
     active = MISSING_KEY
     labels: dict[int, str] = {}
     for e in session.events:
-        active = workflow_name(e) or active
+        if _unparseable_workflow_call(e):
+            active = MISSING_KEY
+        else:
+            active = workflow_name(e) or active
         labels[id(e)] = active
     return [(labels.get(id(e), MISSING_KEY), e) for e in _window_tools(session, since)]
 

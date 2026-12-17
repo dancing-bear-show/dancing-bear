@@ -89,7 +89,7 @@ class TestGetBilledSessions(TempProjectsDirMixin, unittest.TestCase):
         self.assertEqual(session.project_path, "/Users/me/project")
         event_ids = {id(e) for e in session.events}
         self.assertTrue(session.billed_events)
-        self.assertTrue({id(e) for e in session.billed_events} <= event_ids)
+        self.assertLessEqual({id(e) for e in session.billed_events}, event_ids)
 
     def test_events_hold_full_list_while_billed_events_hold_one_api_call(self):
         self._write_turn()
@@ -139,6 +139,39 @@ class TestGetBilledSessions(TempProjectsDirMixin, unittest.TestCase):
         self.assertEqual(len(tools), 2)
         apis = [e for s in sessions for e in _billed(s, "api_request")]
         self.assertEqual(sorted(e.cost_usd for e in tools), sorted(e.cost_usd for e in apis))
+
+    def test_id_less_tool_uses_in_one_call_are_each_counted(self):
+        records = block_turn_records(
+            session_id="sess-a",
+            at=NOW - timedelta(hours=1),
+            message_id="msg-1",
+            request_id="req-1",
+            blocks=[
+                make_tool_use_block("Read", "", {"file_path": "/a"}),
+                make_tool_use_block("Grep", "", {"pattern": "x"}),
+                make_tool_use_block("Edit", "t3", {"file_path": "/a"}),
+            ],
+        )
+        _write_jsonl(self.project_dir(PROJECT), "sess-a.jsonl", records)
+        [session] = self.provider.get_billed_sessions()
+        [api] = _billed(session, "api_request")
+        tools = _billed(session, "tool_use")
+        self.assertEqual(sorted(e.tool_name for e in tools), ["Edit", "Grep", "Read"])
+        for e in tools:
+            self.assertAlmostEqual(e.cost_usd, api.cost_usd / 3)
+
+    def test_repeated_tool_use_id_in_one_call_is_still_deduplicated(self):
+        block = make_tool_use_block("Read", "dup", {"file_path": "/a"})
+        records = block_turn_records(
+            session_id="sess-a",
+            at=NOW - timedelta(hours=1),
+            message_id="msg-1",
+            request_id="req-1",
+            blocks=[block, block],
+        )
+        _write_jsonl(self.project_dir(PROJECT), "sess-a.jsonl", records)
+        [session] = self.provider.get_billed_sessions()
+        self.assertEqual(len(_billed(session, "tool_use")), 1)
 
     def test_session_started_before_window_with_in_window_events_is_kept(self):
         since = NOW - timedelta(days=3)

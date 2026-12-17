@@ -8,6 +8,7 @@ import subprocess  # nosec B404 - fixed argv, no shell
 import sys
 import unittest
 from datetime import timedelta
+from pathlib import Path
 
 from telemetry.classify import ClassifyEngine
 from telemetry.insights import (
@@ -44,6 +45,7 @@ from tests.telemetry_tests.test_transcript_billed_sessions import (
 DAYS = 7
 SINCE = NOW - timedelta(days=DAYS)
 MAIN_PATH = "/Users/me/project"
+SRC_DIR = Path(__file__).resolve().parents[2] / "src"
 _SEQ = itertools.count(1)
 
 
@@ -156,6 +158,48 @@ class TestWorkflowName(unittest.TestCase):
     def test_unbalanced_quote_in_bash_command_returns_none(self):
         evt = tool_evt("Bash", {"command": 'echo "unterminated ./bin/workflow run x.yaml'})
         self.assertIsNone(workflow_name(evt))
+
+    def test_bash_workflow_run_flag_forms(self):
+        for command in (
+            "./bin/workflow run -- workflows/foo.yaml",
+            "./bin/workflow run --params a=b workflows/foo.yaml",
+            "./bin/workflow run --params a=b --params c=d workflows/foo.yaml --execute",
+            "./bin/workflow run --execute --run-id r1 --format json workflows/foo.yaml",
+            "./bin/workflow run -f json workflows/foo.yaml",
+            "./bin/workflow run --workspace /tmp/w -- workflows/foo.yaml",
+            "cd /repo && ./bin/workflow run workflows/foo.yaml",
+            "FOO=1 workflow run workflows/foo.yaml; echo done",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(workflow_name(tool_evt("Bash", {"command": command})), "foo")
+
+    def test_flag_value_is_not_taken_as_the_workflow(self):
+        evt = tool_evt("Bash", {"command": "./bin/workflow run --params a=b"})
+        self.assertIsNone(workflow_name(evt))
+
+    def test_workflow_text_that_is_not_a_command_is_not_a_workflow(self):
+        for command in (
+            "echo workflow run foo",
+            "grep 'workflow run foo.yaml' notes.md",
+            "echo hi | cat ./bin/workflow run foo.yaml",
+            "./bin/workflow list run foo",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(workflow_name(tool_evt("Bash", {"command": command})))
+
+    def test_unparseable_workflow_call_does_not_inherit_previous_label(self):
+        first = tool_evt("Bash", {"command": "./bin/workflow run workflows/alpha.yaml"})
+        broken = tool_evt("Bash", {"command": 'echo "oops && ./bin/workflow run beta.yaml'})
+        after = tool_evt("Read", {"file_path": "/a"})
+        rows = blame_rows([session([first, broken, after])], BASH_RULES, "workflow", SINCE)
+        self.assertEqual(by_key(rows)["alpha"].calls, 1)
+        self.assertEqual(by_key(rows)[MISSING_KEY].calls, 2)
+
+    def test_unparseable_unrelated_command_keeps_previous_label(self):
+        first = tool_evt("Bash", {"command": "./bin/workflow run workflows/alpha.yaml"})
+        broken = tool_evt("Bash", {"command": 'echo "unterminated'})
+        rows = blame_rows([session([first, broken])], BASH_RULES, "workflow", SINCE)
+        self.assertEqual(by_key(rows)["alpha"].calls, 2)
 
 
 class TestRepoKey(unittest.TestCase):
@@ -472,11 +516,13 @@ class TestRichFreeImports(unittest.TestCase):
 
     def _run(self, body: str) -> subprocess.CompletedProcess:
         code = "import sys\nsys.modules['rich'] = None\nsys.modules['textual'] = None\n" + body
+        # Pin the child to this checkout's src so a foreign PYTHONPATH cannot supply telemetry.
+        env = {**os.environ, "PYTHONPATH": str(SRC_DIR)}
         return subprocess.run(  # nosec B603 - fixed argv, no shell, interpreter is sys.executable
             [sys.executable, "-c", code],
             capture_output=True,
             text=True,
-            env=dict(os.environ),
+            env=env,
             timeout=60,
             check=False,
         )
@@ -489,6 +535,11 @@ class TestRichFreeImports(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertEqual(proc.stdout.strip(), "ok")
+
+    def test_child_imports_this_checkouts_telemetry(self):
+        proc = self._run("import telemetry.insights\nprint(telemetry.insights.__file__)\n")
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertTrue(proc.stdout.strip().startswith(str(SRC_DIR)), msg=proc.stdout)
 
     def test_blocking_rich_really_blocks_it(self):
         proc = self._run("import rich\n")
