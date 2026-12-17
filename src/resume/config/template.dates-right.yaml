@@ -1,6 +1,7 @@
 # Dark-friendly variant: right-aligned role dates, no Technical Stack section
 #
-# Uses plain bullets (flush left) with professional colors that work in both modes
+# Flush-left bullets everywhere except experience, which uses a hanging indent.
+# Professional colors that work in both modes.
 
 sections:
   - key: summary
@@ -44,14 +45,15 @@ sections:
     item_color: "#2E5090"
   - key: experience
     title: Professional Experience
+    # dates_right prints "Title, Company<TAB>Dates" and never the location, so
+    # the inline layout's location_color, location_brackets, duration_brackets
+    # and inline_dates keys are left out: here they would do nothing.
+    # page.metadata_include_locations below is unrelated; it only feeds the
+    # DOCX keywords property.
     max_items: 5
-    inline_dates: true
     role_style: Normal
     item_color: "#2E5090"
-    location_color: "#5A5A5A"
     duration_color: "#5A5A5A"
-    duration_brackets: true
-    location_brackets: true
     meta_pt: 9.5
     recent_roles_count: 3
     recent_max_bullets: 5

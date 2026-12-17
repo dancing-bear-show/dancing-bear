@@ -54,7 +54,11 @@ class HeaderRenderer:
             p.add_run(cfg.close_br)
 
     def _text_width(self):
-        """Width between the left and right margins of the first section."""
+        """Width between the left and right margins of the first section.
+
+        Resumes are single-section today. A multi-section document (say, a
+        landscape page) would need the section the paragraph lands in instead.
+        """
         sec = self.doc.sections[0]
         return sec.page_width - sec.left_margin - sec.right_margin
 

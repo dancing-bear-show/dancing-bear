@@ -98,6 +98,7 @@ class ExperienceSectionRenderer(ListSectionRenderer):
     def __init__(self, doc, page_cfg: dict[str, Any] | None = None):
         super().__init__(doc, page_cfg)
         self.headers = HeaderRenderer(doc)
+        self._headers_printed = 0
 
     def render(
         self,
@@ -121,6 +122,10 @@ class ExperienceSectionRenderer(ListSectionRenderer):
                 f" {len(items)} experience entries: {names}"
             )
 
+        # Spacing goes before every printed header except the first. Counting
+        # printed headers, not entries, keeps a header-less first entry from
+        # pushing space onto the top of the section.
+        self._headers_printed = 0
         for idx, e in enumerate(items[:max_items]):
             self._render_experience_entry(e, idx, cfg, keywords, opts)
 
@@ -147,10 +152,11 @@ class ExperienceSectionRenderer(ListSectionRenderer):
                     span_text=span,
                     style=opts.role_style,
                     layout=opts.header_layout,
-                    space_before_pt=opts.role_space_before_pt if idx > 0 else 0,
+                    space_before_pt=opts.role_space_before_pt if self._headers_printed else 0,
                 ),
                 sec=cfg,
             )
+            self._headers_printed += 1
 
         # Determine per-role bullet limit
         per_role_limit = self._calculate_bullet_limit(

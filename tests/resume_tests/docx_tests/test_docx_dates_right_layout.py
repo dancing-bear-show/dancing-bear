@@ -116,7 +116,8 @@ class TestAbbreviateMonths(unittest.TestCase):
         self.assertEqual(abbreviate_month("Present"), "Present")
 
     def test_non_month_strings_untouched(self):
-        for text in ("2020", "Q3 2020", "Nov 2020", "Summer 2020", "November", ""):
+        cases = ("2020", "Q3 2020", "Nov 2020", "Summer 2020", "November", "")
+        for text in cases + ("november 2020", "Sept 2020", "Nov. 2020"):
             self.assertEqual(abbreviate_month(text), text)
 
     def test_span_abbreviated_only_when_enabled(self):
@@ -151,6 +152,16 @@ class TestHangingBulletsAndSpacing(unittest.TestCase):
         self.assertEqual(h[0].paragraph_format.space_before, Pt(0))
         self.assertEqual(h[1].paragraph_format.space_before, Pt(5))
 
+    def test_role_spacing_skips_first_printed_header(self):
+        roles = {"experience": [{"title": "", "company": "", "bullets": ["Orphan."]}]}
+        roles["experience"] += _ROLES["experience"]
+        doc = Document()
+        ExperienceSectionRenderer(doc, {}).render(Resume.from_dict(roles), _DATES_RIGHT)
+        h = _headers(list(doc.paragraphs))
+        self.assertEqual(h[0].text.split("\t")[0], "Staff Engineer, Example Corp")
+        self.assertEqual(h[0].paragraph_format.space_before, Pt(0))
+        self.assertEqual(h[1].paragraph_format.space_before, Pt(5))
+
     def test_no_role_spacing_by_default(self):
         h = _headers(_render({}))
         self.assertEqual(h[1].paragraph_format.space_before, Pt(0))
@@ -181,7 +192,11 @@ class TestDatesRightTemplate(unittest.TestCase):
             "role_space_before_pt",
         ):
             exp_new.pop(k)
-        self.assertEqual(exp_new, base_secs["experience"])
+        # Keys the inline layout reads and dates_right does not.
+        inert = {"inline_dates", "location_color", "location_brackets", "duration_brackets"}
+        exp_base = {k: v for k, v in base_secs["experience"].items() if k not in inert}
+        self.assertEqual(exp_new, exp_base)
+        self.assertFalse(inert & set(new_secs["experience"]))
         e = new_secs["experience"]
         self.assertEqual(e["header_layout"], "dates_right")
         self.assertIs(e["abbreviate_months"], True)
