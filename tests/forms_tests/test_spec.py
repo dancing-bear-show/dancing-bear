@@ -307,7 +307,7 @@ class TestFindSpec(FormsCase):
     def _find(
         self, form="f1", *, explicit=None, fill_dir=None, fill_path=None, env=None, home=None
     ):
-        from unittest import mock
+        import unittest.mock as mock
 
         fill_dir = fill_dir or os.path.join(self.tmpdir, "fill")
         fill_path = fill_path or os.path.join(fill_dir, "f1.fill.yaml")

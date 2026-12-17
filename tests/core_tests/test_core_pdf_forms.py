@@ -4,7 +4,7 @@ import pathlib
 import unittest
 from typing import Any
 
-import core.pdf_forms as pdf_forms_module
+from core import pdf_forms as pdf_forms_module
 from core.pdf_forms import (
     FALLBACK_FONT_SIZE,
     fill_text_fields,

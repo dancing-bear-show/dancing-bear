@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 import shutil
 import unittest
+import unittest.mock as mock
 from pathlib import Path
-from unittest import mock
 
 from forms.fillfile import load_fill
 from forms.report import Report

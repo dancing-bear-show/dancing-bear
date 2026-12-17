@@ -888,7 +888,7 @@ def patch_used(user: str, name: str, defined_in: str, **kwargs: Any) -> Any:
     a silent no-op, so pick by what the user module actually holds.
     """
     import importlib
-    from unittest import mock
+    import unittest.mock as mock
 
     holder = importlib.import_module(user)
     target = user if hasattr(holder, name) else defined_in
