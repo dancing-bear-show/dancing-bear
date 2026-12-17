@@ -394,7 +394,7 @@ def build(
                 template_pages,
             )
             report.extend(staged)
-            if staged.errors():
+            if staged.errors(strict):
                 result.failed_path = _fail(p)
                 return result
             result.written, result.backup_path = _promote(report, p)

@@ -450,6 +450,40 @@ class TestPrivateFiles(BuildCase):
         self.assertTrue(planted.is_symlink())
 
 
+class TestStrictPostWarning(BuildCase):
+    """--strict promotes a POST warning to a failure BEFORE <out> is replaced."""
+
+    def warning_post(self):
+        report = Report("validate")
+        report.add("warn", "W_UNMAPPED", "some_field", pdf="x")
+        return patch_used("forms.build", "validate_post", "forms.readback", return_value=report)
+
+    def test_strict_keeps_the_previous_pair_and_fails(self):
+        """Neuter: build's `staged.errors(strict)` back to `staged.errors()`."""
+        fx = self.fixture("flat")
+        self.build(fx)
+        before = fx.out().read_bytes()
+        self.rewrite_fill(fx, member_name="Second")
+        with self.warning_post():
+            result = self.api(fx, strict=True)
+        self.assertFalse(result.written)
+        self.assertEqual(fx.out().read_bytes(), before)
+        self.assertFalse(Path(f"{fx.out()}.bak").exists())
+        self.assertTrue(result.failed_path and Path(result.failed_path).exists())
+        self.assertEqual(result.report.exit_code(strict=True), 1)
+
+    def test_cli_strict_exits_one_and_lenient_promotes(self):
+        fx = self.fixture("flat")
+        with self.warning_post():
+            strict = self.build(fx, "--strict")
+        self.assertEqual(strict.rc, 1, strict.out)
+        self.assertFalse(fx.out().exists())
+        with self.warning_post():
+            lenient = self.build(fx)
+        self.assertEqual(lenient.rc, 0, lenient.out)
+        self.assertTrue(fx.out().exists())
+
+
 class TestRenderFailure(BuildCase):
     """The new pair is promoted before --render-dir runs; a render failure must not hide that."""
 
