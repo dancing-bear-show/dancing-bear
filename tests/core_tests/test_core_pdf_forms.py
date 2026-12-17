@@ -123,7 +123,7 @@ class TestNoFormKnowledgeInCore(unittest.TestCase):
 
 class TestPdfString(unittest.TestCase):
     def test_plain_value_is_simply_wrapped(self):
-        self.assertEqual(pdf_string("Sherwin"), "(Sherwin)")
+        self.assertEqual(pdf_string("Testperson"), "(Testperson)")
 
     def test_escapes_backslash(self):
         # Unescaped, the backslash is consumed as an escape introducer and the
@@ -230,7 +230,7 @@ class TestSetTextField(unittest.TestCase):
 
     def test_wide_field_keeps_default_size(self):
         doc = self._doc()
-        set_text_field(doc, "lastName", "Sherwin", sizes=SIZES)
+        set_text_field(doc, "lastName", "Testperson", sizes=SIZES)
         self.assertEqual(doc.written(10, "DA"), "(0 g /Helv 9 Tf)")
 
     def test_ignores_non_text_widgets_with_the_same_name(self):
@@ -260,21 +260,21 @@ class TestFillTextFields(unittest.TestCase):
 
     def test_fills_all_fields_and_reports_counts(self):
         doc = self._doc()
-        counts = fill_text_fields(doc, {"lastName": "Sherwin", "firstName": "Brian"}, sizes=SIZES)
+        counts = fill_text_fields(doc, {"lastName": "Testperson", "firstName": "Alex"}, sizes=SIZES)
         self.assertEqual(counts, {"lastName": 1, "firstName": 1})
-        self.assertEqual(doc.written(10, "V"), "(Sherwin)")
-        self.assertEqual(doc.written(11, "V"), "(Brian)")
+        self.assertEqual(doc.written(10, "V"), "(Testperson)")
+        self.assertEqual(doc.written(11, "V"), "(Alex)")
 
     def test_raises_on_unmatched_field_by_default(self):
         # A template revision that renames a field would otherwise produce a
         # blank form with no error at all.
         with self.assertRaises(KeyError) as ctx:
-            fill_text_fields(self._doc(), {"lastName": "Sherwin", "gone": "x"}, sizes=SIZES)
+            fill_text_fields(self._doc(), {"lastName": "Testperson", "gone": "x"}, sizes=SIZES)
         self.assertIn("gone", str(ctx.exception))
 
     def test_require_all_false_tolerates_unmatched_fields(self):
         counts = fill_text_fields(
-            self._doc(), {"lastName": "Sherwin", "gone": "x"}, sizes=SIZES, require_all=False
+            self._doc(), {"lastName": "Testperson", "gone": "x"}, sizes=SIZES, require_all=False
         )
         self.assertEqual(counts, {"lastName": 1, "gone": 0})
 
