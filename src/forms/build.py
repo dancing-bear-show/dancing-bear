@@ -1,0 +1,294 @@
+"""Build a filled PDF from a fill file and its form spec, verify, then promote.
+
+Sequence (spec.md E.build): refuse an aliased ``--out`` -> preflight and PRE
+validate -> pre-write fit gate -> xref-safe writes -> ``/NeedAppearances``
+and ``/XFA`` -> attachments -> temp pair -> POST on the temp pair ->
+[flatten, POST again] -> ``.failed`` on failure, else ``.bak`` copies and
+``os.replace`` onto ``<out>``. Temp files are removed in ``finally``.
+
+``<out>``, ``<out>.bak``, ``<out>.failed`` and render PNGs contain filled
+values; the sidecar holds names and hashes only.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from core.cli_errors import UsageError
+
+from .attachments import AttachmentRecord, append_attachments
+from .inspect import FieldInfo, list_fields_doc, open_pdf, sha256_file
+from .labels import bind_choices
+from .names import choice_slots, resolve
+from .preflight import fits, preflight
+from .readback import validate_post
+from .render import render_fields
+from .report import Report
+from .rules import validate_pre
+from .sidecar import SIDECAR_VERSION, Sidecar, sidecar_path, write_sidecar
+from .writer import WritePlan, apply_ops, plan_writes, prepare_acroform
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    import pymupdf
+
+    from .fillfile import FillFile
+    from .spec import FormSpec
+
+
+@dataclass
+class BuildResult:
+    """Outcome of build()."""
+
+    out_path: str
+    sidecar_path: str
+    report: Report
+    written: bool
+    fields_written: int
+    backup_path: str | None
+    failed_path: str | None = None
+
+
+@dataclass
+class _Paths:
+    out: str
+    out_sc: str
+    tmp: str
+    tmp_sc: str
+    bak: str
+    bak_sc: str
+    failed: str
+    failed_sc: str
+
+    @classmethod
+    def for_out(cls, out: str) -> _Paths:
+        tmp = f"{out}.tmp-{os.getpid()}"
+        return cls(
+            out=out,
+            out_sc=sidecar_path(out),
+            tmp=tmp,
+            tmp_sc=sidecar_path(tmp),
+            bak=f"{out}.bak",
+            bak_sc=sidecar_path(f"{out}.bak"),
+            failed=f"{out}.failed",
+            failed_sc=sidecar_path(f"{out}.failed"),
+        )
+
+
+def _refuse_alias(spec: FormSpec, fill: FillFile, out_path: str) -> None:
+    if not os.path.exists(out_path):
+        return
+    inputs = [spec.template_abspath(), spec.source_path, fill.source_path, *fill.attachment_paths()]
+    for candidate in inputs:
+        if candidate and os.path.exists(candidate) and os.path.samefile(candidate, out_path):
+            raise UsageError("--out names an input file (template, spec, fill or attachment)")
+
+
+def _fit_gate(report: Report, plan: WritePlan) -> None:
+    for planned in plan.writes:
+        op = planned.op
+        if op.kind == "text" and op.text and not fits(op.text, planned.info, op.font):
+            report.add(
+                "error",
+                "E_TRUNCATED",
+                planned.key,
+                pdf=planned.info.name,
+                width=round(planned.info.width, 1),
+                font=op.font,
+            )
+
+
+def _sidecar(
+    spec: FormSpec,
+    pages: int,
+    pdf: str,
+    flattened: bool,
+    plan: WritePlan,
+    records: list[AttachmentRecord],
+) -> Sidecar:
+    names = tuple(dict.fromkeys(f"{p.key}:{p.info.name}" for p in plan.writes))
+    return Sidecar(
+        version=SIDECAR_VERSION,
+        form=spec.form,
+        template_sha256=spec.template_sha256.casefold(),
+        template_pages=pages,
+        pdf_sha256=sha256_file(pdf),
+        flattened=flattened,
+        fields_written=names,
+        attachments=tuple(records),
+    )
+
+
+def _remove(*paths: str) -> None:
+    for path in paths:
+        if os.path.exists(path):
+            os.remove(path)
+
+
+def _flatten_form(
+    form_bytes: bytes, checkbox_ap: dict[int, str], paths: list[str]
+) -> pymupdf.Document:
+    """Bake the filled form pages, then append the attachments."""
+    import pymupdf
+
+    doc = pymupdf.open("pdf", form_bytes)
+    # The writes set /AP null; give checkboxes back their template appearance
+    # dictionaries (garbage=0 kept the streams) and regenerate text
+    # appearances from freshly loaded widgets, so bake() has something to draw.
+    for xref, ap in checkbox_ap.items():
+        doc.xref_set_key(xref, "AP", ap)
+    for pno in range(doc.page_count):
+        for widget in doc[pno].widgets() or []:
+            if widget.field_type_string in ("Text", "ComboBox"):
+                widget.update()
+    doc.bake()
+    append_attachments(doc, paths)
+    return doc
+
+
+def _promote(report: Report, p: _Paths) -> tuple[bool, str | None]:
+    """Copy the previous pair to .bak, then replace PDF and sidecar."""
+    had_previous = os.path.exists(p.out)
+    backup: str | None = None
+    try:
+        if had_previous:
+            shutil.copyfile(p.out, p.bak)
+            if os.path.exists(p.out_sc):
+                shutil.copyfile(p.out_sc, p.bak_sc)
+            backup = p.bak
+        os.replace(p.tmp, p.out)
+    except OSError:
+        report.add("error", "E_WRITE", "", stage="pdf")
+        return False, backup
+    try:
+        os.replace(p.tmp_sc, p.out_sc)
+    except OSError:
+        if had_previous:
+            restore = f"{p.out}.restore-{os.getpid()}"
+            shutil.copyfile(p.bak, restore)
+            os.replace(restore, p.out)
+        else:
+            _remove(p.out)
+        report.add("error", "E_WRITE", "", stage="sidecar")
+        return False, backup
+    return True, backup
+
+
+def _fail(p: _Paths) -> str:
+    os.replace(p.tmp, p.failed)
+    if os.path.exists(p.tmp_sc):
+        os.replace(p.tmp_sc, p.failed_sc)
+    return p.failed
+
+
+def _render(out_path: str, infos: list[FieldInfo], render_dir: str) -> None:
+    doc = open_pdf(out_path)
+    try:
+        render_fields(doc, infos, render_dir)
+    finally:
+        doc.close()
+
+
+def _stage(
+    spec: FormSpec,
+    fill: FillFile,
+    p: _Paths,
+    template_fields: list[FieldInfo],
+    form_bytes: bytes,
+    doc: pymupdf.Document,
+    flatten: bool,
+    checkbox_ap: dict[int, str],
+    plan: WritePlan,
+    template_pages: int,
+) -> Report:
+    """Save the temp pair, POST it, and (for --flatten) bake and POST again."""
+    report = Report("build")
+    records = append_attachments(doc, fill.attachment_paths())
+    doc.save(p.tmp, garbage=0)
+    write_sidecar(p.tmp_sc, _sidecar(spec, template_pages, p.tmp, False, plan, records))
+    post = validate_post(spec, fill, p.tmp, sidecar_path=p.tmp_sc, template_fields=template_fields)
+    report.extend(post)
+    if post.errors() or not flatten:
+        return report
+    flat = _flatten_form(form_bytes, checkbox_ap, fill.attachment_paths())
+    try:
+        flat.save(p.tmp, garbage=0)
+    finally:
+        flat.close()
+    write_sidecar(p.tmp_sc, _sidecar(spec, template_pages, p.tmp, True, plan, records))
+    report.extend(
+        validate_post(spec, fill, p.tmp, sidecar_path=p.tmp_sc, template_fields=template_fields)
+    )
+    return report
+
+
+def build(
+    spec: FormSpec,
+    fill: FillFile,
+    out_path: str,
+    *,
+    strict: bool = False,
+    flatten: bool = False,
+    render_dir: str | None = None,
+) -> BuildResult:
+    """spec.md E.build; see the module docstring for the sequence."""
+    _refuse_alias(spec, fill, out_path)
+    p = _Paths.for_out(out_path)
+    report = Report("build")
+    result = BuildResult(out_path, p.out_sc, report, False, 0, None)
+    report.extend(preflight(spec, strict=strict))
+    report.extend(validate_pre(spec, fill))
+    if spec.inject:
+        report.add("error", "E_SPEC", "inject", path="inject")
+    if report.errors(strict):
+        return result
+
+    doc = open_pdf(spec.template_abspath())
+    try:
+        template_fields = list_fields_doc(doc)
+        template_pages = doc.page_count
+        resolution = resolve(spec, template_fields)
+        bindings, _findings = bind_choices(doc, choice_slots(resolution))
+        plan = plan_writes(fill, resolution, bindings)
+        for key in plan.skipped:
+            report.add("error", "E_BAD_VALUE", key)
+        _fit_gate(report, plan)
+        if report.errors(strict):
+            return result
+        checkbox_ap = {
+            info.xref: doc.xref_get_key(info.xref, "AP")[1]
+            for info in template_fields
+            if info.type in ("checkbox", "radio") and doc.xref_get_key(info.xref, "AP")[0] == "dict"
+        }
+        result.fields_written = apply_ops(doc, [w.op for w in plan.writes])
+        if prepare_acroform(doc):
+            report.add("warn", "W_XFA_DROPPED", "")
+        form_bytes = doc.tobytes(garbage=0)
+        try:
+            staged = _stage(
+                spec,
+                fill,
+                p,
+                template_fields,
+                form_bytes,
+                doc,
+                flatten,
+                checkbox_ap,
+                plan,
+                template_pages,
+            )
+            report.extend(staged)
+            if staged.errors():
+                result.failed_path = _fail(p)
+                return result
+            result.written, result.backup_path = _promote(report, p)
+        finally:
+            _remove(p.tmp, p.tmp_sc)
+    finally:
+        doc.close()
+    if result.written and render_dir:
+        mapped = list({r.info.xref: r.info for r in resolution.resolved}.values())
+        _render(out_path, mapped, render_dir)
+    return result

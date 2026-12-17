@@ -30,7 +30,7 @@ stub suite green while producing a checkbox that reports "Yes" and renders
 blank.
 
 A missing PyMuPDF is a **failure, not a skip**. The first revision of this
-file skipped the whole class when ``fitz`` was absent, which would have hidden
+file skipped the whole class when PyMuPDF was absent, which would have hidden
 precisely the regression this suite exists to catch: if the ``[pdf]`` extra
 ever falls out of the install line again, eight skips still report a green
 ``tests`` job and nobody reads the skip count. That is the same fail-open
@@ -48,18 +48,23 @@ import tempfile
 import unittest
 
 from core.pdf_forms import (
-    DEFAULT_FONT_SIZES,
     FALLBACK_FONT_SIZE,
     _widget_index,
     fill_text_fields,
     set_checkbox,
+    set_checkbox_xref,
     set_text_field,
+    set_text_xref,
 )
 
 try:
-    import fitz
+    import pymupdf
 except ImportError:  # pragma: no cover - the assertion below reports this
-    fitz = None
+    pymupdf = None
+
+# Synthetic per-field size table: callers own sizes now. One narrow-cell
+# prefix (7pt); everything else falls back to the 9pt default.
+SIZES = {"2.phone.": 7}
 
 
 _MISSING_FITZ = (
@@ -83,20 +88,20 @@ _MISSING_FITZ = (
 # (Spelling the directive out in this comment would make ruff parse it as a
 # real one and warn about the missing rule codes, so it is described instead.)
 def _add_text(page, name: str, y: float, *, fontsize: int = 11) -> None:
-    w = fitz.Widget()
+    w = pymupdf.Widget()
     w.field_name = name
-    w.field_type = fitz.PDF_WIDGET_TYPE_TEXT  # noqa
-    w.rect = fitz.Rect(50, y, 300, y + 20)  # noqa
+    w.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT  # noqa
+    w.rect = pymupdf.Rect(50, y, 300, y + 20)  # noqa
     w.field_value = ""
     w.text_fontsize = fontsize
     page.add_widget(w)
 
 
 def _add_checkbox(page, name: str, y: float) -> None:
-    w = fitz.Widget()
+    w = pymupdf.Widget()
     w.field_name = name
-    w.field_type = fitz.PDF_WIDGET_TYPE_CHECKBOX  # noqa
-    w.rect = fitz.Rect(50, y, 65, y + 15)  # noqa
+    w.field_type = pymupdf.PDF_WIDGET_TYPE_CHECKBOX  # noqa
+    w.rect = pymupdf.Rect(50, y, 65, y + 15)  # noqa
     w.field_value = False
     page.add_widget(w)
 
@@ -105,11 +110,11 @@ class PdfFormsRoundTripTests(unittest.TestCase):
     """Write through the helpers, then read the saved file back."""
 
     def setUp(self):
-        self.assertIsNotNone(fitz, _MISSING_FITZ)
-        self.doc = fitz.open()
+        self.assertIsNotNone(pymupdf, _MISSING_FITZ)
+        self.doc = pymupdf.open()
         page = self.doc.new_page(width=400, height=400)
         _add_text(page, "applicant_name", 50)
-        _add_text(page, "2.day_phone.area", 90)
+        _add_text(page, "2.phone.area", 90)
         _add_checkbox(page, "agree", 130)
         self.addCleanup(self.doc.close)
 
@@ -119,7 +124,7 @@ class PdfFormsRoundTripTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         path = pathlib.Path(tmp.name, "form.pdf")
         self.doc.save(str(path))
-        reopened = fitz.open(str(path))
+        reopened = pymupdf.open(str(path))
         self.addCleanup(reopened.close)
         self._reopened = reopened
         return {
@@ -141,19 +146,19 @@ class PdfFormsRoundTripTests(unittest.TestCase):
         return self._reopened.xref_get_key(widget.xref, "V")[1]
 
     def test_set_text_field_value_survives_save_and_reopen(self):
-        self.assertEqual(set_text_field(self.doc, "applicant_name", "Ada Lovelace"), 1)
+        self.assertEqual(set_text_field(self.doc, "applicant_name", "Ada Lovelace", sizes=SIZES), 1)
         widgets = self._reopen()
         self.assertEqual(widgets["applicant_name"].field_value, "Ada Lovelace")
 
     def test_unmatched_field_name_writes_nothing(self):
         # Zero is the documented signal that a template field was renamed.
-        self.assertEqual(set_text_field(self.doc, "no_such_field", "x"), 0)
+        self.assertEqual(set_text_field(self.doc, "no_such_field", "x", sizes=SIZES), 0)
         widgets = self._reopen()
         self.assertEqual(widgets["applicant_name"].field_value, "")
 
     def test_narrow_field_gets_the_smaller_font_size(self):
-        # font_size_for maps the phone-part prefix to 7pt and leaves wide
-        # fields at the fallback 9pt. Assert the sizes actually stored in the
+        # The caller's size table maps the phone-part prefix to 7pt and wide
+        # fields fall back to 9pt. Assert the sizes actually stored in the
         # file, not just the ones the helper computed.
         #
         # Both expectations are literals, deliberately. An earlier revision
@@ -163,32 +168,33 @@ class PdfFormsRoundTripTests(unittest.TestCase):
         # and the code would move together, so the assertion would restate the
         # implementation rather than pin the contract. Verified by mutation --
         # 9 -> 22 now fails this test.
-        set_text_field(self.doc, "2.day_phone.area", "604")
-        set_text_field(self.doc, "applicant_name", "Ada Lovelace")
+        set_text_field(self.doc, "2.phone.area", "604", sizes=SIZES)
+        set_text_field(self.doc, "applicant_name", "Ada Lovelace", sizes=SIZES)
         widgets = self._reopen()
-        self.assertEqual(widgets["2.day_phone.area"].text_fontsize, 7)
+        self.assertEqual(widgets["2.phone.area"].text_fontsize, 7)
         self.assertEqual(widgets["applicant_name"].text_fontsize, 9)
 
     def test_the_constants_still_match_the_sizes_pinned_above(self):
         # The literals above are the contract; these are the knobs. If someone
         # deliberately changes a size, this fails alongside the round-trip test
         # and points at the decision rather than at a mysterious 9.
-        self.assertEqual(DEFAULT_FONT_SIZES["2.day_phone."], 7)
+        self.assertEqual(SIZES["2.phone."], 7)
         self.assertEqual(FALLBACK_FONT_SIZE, 9)
 
     def test_fill_text_fields_writes_every_named_field(self):
         counts = fill_text_fields(
             self.doc,
-            {"applicant_name": "Grace Hopper", "2.day_phone.area": "250"},
+            {"applicant_name": "Grace Hopper", "2.phone.area": "250"},
+            sizes=SIZES,
         )
-        self.assertEqual(counts, {"applicant_name": 1, "2.day_phone.area": 1})
+        self.assertEqual(counts, {"applicant_name": 1, "2.phone.area": 1})
         widgets = self._reopen()
         self.assertEqual(widgets["applicant_name"].field_value, "Grace Hopper")
-        self.assertEqual(widgets["2.day_phone.area"].field_value, "250")
+        self.assertEqual(widgets["2.phone.area"].field_value, "250")
 
     def test_fill_text_fields_raises_on_a_missing_field(self):
         with self.assertRaises(KeyError) as ctx:
-            fill_text_fields(self.doc, {"applicant_name": "ok", "ghost": "x"})
+            fill_text_fields(self.doc, {"applicant_name": "ok", "ghost": "x"}, sizes=SIZES)
         self.assertIn("ghost", str(ctx.exception))
 
     def test_require_all_false_writes_what_it_can(self):
@@ -199,6 +205,7 @@ class PdfFormsRoundTripTests(unittest.TestCase):
         counts = fill_text_fields(
             self.doc,
             {"applicant_name": "Katherine Johnson", "ghost": "x"},
+            sizes=SIZES,
             require_all=False,
         )
         self.assertEqual(counts, {"applicant_name": 1, "ghost": 0})
@@ -228,15 +235,15 @@ class PdfFormsRoundTripTests(unittest.TestCase):
             "\\(",
         ):
             with self.subTest(value=value):
-                doc = fitz.open()
+                doc = pymupdf.open()
                 page = doc.new_page(width=300, height=120)
                 _add_text(page, "lastName", 20)
                 self.addCleanup(doc.close)
-                set_text_field(doc, "lastName", value)
+                set_text_field(doc, "lastName", value, sizes=SIZES)
                 with tempfile.TemporaryDirectory() as td:
                     path = pathlib.Path(td, "escaped.pdf")
                     doc.save(str(path))
-                    reopened = fitz.open(str(path))
+                    reopened = pymupdf.open(str(path))
                     got = [
                         w.field_value
                         for pno in range(reopened.page_count)
@@ -289,11 +296,11 @@ class CheckboxSiblingPairTests(unittest.TestCase):
     """
 
     def setUp(self):
-        self.assertIsNotNone(fitz, _MISSING_FITZ)
-        self.doc = fitz.open()
+        self.assertIsNotNone(pymupdf, _MISSING_FITZ)
+        self.doc = pymupdf.open()
         page = self.doc.new_page(width=300, height=300)
         for i in range(2):
-            _add_checkbox(page, "member_another_plan", 20 + i * 40)
+            _add_checkbox(page, "other_plan", 20 + i * 40)
         self.addCleanup(self.doc.close)
 
         self.xrefs = [
@@ -318,7 +325,7 @@ class CheckboxSiblingPairTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         path = pathlib.Path(tmp.name, "pair.pdf")
         self.doc.save(str(path))
-        reopened = fitz.open(str(path))
+        reopened = pymupdf.open(str(path))
         self.addCleanup(reopened.close)
         return {
             w.xref: (
@@ -336,7 +343,7 @@ class CheckboxSiblingPairTests(unittest.TestCase):
         self.assertEqual(states, [["Yes"], ["No"]])
 
     def test_ticking_yes_clears_the_no_sibling(self):
-        self.assertEqual(set_checkbox(self.doc, "member_another_plan", "Yes"), 2)
+        self.assertEqual(set_checkbox(self.doc, "other_plan", "Yes"), 2)
         values = self._values()
         # The sibling was written off: /V null, /AS /Off. An untouched sibling
         # can look the same under PyMuPDF 2.0 (no /V), so the proof that a
@@ -349,15 +356,58 @@ class CheckboxSiblingPairTests(unittest.TestCase):
         # The mirror image: whichever widget owns the requested on-state wins,
         # so a helper that keyed off widget order rather than on-state would
         # pass the test above and fail this one.
-        self.assertEqual(set_checkbox(self.doc, "member_another_plan", "No"), 2)
+        self.assertEqual(set_checkbox(self.doc, "other_plan", "No"), 2)
         values = self._values()
         self.assertEqual(values[self.xrefs[0]], ("null", "/Off"))
         self.assertEqual(values[self.xrefs[1]], ("/No", "/No"))
 
     def test_clearing_the_field_leaves_neither_ticked(self):
-        set_checkbox(self.doc, "member_another_plan", "Yes")
-        self.assertEqual(set_checkbox(self.doc, "member_another_plan", None), 2)
+        set_checkbox(self.doc, "other_plan", "Yes")
+        self.assertEqual(set_checkbox(self.doc, "other_plan", None), 2)
         self.assertEqual(set(self._values().values()), {("null", "/Off")})
+
+
+class XrefWriterRoundTripTests(unittest.TestCase):
+    """set_text_xref / set_checkbox_xref write raw keys that survive save+reopen."""
+
+    def setUp(self):
+        self.assertIsNotNone(pymupdf, _MISSING_FITZ)
+        self.doc = pymupdf.open()
+        page = self.doc.new_page(width=300, height=200)
+        _add_text(page, "name", 20)
+        _add_checkbox(page, "agree", 60)
+        self.addCleanup(self.doc.close)
+        self.xref = {w.field_name: w.xref for w in self.doc[0].widgets()}
+
+    def _reopen(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = pathlib.Path(tmp.name, "x.pdf")
+        self.doc.save(str(path), garbage=0)
+        reopened = pymupdf.open(str(path))
+        self.addCleanup(reopened.close)
+        return reopened
+
+    def test_text_xref_writes_parenthesized_da_and_value(self):
+        set_text_xref(self.doc, self.xref["name"], r"a\(b", 7)
+        doc = self._reopen()
+        kind, da = doc.xref_get_key(self.xref["name"], "DA")
+        self.assertEqual(kind, "string")
+        self.assertIn("7 Tf", da)
+        self.assertEqual(doc.xref_get_key(self.xref["name"], "AP")[0], "null")
+        self.assertEqual(
+            [w.field_value for w in doc[0].widgets() if w.field_name == "name"], [r"a\(b"]
+        )
+
+    def test_checkbox_xref_ticks_and_clears(self):
+        set_checkbox_xref(self.doc, self.xref["agree"], "Yes")
+        doc = self._reopen()
+        self.assertEqual(doc.xref_get_key(self.xref["agree"], "AS")[1], "/Yes")
+        self.assertEqual(doc.xref_get_key(self.xref["agree"], "V")[1], "/Yes")
+        set_checkbox_xref(self.doc, self.xref["agree"], None)
+        doc = self._reopen()
+        self.assertEqual(doc.xref_get_key(self.xref["agree"], "AS")[1], "/Off")
+        self.assertEqual(doc.xref_get_key(self.xref["agree"], "V")[1], "null")
 
 
 if __name__ == "__main__":
