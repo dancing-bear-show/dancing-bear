@@ -8,7 +8,8 @@ import unittest
 import pymupdf
 
 from forms.inspect import list_fields
-from forms.writer import WriteOp, apply_ops, prepare_acroform
+from forms.fillfile import FillFile
+from forms.writer import WriteOp, _raw, apply_ops, prepare_acroform
 from tests.forms_tests.fixtures import FormsCase, read_widgets, text_values, widget_xref
 
 
@@ -99,6 +100,25 @@ class TestApplyOps(FormsCase):
         doc = pymupdf.open(str(self.fx.pdf))
         self.assertEqual(apply_ops(doc, []), 0)
         self.assertEqual(apply_ops(doc, [WriteOp(self.xref, "text", text="a", font=8)]), 1)
+
+
+class TestRawRowLookup(unittest.TestCase):
+    def fill(self) -> FillFile:
+        rows: list[dict[str, object]] = [{"amount": "first"}, {"amount": "second"}]
+        return FillFile("f", {}, {"items": rows}, [], [], ".", "fill.yaml")
+
+    def test_rows_are_one_based(self):
+        self.assertEqual(_raw(self.fill(), "items", 1, "amount"), "first")
+        self.assertEqual(_raw(self.fill(), "items", 2, "amount"), "second")
+        self.assertIsNone(_raw(self.fill(), "items", 3, "amount"))
+
+    def test_a_row_below_one_is_refused_not_read_from_the_end(self):
+        """Neuter: the `row < 1` guard in writer._raw (row 0 would read the LAST row)."""
+        for row in (0, -1):
+            with self.subTest(row=row), self.assertRaises(ValueError) as caught:
+                _raw(self.fill(), "items", row, "amount")
+            self.assertNotIn("second", str(caught.exception))
+            self.assertIn("items", str(caught.exception))
 
 
 class TestPrepareAcroform(FormsCase):

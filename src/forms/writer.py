@@ -121,6 +121,8 @@ def prepare_acroform(doc: pymupdf.Document) -> bool:
 def _raw(fill: FillFile, table: str | None, row: int | None, name: str) -> object:
     if table is None:
         return fill.values.get(name)
+    if row is not None and row < 1:
+        raise ValueError(f"table {table}: row index must be 1-based")
     rows = fill.tables.get(table) or []
     if row is None or row > len(rows) or not isinstance(rows[row - 1], dict):
         return None
