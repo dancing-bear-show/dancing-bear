@@ -43,7 +43,7 @@ stages:
   # ===========================================================================
 
   - name: validate-code
-    kind: validate
+    kind: execute
     depends_on: []      # overridden by include.depends_on
     reads_from: []      # overridden by include.reads_from
     description: >
@@ -82,8 +82,8 @@ stages:
     agent:
       role: reviewer
       model: sonnet
-      tools: [Read, Grep, Bash]
-      access: read-only
+      tools: [Read, Grep, Bash, Write]
+      access: read-write
     validation:
       strategy: unit
       criteria:

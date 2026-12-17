@@ -70,7 +70,6 @@
     "workflows/shared/pr-open-and-wait-ci.yaml::post-fix-review",
     "workflows/shared/pr-open-and-wait-ci.yaml::qlty-check",
     "workflows/shared/pr-open-and-wait-ci.yaml::wait-for-ci",
-    "workflows/shared/validate-code.yaml::validate-code",
     "workflows/shared/validate-then-render.yaml::validate",
     "workflows/shared/worker-queue-babysitter.yaml::babysit-queue",
     "workflows/test/coverage-improve.yaml::quality-check",
