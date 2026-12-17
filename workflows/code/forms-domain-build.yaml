@@ -825,9 +825,10 @@ stages:
            .claude/hooks src; update any test or table that enumerates agents
            (tests/workflow_tests/test_dispatch.py derives its checks from
            .claude/agents, KNOWN_ROLES and the ROLE_MAP table, so all three
-           must agree). Do NOT edit .claude/hooks/*; if the read-only-role list
-           in .claude/hooks/block-readonly-role-writes.sh should include this
-           role, record that as a decision for the user instead.
+           must agree). Do NOT edit .claude/hooks/*: form-spec-author is already
+           in READONLY_ROLES in .claude/hooks/block-readonly-role-writes.sh, and
+           its BLOCK/ALLOW cases are in that hook's test suite. Confirm both
+           with grep and report them; do not re-add.
 
       Step 4 -- verify (confirm the "Ran N tests" line, not the exit code):
         make test TESTS=tests.workflow_tests.test_dispatch
@@ -837,7 +838,7 @@ stages:
       Commit by name (no git add -A). Write
       {workspace}/outputs/register-agent-results.json:
         {"files": [...], "ran_line": "Ran N tests",
-         "hook_decision_for_user": "..."}
+         "hook_role_confirmed": true}
     agent:
       role: code-writer
       model: sonnet
@@ -1305,8 +1306,8 @@ stages:
                                   ROLE_MAP row in .claude/skills/workflow/SKILL.md,
                                   src/workflow/dispatch.py KNOWN_ROLES, and
                                   anything else under .claude/ in the diff; plus
-                                  the hook decision register-agent left for the
-                                  user)
+                                  the form-spec-author READONLY_ROLES entry in
+                                  .claude/hooks/block-readonly-role-writes.sh)
         ### Hard Requirements    (one line each: xref DA/V + AP cleared; label
                                   proximity; render PNG; bake=False; phase-2
                                   injection built or deferred)
