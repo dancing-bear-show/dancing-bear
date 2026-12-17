@@ -131,6 +131,15 @@ def label_for(page: pymupdf.Page, info: FieldInfo, *, size: int = 1) -> str | No
     return found[0][0] if found else None
 
 
+def _label_hits(
+    doc: pymupdf.Document, cands: list[FieldInfo], tokens: list[str], norm: str
+) -> list[FieldInfo]:
+    """Candidates whose nearest printed run equals the label."""
+    if not tokens:
+        return []
+    return [info for info in cands if label_for(doc[info.page - 1], info, size=len(tokens)) == norm]
+
+
 def resolve_labels(
     doc: pymupdf.Document, candidates: dict[str, list[FieldInfo]], labels: dict[str, str]
 ) -> tuple[list[LabelBinding], list[Finding]]:
@@ -142,23 +151,16 @@ def resolve_labels(
     for key, label in labels.items():
         tokens = label_tokens(label)
         norm = " ".join(tokens)
+        # two options printing the same label cannot be told apart by proximity
         if tokens and shared[norm] > 1:
-            # two options printing the same label cannot be told apart by proximity
-            report.add("error", "E_LABEL_AMBIGUOUS", key, label=label)
-            bindings.append(LabelBinding(key, norm, None))
-            continue
-        hits = []
-        if tokens:
-            for info in candidates.get(key, []):
-                page = doc[info.page - 1]
-                if label_for(page, info, size=len(tokens)) == norm:
-                    hits.append(info)
-        if not hits:
-            report.add("error", "E_LABEL_NOT_FOUND", key, label=label)
-            bindings.append(LabelBinding(key, norm, None))
-            continue
-        if len(hits) > 1 or hits[0].xref in owner:
-            report.add("error", "E_LABEL_AMBIGUOUS", key, label=label)
+            hits: list[FieldInfo] = []
+            code = "E_LABEL_AMBIGUOUS"
+        else:
+            hits = _label_hits(doc, candidates.get(key, []), tokens, norm)
+            ambiguous = len(hits) > 1 or (hits and hits[0].xref in owner)
+            code = "E_LABEL_AMBIGUOUS" if ambiguous else "E_LABEL_NOT_FOUND"
+        if len(hits) != 1 or hits[0].xref in owner:
+            report.add("error", code, key, label=label)
             bindings.append(LabelBinding(key, norm, None))
             continue
         info = hits[0]
