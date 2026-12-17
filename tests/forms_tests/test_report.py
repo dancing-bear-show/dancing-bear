@@ -42,6 +42,7 @@ ALL_CODES = {
     "E_SIDECAR",
     "I_POST_FLATTENED",
     "W_XFA_DROPPED",
+    "W_RENDER",
     "E_WRITE",
 }
 
@@ -106,7 +107,7 @@ class TestExitCodes(unittest.TestCase):
         self.assertEqual(report.exit_code(strict=True), 1)
 
     def test_strict_exempt_warnings_stay_warnings(self):
-        self.assertEqual(STRICT_EXEMPT, frozenset({"W_XFA", "W_XFA_DROPPED"}))
+        self.assertEqual(STRICT_EXEMPT, frozenset({"W_XFA", "W_XFA_DROPPED", "W_RENDER"}))
         for code in STRICT_EXEMPT:
             with self.subTest(code=code):
                 report = _paramless(code)

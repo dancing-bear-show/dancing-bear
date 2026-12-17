@@ -412,6 +412,46 @@ class TestPrivateFiles(BuildCase):
         self.assertTrue(planted.is_symlink())
 
 
+class TestRenderFailure(BuildCase):
+    """The new pair is promoted before --render-dir runs; a render failure must not hide that."""
+
+    def failing_render(self, exc: BaseException):
+        return patch_used("forms.build", "_render", "forms.build", side_effect=exc)
+
+    def test_a_render_failure_warns_and_keeps_the_written_pair(self):
+        """Neuter: the try/except in build._render_after_promote."""
+        fx = self.fixture("flat")
+        boom = "SECRET-RENDER-TEXT"
+        for exc in (OSError(boom), RuntimeError(boom), ValueError(boom)):
+            with self.subTest(exc=type(exc).__name__), self.failing_render(exc):
+                result = self.api(fx, render_dir=str(fx.root / "png"))
+            self.assertTrue(result.written)
+            self.assertTrue(fx.out().exists())
+            self.assertEqual(text_values(fx.out())["lastName"], "Testperson")
+            warned = [f for f in result.report.findings if f.code == "W_RENDER"]
+            self.assertEqual([f.level for f in warned], ["warn"])
+            self.assertIn(type(exc).__name__, warned[0].message)
+            self.assertNotIn(boom, warned[0].message)
+            self.assertEqual(result.report.exit_code(strict=True), 0)
+
+    def test_cli_exits_zero_and_reports_the_warning(self):
+        fx = self.fixture("flat")
+        boom = "SECRET-RENDER-TEXT"
+        with self.failing_render(RuntimeError(boom)):
+            result = self.build(fx, "--render-dir", str(fx.root / "png"))
+        self.assertEqual(result.rc, 0, result.out + result.err)
+        self.assertIn("W_RENDER", result.codes())
+        self.assertNotIn(boom, result.out + result.err)
+        checked = run_forms("validate", str(fx.fill), str(fx.out()), "--spec", str(fx.spec))
+        self.assertEqual(checked.rc, 0, checked.out + checked.err)
+
+    def test_an_unexpected_render_error_still_reaches_run_guarded(self):
+        fx = self.fixture("flat")
+        with self.failing_render(KeyError("x")):
+            result = self.build(fx, "--render-dir", str(fx.root / "png"))
+        self.assertEqual(result.rc, 3)
+
+
 class TestPostFailure(BuildCase):
     def failing_post(self):
         return patch_used(

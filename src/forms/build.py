@@ -289,6 +289,18 @@ def _render(out_path: str, infos: list[FieldInfo], render_dir: str) -> None:
         doc.close()
 
 
+def _render_after_promote(
+    report: Report, out_path: str, infos: list[FieldInfo], render_dir: str
+) -> None:
+    """Render spot-checks; a failure here is a warning, the new pair is already in place."""
+    import pymupdf
+
+    try:
+        _render(out_path, infos, render_dir)
+    except (OSError, RuntimeError, ValueError, pymupdf.mupdf.FzErrorBase) as exc:
+        report.add("warn", "W_RENDER", "", type=type(exc).__name__)
+
+
 def _stage(
     spec: FormSpec,
     fill: FillFile,
@@ -394,5 +406,5 @@ def build(
         doc.close()
     if result.written and render_dir:
         mapped = list({r.info.xref: r.info for r in resolution.resolved}.values())
-        _render(out_path, mapped, render_dir)
+        _render_after_promote(report, out_path, mapped, render_dir)
     return result

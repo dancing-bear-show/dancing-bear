@@ -55,11 +55,14 @@ MESSAGES: dict[str, str] = {
     "I_POST_FLATTENED": "flattened output; widget checks skipped",
     # build
     "W_XFA_DROPPED": "removed /XFA from the AcroForm and set NeedAppearances",
+    "W_RENDER": "output written, but rendering spot-check PNGs failed: {type}",
     "E_WRITE": "could not promote the {stage}; previous pair kept or restored, else only in <out>.bak",
 }
 
-# Warnings that --strict does not promote (build corrects the condition itself).
-STRICT_EXEMPT: frozenset[str] = frozenset({"W_XFA", "W_XFA_DROPPED"})
+# Warnings that --strict does not promote: build corrects the condition itself
+# (W_XFA, W_XFA_DROPPED), or the pair is already promoted when it is raised
+# (W_RENDER), so failing would be "replaced, then exit 1".
+STRICT_EXEMPT: frozenset[str] = frozenset({"W_XFA", "W_XFA_DROPPED", "W_RENDER"})
 
 _LEVEL_LABEL = {"error": "ERROR", "warn": "WARN", "info": "INFO"}
 

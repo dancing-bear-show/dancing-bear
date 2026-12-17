@@ -360,6 +360,31 @@ class TestExceptionText(LeakCase):
         self.assertEqual(sorted(p.name for p in fx.root.iterdir()), before)
 
 
+class TestRenderExceptionText(LeakCase):
+    def test_render_failure_after_promotion_prints_a_type_name_only(self):
+        fx = self.fixture("flat")
+        boom = sentinel(43)
+        with patch_used("forms.build", "_render", "forms.build", side_effect=OSError(boom)):
+            for fmt in ("text", "json"):
+                with self.subTest(fmt=fmt):
+                    result = run_forms(
+                        "build",
+                        str(fx.fill),
+                        "--spec",
+                        str(fx.spec),
+                        "--out",
+                        str(fx.out()),
+                        "--render-dir",
+                        str(fx.root / "png"),
+                        "--format",
+                        fmt,
+                    )
+                    self.assertEqual(result.rc, 0, result.out + result.err)
+                    self.assertIn("W_RENDER", result.out)
+                    self.assertIn("OSError", result.out)
+                    self.check("render exception", result, [boom])
+
+
 class TestPdfStateNeverEchoed(LeakCase):
     """Values already inside a PDF (template defaults, a tampered output) are values too."""
 
