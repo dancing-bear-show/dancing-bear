@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import contextlib
 import json
-import subprocess
 import unittest
 from collections.abc import Sequence
 from pathlib import Path
 from unittest import mock
 
 from agent_helpers import catalog as tc
+from agent_helpers import catalog_gate as gate
+from core.gitutil import run_git
 from tests.agent_helpers_tests.helpers import run_json, run_main
 from tests.fixtures import TempDirMixin
 
@@ -427,6 +428,28 @@ class MalformedInputTests(AggregateBase):
         self.assertEqual(missing["items"][0]["method"], "test_x")
         self.assertIsNone(missing["items"][0]["cls"])
 
+    def test_malformed_targets_and_cls_are_recorded_not_dropped_silently(self) -> None:
+        cls, _ = self.run_aggregate(self.good_ws())
+        self.assertEqual(cls["reconciliation"]["malformed_entries"], {"count": 0, "examples": []})
+        shards = {
+            "t/test_a.py": [
+                _m(None, "test_str", ["happy"], [_tgt("m", "s")]) | {"targets": "m.s"},
+                _m(None, "test_el", ["happy"], [_tgt("m", "s"), {"module": "m"}]),
+                _m(None, "test_cls", ["happy"], [_tgt("m", "s")]) | {"cls": ["A"]},
+                _m(None, "test_empty", ["happy"], []),
+            ]
+        }
+        inv = [("t/test_a.py", None, n) for n in ("test_str", "test_el", "test_empty")]
+        cls, _ = self.run_aggregate(self.make_workspace(inv, shards))
+        bad = cls["reconciliation"]["malformed_entries"]
+        problems = {e["method"]: e["problem"] for e in bad["examples"]}
+        self.assertEqual(bad["count"], 3)
+        self.assertIn("targets is str", problems["test_str"])
+        self.assertIn("1 target(s) missing", problems["test_el"])
+        self.assertIn("cls is list", problems["test_cls"])
+        self.assertNotIn("test_empty", problems)  # an empty list is allowed
+        self.assertEqual(cls["totals"]["happy"], 3)  # list-cls entry dropped, others kept
+
     def test_non_dict_method_entry_is_skipped_not_fatal(self) -> None:
         ws = self.good_ws()
         shard = self.shard_dir(ws) / "t_test_a_py.json"
@@ -496,16 +519,17 @@ class MalformedInputTests(AggregateBase):
         self.assertEqual(cls["reconciliation"]["inventory_parse_errors"]["count"], 0)
 
 
+def _git(cwd: Path, *args: str) -> str:
+    """Run git in a temp repo; GIT_DIR & co. are scrubbed so it never touches another repo."""
+    run = run_git(["-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=cwd)
+    if not run.ok:
+        raise AssertionError(f"git {args} failed: {run.stderr}")
+    return run.stdout.strip()
+
+
 class HeadShaTests(_TmpCase):
     def git(self, *args: str) -> str:
-        done = subprocess.run(  # nosec B603 B607 - fixed git argv in a temp repo
-            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-            cwd=self.root,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return done.stdout.strip()
+        return _git(self.root, *args)
 
     def test_resolves_real_head(self) -> None:
         self.git("init", "-q")
@@ -530,7 +554,7 @@ class ValidateTests(AggregateBase):
 
     def validate(self, ws: str, head: str | None = SHA) -> dict:
         with mock.patch.object(tc, "head_sha", return_value=head):
-            return tc.validate(ws, str(self.root / "repo"))
+            return gate.validate(ws, str(self.root / "repo"))
 
     def status(self, result: dict) -> dict[str, str]:
         return {c["id"]: c["status"] for c in result["checks"]}
@@ -553,7 +577,7 @@ class ValidateTests(AggregateBase):
     def test_real_unresolvable_head_warns(self) -> None:
         ws = self.build_valid()
         # no mock: repo dir is not a git repo, so the real head_sha returns None
-        result = tc.validate(ws, str(self.root / "repo"))
+        result = gate.validate(ws, str(self.root / "repo"))
         self.assertEqual(self.status(result)["5"], "WARN")
         self.assertIn("unresolvable", result["checks"][4]["detail"])
         self.assertTrue(result["passed"])
@@ -562,22 +586,17 @@ class ValidateTests(AggregateBase):
         ws = self.build_valid()
         repo = self.root / "repo"
         for args in (("init", "-q"), ("commit", "-q", "--allow-empty", "-m", "x")):
-            subprocess.run(  # nosec B603 B607 - fixed git argv in a temp repo
-                ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-                cwd=repo,
-                check=True,
-                capture_output=True,
-            )
+            _git(repo, *args)
         sha = tc.head_sha(str(repo))
         path = Path(ws) / "outputs" / "sad-path-gaps.json"
         gaps = json.loads(path.read_text())
         gaps["source_sha"] = sha
         path.write_text(json.dumps(gaps))
-        result = tc.validate(ws, str(repo))
+        result = gate.validate(ws, str(repo))
         self.assertEqual(self.status(result)["5"], "PASS")
         gaps["source_sha"] = "c" * 40
         path.write_text(json.dumps(gaps))
-        self.assertEqual(self.status(tc.validate(ws, str(repo)))["5"], "WARN")
+        self.assertEqual(self.status(gate.validate(ws, str(repo)))["5"], "WARN")
 
     def test_bad_shard_fails_check_6_and_is_listed(self) -> None:
         ws = self.build_valid()
@@ -587,6 +606,19 @@ class ValidateTests(AggregateBase):
         self.assertFalse(result["passed"])
         summary = (Path(ws) / "outputs" / "gate-summary.md").read_text()
         self.assertIn("bad shard `zz.json`", summary)
+
+    def test_malformed_entry_fails_check_6_and_is_listed(self) -> None:
+        ws = self.build_valid()
+        self.assertEqual(self.status(self.validate(ws))["6"], "PASS")
+        shard = Path(ws) / "outputs" / "shards" / "t_test_a_py.json"
+        data = json.loads(shard.read_text())
+        data["methods"][0]["targets"] = "m.s"
+        shard.write_text(json.dumps(data))
+        result = self.validate(ws)
+        self.assertEqual(self.status(result)["6"], "FAIL")
+        self.assertIn("malformed_entries=1", result["checks"][5]["detail"])
+        summary = (Path(ws) / "outputs" / "gate-summary.md").read_text()
+        self.assertIn("malformed entry `t/test_a.py` :: `test_ok`", summary)
 
     def test_non_dict_shard_does_not_raise_in_validate(self) -> None:
         ws = self.build_valid()
@@ -716,9 +748,24 @@ class ValidateTests(AggregateBase):
         status = self.status(self.validate(ws))
         self.assertEqual((status["1"], status["2"], status["3"]), ("PASS", "FAIL", "FAIL"))
 
+    def test_non_object_item_fails_check_2_and_summary_still_written(self) -> None:
+        ws = self.build_valid()
+        path = Path(ws) / "outputs" / "sad-path-gaps.json"
+        summary = Path(ws) / "outputs" / "gate-summary.md"
+        gaps = json.loads(path.read_text())
+        self.assertEqual(self.status(self.validate(ws))["2"], "PASS")
+        summary.unlink()
+        gaps["items"].append("oops")
+        gaps["gap_count"] = len(gaps["items"])
+        path.write_text(json.dumps(gaps))
+        result = self.validate(ws)
+        self.assertEqual(self.status(result)["2"], "FAIL")
+        self.assertTrue(summary.is_file())
+        self.assertIn("`m`", summary.read_text())  # the well-formed item is still listed
+
     def test_contract_mixin_test_file_rejected(self) -> None:
         self.write("repo/t/base_contract.py", "")
-        problems = tc._item_problems(
+        problems = gate._item_problems(
             {
                 "slug": "s",
                 "module": "m",
@@ -745,7 +792,7 @@ class ValidateTests(AggregateBase):
 
     def test_unreadable_inputs_fail_without_crash(self) -> None:
         (self.root / "empty" / "outputs").mkdir(parents=True)
-        result = tc.validate(str(self.root / "empty"))
+        result = gate.validate(str(self.root / "empty"))
         self.assertFalse(result["passed"])
 
 

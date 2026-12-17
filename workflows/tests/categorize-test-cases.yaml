@@ -76,9 +76,12 @@ stages:
         checks: [is_json, has_key:methods]
       - path: outputs/batch-list.json
         checks: [is_json, has_key:items]
+    # batch-list.json MUST stay first: classify-methods fans out over this
+    # stage, and the fan-out source payload is the first writes_to entry
+    # (concerns/workflow-fanout.md). test-methods.json has no "items" array.
     writes_to:
-      - outputs/test-methods.json
       - outputs/batch-list.json
+      - outputs/test-methods.json
 
   - name: classify-methods
     kind: execute

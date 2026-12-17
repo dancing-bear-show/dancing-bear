@@ -91,7 +91,8 @@ def build_domain_map() -> str:
         "- agent_helpers/patch.py — analyze-patch extractors\n"
         "- agent_helpers/git_ops.py — checkout / worktree ops\n"
         "- agent_helpers/checks.py — run-tests (make test/lint/typecheck-changed)\n"
-        "- agent_helpers/catalog.py — test-catalog inventory / aggregate / validate\n"
+        "- agent_helpers/catalog.py — test-catalog inventory / aggregate\n"
+        "- agent_helpers/catalog_gate.py — test-catalog validate checks + gate-summary.md\n"
         "- agent_helpers/repo.py — repo-root resolution",
         _cli_tree(),
         None,

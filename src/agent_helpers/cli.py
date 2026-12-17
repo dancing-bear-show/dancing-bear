@@ -19,6 +19,7 @@ from core.cli_framework import CLIApp
 from core.cli_output import emit_one, emit_rows
 
 from . import catalog as _catalog
+from . import catalog_gate as _gate
 from . import findings as _findings
 from . import git_ops as _git_ops
 from . import patch as _patch
@@ -231,7 +232,7 @@ def cmd_catalog_aggregate(args: argparse.Namespace) -> int:
 def cmd_catalog_validate(args: argparse.Namespace) -> int:
     if not (Path(args.workspace) / "outputs").is_dir():
         return _usage_error("no outputs/ under --workspace")
-    emit_one(_catalog.validate(args.workspace, args.repo))
+    emit_one(_gate.validate(args.workspace, args.repo))
     return ExitCode.SUCCESS
 
 

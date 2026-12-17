@@ -6,7 +6,8 @@ Replaces the mechanical agent stages of ``workflows/tests/categorize-test-cases.
   method-balanced batches (greedy LPT) for the classify fan-out.
 * ``aggregate`` -- fold per-file classify shards into ``classification.json``
   and ``sad-path-gaps.json``.
-* ``validate`` -- schema/consistency checks plus ``gate-summary.md``.
+* ``validate`` -- schema/consistency checks plus ``gate-summary.md``; lives in
+  :mod:`agent_helpers.catalog_gate`.
 
 Each function returns a plain dict ready for JSON emission; failures are
 reported in the body, never raised.
@@ -181,7 +182,7 @@ def _write_json(path: Path, data: object) -> None:
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def _read_json(path: Path) -> Any:
+def read_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -246,17 +247,29 @@ class ShardData:
     skipped: int
     shard_files: list[str]
     bad_shards: list[dict[str, str]]
+    malformed: list[dict[str, Any]]
 
 
 def _read_shard(path: Path) -> tuple[str, list[Any]]:
     """Return ``(file, methods)``; raise ``ValueError``/``OSError`` on a bad shard."""
-    data = _read_json(path)
+    data = read_json(path)
     if not isinstance(data, dict):
         raise ValueError(f"shard is {type(data).__name__}, expected an object")
     methods = data.get("methods") or []
     if not isinstance(methods, list):
         raise ValueError(f"'methods' is {type(methods).__name__}, expected a list")
     return str(data.get("file", "")), methods
+
+
+def _target_problem(m: dict[str, Any]) -> str | None:
+    """Describe a malformed ``targets`` value, or ``None`` when it is absent or well formed."""
+    if "targets" not in m:
+        return None
+    raw = m["targets"]
+    if not isinstance(raw, list):
+        return f"targets is {type(raw).__name__}, expected a list"
+    bad = sum(1 for t in raw if not (isinstance(t, dict) and t.get("module") and t.get("symbol")))
+    return f"{bad} target(s) missing module/symbol" if bad else None
 
 
 def _make_entry(file: str, m: dict[str, Any], name: str, in_inventory: bool) -> Entry:
@@ -280,6 +293,7 @@ def _collect_methods(
     inv_keys: set[tuple[str, str | None, str]],
     seen: set[tuple[str, str | None, str]],
     entries: list[Entry],
+    malformed: list[dict[str, Any]],
 ) -> int:
     """Append one shard's new test_* entries to ``entries``; return how many were skipped."""
     skipped = 0
@@ -288,10 +302,18 @@ def _collect_methods(
         if not isinstance(name, str) or not name.startswith(TEST_PREFIX):
             skipped += 1
             continue
-        key = (file, m.get("cls"), name)
+        cls = m.get("cls")
+        if cls is not None and not isinstance(cls, str):
+            problem = f"cls is {type(cls).__name__}, expected a string or null"
+            malformed.append({"file": file, "method": name, "problem": problem})
+            continue
+        key = (file, cls, name)
         if key in seen:
             continue
         seen.add(key)
+        target_problem = _target_problem(m)
+        if target_problem:
+            malformed.append({"file": file, "method": name, "problem": target_problem})
         entries.append(_make_entry(file, m, name, key in inv_keys))
     return skipped
 
@@ -306,6 +328,7 @@ def load_shards(shard_dir: Path, inv_keys: set[tuple[str, str | None, str]]) -> 
     skipped = 0
     shard_files: list[str] = []
     bad_shards: list[dict[str, str]] = []
+    malformed: list[dict[str, Any]] = []
     for path in sorted(shard_dir.glob("*.json")):
         try:
             file, methods = _read_shard(path)
@@ -313,8 +336,8 @@ def load_shards(shard_dir: Path, inv_keys: set[tuple[str, str | None, str]]) -> 
             bad_shards.append({"shard": path.name, "error": f"{type(exc).__name__}: {exc}"})
             continue
         shard_files.append(file)
-        skipped += _collect_methods(file, methods, inv_keys, seen, entries)
-    return ShardData(entries, skipped, shard_files, bad_shards)
+        skipped += _collect_methods(file, methods, inv_keys, seen, entries, malformed)
+    return ShardData(entries, skipped, shard_files, bad_shards, malformed)
 
 
 def _classification(entries: list[Entry], skipped: int, shard_files: list[str]) -> dict[str, Any]:
@@ -425,6 +448,10 @@ def reconcile(
             ],
         },
         "bad_shards": {"count": len(shards.bad_shards), "items": shards.bad_shards},
+        "malformed_entries": {
+            "count": len(shards.malformed),
+            "examples": shards.malformed[:MAX_EXAMPLES],
+        },
         "inventory_parse_errors": {
             "count": len(inv.parse_errors),
             "items": inv.parse_errors[:MAX_EXAMPLES],
@@ -445,13 +472,13 @@ class Inventory:
 
 def _read_object(path: Path) -> dict[str, Any]:
     """Read a JSON file that must hold an object; raise ``ValueError`` otherwise."""
-    data = _read_json(path)
+    data = read_json(path)
     if not isinstance(data, dict):
         raise ValueError(f"{path.name} is {type(data).__name__}, expected an object")
     return data
 
 
-def _load_inventory(outputs: Path) -> Inventory:
+def load_inventory(outputs: Path) -> Inventory:
     """Load test-methods.json (+ batch-list.json); raise ``ValueError``/``OSError`` if malformed."""
     data = _read_object(outputs / "test-methods.json")
     methods = data.get("methods", [])
@@ -477,7 +504,7 @@ def aggregate(workspace: str, repo: str | None = None) -> dict[str, Any]:
     """Write classification.json and sad-path-gaps.json under ``<workspace>/outputs``."""
     outputs = Path(workspace) / "outputs"
     try:
-        inv = _load_inventory(outputs)
+        inv = load_inventory(outputs)
     except (OSError, ValueError) as exc:
         return {"error": f"unreadable inventory: {type(exc).__name__}: {exc}"}
     shards = load_shards(outputs / "shards", inv.keys)
@@ -509,259 +536,4 @@ def aggregate(workspace: str, repo: str | None = None) -> dict[str, Any]:
             ]["count"],
             "bad_shards": classification["reconciliation"]["bad_shards"]["count"],
         },
-    }
-
-
-# ---------------------------------------------------------------------------
-# validate
-# ---------------------------------------------------------------------------
-
-_REQUIRED_ITEM_FIELDS = (
-    "slug",
-    "module",
-    "symbol",
-    "test_file",
-    "happy_test_count",
-    "suggested_sad_cases",
-)
-
-
-def _check(cid: str, status: str, detail: str) -> dict[str, str]:
-    return {"id": cid, "status": status, "detail": detail}
-
-
-def _item_problems(item: dict[str, Any], root: Path) -> list[str]:
-    problems = [f"missing {k}" for k in _REQUIRED_ITEM_FIELDS if not item.get(k)]
-    module = str(item.get("module", ""))
-    if "/" in module or module.endswith(".py"):
-        problems.append("module not dotted")
-    test_file = str(item.get("test_file", ""))
-    if test_file and not (root / test_file).is_file():
-        problems.append("test_file missing on disk")
-    if test_file and not Path(test_file).name.startswith(TEST_PREFIX):
-        problems.append("test_file is not a test_*.py file (abstract base?)")
-    if int(item.get("happy_test_count") or 0) < 1:
-        problems.append("happy_test_count < 1")
-    return problems
-
-
-def _check_gaps_shape(gaps: Any) -> dict[str, str]:
-    if not isinstance(gaps, dict) or not isinstance(gaps.get("items"), list):
-        return _check("1", FAIL, "sad-path-gaps.json is not a dict with an items list")
-    n, count = len(gaps["items"]), gaps.get("gap_count")
-    status = PASS if count == n else FAIL
-    return _check("1", status, f"gap_count={count} len(items)={n}")
-
-
-def _check_items(items: list[Any], root: Path) -> tuple[dict[str, str], dict[str, str]]:
-    bad = {i: _item_problems(it, root) for i, it in enumerate(items) if isinstance(it, dict)}
-    bad = {i: p for i, p in bad.items() if p}
-    non_dict = sum(1 for it in items if not isinstance(it, dict))
-    detail = f"items_with_problems={len(bad) + non_dict}"
-    if bad:
-        first = min(bad)
-        detail += f" (first: #{first} {items[first].get('slug')}: {'; '.join(bad[first])})"
-    slugs = Counter(str(it.get("slug")) for it in items if isinstance(it, dict))
-    dupes = sorted(s for s, n in slugs.items() if n > 1)
-    c2 = _check("2", FAIL if bad or non_dict else PASS, detail)
-    c3 = _check(
-        "3",
-        FAIL if dupes else PASS,
-        f"collisions={len(dupes)}" + (f" ({dupes[:3]})" if dupes else ""),
-    )
-    return c2, c3
-
-
-def _check_totals(cls: Any, rec: dict[str, Any]) -> dict[str, str]:
-    if not isinstance(cls, dict) or not isinstance(cls.get("totals"), dict):
-        return _check("4", FAIL, "classification.json has no totals")
-    rows = cls.get("by_file", [])
-    sums = {k: sum(int(r.get(k, 0)) for r in rows) for k in ("happy", "sad", "unassigned")}
-    totals = {k: int(cls["totals"].get(k, 0)) for k in sums}
-    invalid = rec["invalid_category_entries"]["count"]
-    ok = sums == totals and invalid == 0
-    detail = (
-        f"by_file h/s/u = {sums['happy']}/{sums['sad']}/{sums['unassigned']}; "
-        f"totals h/s/u = {totals['happy']}/{totals['sad']}/{totals['unassigned']}; "
-        f"invalid_category_entries={invalid}; "
-        f"non_test_methods_skipped={cls.get('non_test_methods_skipped', 'missing')}"
-    )
-    return _check("4", PASS if ok else FAIL, detail)
-
-
-def _check_sha(gaps: Any, head: str | None) -> dict[str, str]:
-    sha = gaps.get("source_sha") if isinstance(gaps, dict) else None
-    if not sha:
-        return _check("5", FAIL, "source_sha missing")
-    if head is None:
-        return _check("5", WARN, "HEAD unresolvable; cannot compare")
-    if sha != head:
-        return _check("5", WARN, f"tree moved: matrix={sha[:12]} HEAD={head[:12]}")
-    return _check("5", PASS, f"matrix={sha[:12]} HEAD={head[:12]}")
-
-
-def _check_reconciliation(rec: dict[str, Any]) -> dict[str, str]:
-    miss = rec["inventoried_without_classification"]["count"]
-    nofile = rec["batch_files_without_shard"]["count"]
-    extra = rec["shard_entries_not_in_inventory"]
-    bad = rec["bad_shards"]["count"]
-    parse = rec["inventory_parse_errors"]["count"]
-    detail = (
-        f"unclassified_methods={miss} batch_files_without_shard={nofile} "
-        f"bad_shards={bad} inventory_parse_errors={parse} "
-        f"info: extra_entries={extra['count']} (inherited={extra['inherited']} other={extra['other']})"
-    )
-    return _check("6", FAIL if miss or nofile or bad or parse else PASS, detail)
-
-
-def _pkg(module: str) -> str:
-    return module.split(".", 1)[0]
-
-
-def render_summary(
-    workspace: str,
-    checks: list[dict[str, str]],
-    cls: dict[str, Any],
-    gaps: dict[str, Any],
-    rec: dict[str, Any],
-) -> str:
-    items = gaps.get("items", [])
-    totals = cls.get("totals", {})
-    sha = str(gaps.get("source_sha") or "")
-    high = [
-        i
-        for i in items
-        if i.get("happy_test_count", 0) >= HIGH_SIGNAL_HAPPY
-        and not i.get("only_low_confidence")
-        and not i.get("only_inherited_coverage")
-    ]
-    methods = totals.get("methods", 0)
-    sad_ratio = 100.0 * totals.get("sad", 0) / methods if methods else 0.0
-    lines = [
-        "# Gate summary - categorize-test-cases",
-        "",
-        f"Workspace: `{workspace}`",
-        f"Matrix SHA: `{sha}`",
-        "",
-        "## Validation checks",
-        "",
-        "| # | result | detail |",
-        "|---|--------|--------|",
-        *[f"| {c['id']} | **{c['status']}** | {c['detail']} |" for c in checks],
-        "",
-        "## Coverage reconciliation",
-        "",
-        f"- inventoried methods: **{rec['inventoried_methods']}**",
-        f"- classified entries: **{rec['classified_entries']}**",
-        f"- inventoried methods with NO classification: **{rec['inventoried_without_classification']['count']}**",
-        f"- batch files with no shard: **{rec['batch_files_without_shard']['count']}**",
-        f"- shard entries not in inventory: **{rec['shard_entries_not_in_inventory']['count']}**"
-        f" (name found elsewhere in inventory: {rec['shard_entries_not_in_inventory']['inherited']},"
-        f" other: {rec['shard_entries_not_in_inventory']['other']})",
-        "",
-        "## Input problems",
-        "",
-        *[f"- bad shard `{b['shard']}`: {b['error']}" for b in rec["bad_shards"]["items"]],
-        *[
-            f"- inventory parse error `{p.get('file')}`: {p.get('error')}"
-            for p in rec["inventory_parse_errors"]["items"]
-        ],
-        *[
-            f"- invalid categories `{e['file']}` :: `{e['method']}`: {e['categories']}"
-            for e in rec["invalid_category_entries"]["examples"]
-        ],
-        "",
-        "## Classification totals",
-        "",
-        f"- happy: **{totals.get('happy')}**",
-        f"- sad: **{totals.get('sad')}**",
-        f"- unassigned: **{totals.get('unassigned')}**",
-        f"- distinct methods: **{methods}**",
-        f"- files: **{totals.get('files')}**",
-        f"- sad-path ratio: **{sad_ratio:.1f}%**",
-        f"- dropped (null / non-test_): {cls.get('non_test_methods_skipped')}",
-        f"- entries inherited from a base class: {cls.get('inherited_entries_not_in_file_ast')}",
-        "",
-        "## Gap matrix",
-        "",
-        f"- distinct symbols seen: **{gaps.get('distinct_symbols')}**",
-        f"- RAW gaps (>=1 happy, 0 sad): **{len(items)}**",
-        f"- gaps resting only on low-confidence symbol guesses: **{sum(1 for i in items if i.get('only_low_confidence'))}**",
-        f"- gaps whose happy coverage is only inherited: **{sum(1 for i in items if i.get('only_inherited_coverage'))}**",
-        f"- gaps with only ONE happy test (weak signal): **{sum(1 for i in items if i.get('happy_test_count') == 1)}**",
-        f"- **HIGH-SIGNAL gaps (>={HIGH_SIGNAL_HAPPY} happy, high-confidence, not inherited): {len(high)}**",
-        "",
-        "### Raw gaps by top-level package",
-        "",
-        "| package | gaps |",
-        "|---------|-----:|",
-        *[
-            f"| {p} | {n} |"
-            for p, n in Counter(_pkg(str(i.get("module", ""))) for i in items).most_common(15)
-        ],
-        "",
-        f"### Top {TOP_GAPS} gaps",
-        "",
-        "| happy | module | symbol | test file |",
-        "|------:|--------|--------|-----------|",
-        *[
-            f"| {i.get('happy_test_count')} | `{i.get('module')}` | `{i.get('symbol')}` | `{i.get('test_file')}` |"
-            for i in items[:TOP_GAPS]
-        ],
-        "",
-        "### Unassigned methods (for triage)",
-        "",
-        *[
-            f"- `{u['file']}` :: `{u.get('cls') or ''}.{u['method']}` (line {u.get('line')}) - {u.get('reason', '')}"
-            for u in cls.get("unassigned", [])
-        ],
-        "",
-    ]
-    return "\n".join(lines)
-
-
-def validate(workspace: str, repo: str | None = None) -> dict[str, Any]:
-    """Run checks 1-6, write ``gate-summary.md``, and return the verdict."""
-    outputs = Path(workspace) / "outputs"
-    root = Path(repo).resolve() if repo else Path.cwd().resolve()
-    try:
-        gaps = _read_json(outputs / "sad-path-gaps.json")
-        cls = _read_json(outputs / "classification.json")
-        inv = _load_inventory(outputs)
-    except (OSError, ValueError) as exc:
-        check = _check("0", FAIL, f"unreadable inputs: {type(exc).__name__}: {exc}")
-        return {"passed": False, "checks": [check]}
-    shards = load_shards(outputs / "shards", inv.keys)
-    rec = reconcile(inv, shards)
-    raw_items = gaps.get("items") if isinstance(gaps, dict) else None
-    items: list[Any] = raw_items if isinstance(raw_items, list) else []
-    c2, c3 = _check_items(items, root)
-    checks = [
-        _check_gaps_shape(gaps),
-        c2,
-        c3,
-        _check_totals(cls, rec),
-        _check_sha(gaps, head_sha(str(root))),
-        _check_reconciliation(rec),
-    ]
-    passed = all(c["status"] != FAIL for c in checks)
-    # Checks 1 and 4 already FAIL a non-object file; render from {} so the
-    # gate summary is still written for the human to read.
-    cls_obj = cls if isinstance(cls, dict) else {}
-    gaps_obj = gaps if isinstance(gaps, dict) else {}
-    summary = outputs / "gate-summary.md"
-    summary.write_text(render_summary(workspace, checks, cls_obj, gaps_obj, rec), encoding="utf-8")
-    return {
-        "passed": passed,
-        "checks": checks,
-        "totals": cls_obj.get("totals"),
-        "gap_count": len(items),
-        "reconciliation": {
-            "inventoried_without_classification": rec["inventoried_without_classification"][
-                "count"
-            ],
-            "batch_files_without_shard": rec["batch_files_without_shard"]["count"],
-            "extra_entries": rec["shard_entries_not_in_inventory"],
-        },
-        "summary_path": str(summary),
     }
