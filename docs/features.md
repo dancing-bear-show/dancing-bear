@@ -255,7 +255,7 @@ Two ways to write PDFs today:
 # pdf_forms needs PyMuPDF from the [pdf] extra; make venv installs it
 ```
 
-There's no CLI for form filling yet. A `pdffill` domain, plus `claims` and
+There is no CLI for spec-driven form filling yet. A `forms` domain, plus `claims` and
 `receipts` built on it, are planned; their build workflows are in
 `workflows/code/*-domain-build.yaml`.
 

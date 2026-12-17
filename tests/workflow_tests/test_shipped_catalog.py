@@ -840,7 +840,8 @@ class TestBaselineDoesNotRot(unittest.TestCase):
             # {index} paths.
             # 12 -> 15: cli-expansion-build includes code-review-swarm (prefix
             # review), so the same three fan-out warnings recur once more.
-            "reads_from_upstream_without_writes_to": 15,
+            # 15 -> 18: forms-domain-build includes it too (prefix review).
+            "reads_from_upstream_without_writes_to": 18,
         }
         baseline = _baseline()
 

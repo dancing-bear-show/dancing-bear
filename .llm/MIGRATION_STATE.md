@@ -13,7 +13,7 @@ Remaining (targeted)
 - Consider aligning Outlook rules caching with JSON cache helpers for parity
 
 Planned Domains (not yet built — build workflows exist, source packages do not)
-- `src/pdffill/`: higher-level AcroForm fill CLI; build workflow `workflows/code/pdffill-domain-build.yaml`
+- `src/forms/`: spec-driven AcroForm fill/validate CLI (the `forms` app, 25th); build workflow `workflows/code/forms-domain-build.yaml` (supersedes the earlier pdffill plan)
 - `src/claims/`: Sun Life EHC/HSA claim form automation; build workflow `workflows/code/claims-domain-build.yaml`
 - `src/receipts/`: receipt parsing and EHC routing; build workflow `workflows/code/receipts-domain-build.yaml`
 Note: `src/core/pdf_forms.py` already ships AcroForm helpers (per-field font sizing, `set_text_field`, `fill_text_fields`, `set_checkbox`); `[pdf]` extra in `pyproject.toml` pulls in PyMuPDF and pdfplumber. The planned domains build on top of that foundation.

@@ -37,7 +37,7 @@ description: >
   real thing. A determined false negative can still get through both, so treat
   the guarantee as strong-by-default, not absolute.
 
-  Structure follows workflows/code/pdffill-domain-build.yaml: design, an
+  Structure follows workflows/code/forms-domain-build.yaml: design, an
   adversarial critique behind a human gate, three parallel implementation
   stages partitioned by disjoint file sets, a signature-consistency integration
   review, a fix pass, then full verification. Nothing is pushed or merged — the
@@ -765,7 +765,7 @@ stages:
     # required: true deliberately. As required:false, a failed fix would not halt
     # the DAG and verify would run against known-broken code — the same
     # trapdoor already found in this repo where docs stages hung off a
-    # required:false render stage. pdffill-domain-build.yaml sets its
+    # required:false render stage. forms-domain-build.yaml sets its
     # equivalent fix stage required:true for the same reason.
     required: true
     writes_to:

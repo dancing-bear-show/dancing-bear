@@ -1,0 +1,1475 @@
+# Build the src/forms/ domain: a spec-driven PDF form fill + validate CLI
+# (`forms`, the 25th app), with usage workflows under workflows/forms/ and a
+# form-spec-author agent that the usage workflows use.
+#
+# v2.0 supersedes pdffill-domain-build v1.0 (a widget-fill / coordinate-
+# injection toolkit with no notion of a reusable spec or a reviewable fill
+# file). The PyMuPDF lessons from v1.0 are kept as hard engine requirements;
+# what is new is the contract around them: a FORM SPEC per blank template, a
+# FILL FILE per filled instance, and preflight / validate / build commands that
+# check one against the other and the PDF -- reporting field names and
+# pass/fail/warn only, never values (forms carry PII).
+#
+# Built from the repo's shared fragments (workflows/shared/*.yaml) wherever
+# their contract fits. Which fragment is used where, and the ones that did NOT
+# fit and why, is recorded in the "Fragment map" block below.
+#
+# Stage graph (top-level stages; fragment stages are shown in [brackets]):
+#
+#   design
+#      |
+#   [pc-validate -> pc-critic -> pc-validate-critique -> pc-consolidate
+#    -> pc-human-gate -> pc-revise]            plan-critic: design + schemas
+#      |
+#   implement-spec-cli --- implement-engine --- implement-tests   (parallel,
+#      \                        |                    /            isolated)
+#                        integrate  (merge the three branches)
+#                            |
+#                  [vc-validate-code]          validate-code
+#                            |
+#                      fix-integration
+#                       /           \
+#          [s-simplify]            register-agent   (.claude/agents + role rows)
+#               |                       |
+#     [cov-identify-gaps                |
+#      -> cov-expand-coverage-files     |
+#      -> cov-verify-coverage]          |    expand-coverage (>= 80% on src/forms)
+#                       \               /
+#                        usage-workflows
+#                              |
+#                         register-app
+#                              |
+#     [docs-detect-surface-changes -> docs-approve-doc-plan (gate)
+#      -> docs-update-docs -> docs-verify-docs]   sync-docs-on-land
+#                              |
+#     [bfv-verify-fixes]  batch-fix-verify (full suite)
+#                              |
+#                      spec-author-trial -> verify-e2e -> verify-teeth
+#                              |
+#                         verify-gates
+#                              |
+#                        parity-check   (inline; skipped unless parity_manifest)
+#                              |
+#                         human-gate    [final; approval = permission to publish]
+#                              |
+#                        open-draft-pr   (stacked on pr_base; only after the gate)
+#                              |
+#                         wait-for-ci
+#                              |
+#     [review-*]  code-review-swarm against the opened PR
+#
+# Fragment map
+#   plan-critic          USED   replaces a hand-written critique stage.
+#   validate-code        USED   pre-PR integration review (source_root +
+#                               test_path are exactly its two inputs). Chosen
+#                               over code-review-swarm because the swarm's
+#                               `local` and `pr_size` params are workflow-global
+#                               and this workflow needs the swarm in its
+#                               NON-local form after the PR exists. Caveat:
+#                               validate-code is kind: validate, which drops its
+#                               description, so extra_checks only reaches the
+#                               reviewer through criteria; the domain checks
+#                               that matter are therefore ALSO enforced as code
+#                               (tests, and greps in verify-gates).
+#   validate-and-correct NOT USED  its validate stage fact-checks prose against
+#                               source data (fact-findings.json) and its correct
+#                               stage is a doc-writer with Read/Write only: it
+#                               cannot edit code or run tests. fix-integration
+#                               (code-writer) consumes code-review-findings.json
+#                               instead.
+#   simplify             USED   quality pass before verify.
+#   multi-parallel-scans NOT USED  four report-only scans with no consumer
+#                               stage; its coverage scan duplicates
+#                               expand-coverage and its reuse/complexity/
+#                               security checks run as qlty + vulture + the
+#                               tests in verify-gates.
+#   expand-coverage      USED   source_root src/forms/, min_coverage 80.
+#   batch-fix-verify     USED   full suite once after all fixes. It trusts the
+#                               exit code, so verify-gates re-runs the suite and
+#                               confirms the "Ran N tests" line.
+#   sync-docs-on-land    USED   after register-app, as the documentation sync
+#                               and freshness proof (derive-all +
+#                               git diff --exit-code). register-app does the
+#                               code-level registration and mirrors the claims
+#                               commit's doc edits; this finds what it missed.
+#                               Adds one approval gate (docs-approve-doc-plan).
+#   pr-describe          NOT USED  it needs {pr_number} before the PR exists,
+#                               and trigger params are fixed at run start.
+#                               open-draft-pr writes the title and body itself
+#                               to the same writing standard.
+#   pr-open-and-wait-ci  NOT USED  open-pr hardcodes --base main and wait-for-ci
+#                               marks the PR ready; the user wants a DRAFT PR
+#                               stacked on pr_base. open-draft-pr and
+#                               wait-for-ci below are the stacked equivalents
+#                               (same pr.json shape), and qlty already ran in
+#                               verify-gates.
+#   code-review-swarm    USED   against the opened PR, pr_size "large" (a whole
+#                               new domain is far past the 10-file guidance for
+#                               the consolidated path), local "false".
+
+name: forms-domain-build
+version: "2.0"
+description: >
+  Design and implement src/forms/: a spec-driven AcroForm toolkit. Two YAML
+  documents drive it -- a FORM SPEC (one per blank template, reused) and a
+  FILL FILE (one per filled instance; the file a human reviews). Commands:
+  forms inspect / preflight / validate / build. Builds on core.pdf_forms
+  (refactored; the insurer-specific font-size table moves out of core into form
+  specs) and keeps the v1.0 PyMuPDF lessons as hard requirements: set /DA and
+  /V via doc.xref_set_key and clear /AP; verify checkbox on-states by label
+  proximity; never flatten by default; coordinate injection for flat PDFs as a
+  later, optional phase.
+
+  Also creates the form-spec-author agent (.claude/agents/form-spec-author.md),
+  writes three usage workflows (workflows/forms/new-form-spec.yaml,
+  fill-form.yaml, template-drift.yaml) whose drafting steps use it, registers
+  the app as the 25th, and proves the validator has teeth with injected-defect
+  probes on synthetic fixtures. An optional inline parity stage (param
+  parity_manifest) compares real fill files against real reference PDFs that
+  live outside the repo; real data never enters an agent prompt or the repo.
+
+  Nothing is pushed or published until the FINAL human gate is approved. After
+  that gate, and only then, a draft PR stacked on pr_base is opened, CI is
+  awaited, and a review swarm runs against it. Nothing is merged.
+
+metadata:
+  author: dancing-bear
+  created: "2026-12-17"
+  supersedes: pdffill-domain-build v1.0
+
+trigger:
+  source: manual
+  params:
+    run_qlty: "true"           # "false" skips qlty in verify (CI-only environments)
+    include_inject: "false"    # "true" also builds phase-2 coordinate injection
+    parity_manifest: ""        # optional: path (outside the repo) to a JSON list of {fill, pdf} pairs
+    pr_base: "feat/claims-reconcile"   # base branch of the stacked draft PR
+    pr_title: "feat(forms): spec-driven PDF form fill and validate CLI"
+    # --- consumed by the included fragments (they share this namespace) ---
+    plan_file: "context/design/spec.md"        # plan-critic: workspace-relative design doc
+    critic_focus: "form spec and fill file schema expressiveness, value leaks into reports, the fixed rule vocabulary, atomic build, and the core.pdf_forms refactor"
+    source_root: "src/forms/"          # validate-code, expand-coverage
+    test_path: "tests/forms_tests/"    # validate-code, expand-coverage, simplify
+    extra_checks: "Reports and exceptions must never contain a field value. rules.py must not use eval, exec or compile. fitz is imported inside function bodies only."
+    test_cmd: "make test"              # simplify, batch-fix-verify
+    min_coverage: "80"                 # expand-coverage
+    docs_change_source: "docs-change.json"          # sync-docs-on-land
+    docs_backlog_doc: "docs/cli-surface-backlog.md" # sync-docs-on-land (advisory changes only)
+    pr_number: ""                      # code-review-swarm: blank = detect from the branch
+    pr_size: "large"                   # code-review-swarm: full fan-out
+    local: "false"                     # code-review-swarm: review the real PR
+  # Enforced before any {param} is substituted: these reach shell command
+  # lines (git, gh, qlty, unittest discovery) where quoting does not stop
+  # command substitution, so each is an allowlist, not a character class.
+  param_rules:
+    run_qlty: 'true|false'
+    include_inject: 'true|false'
+    pr_base: '[A-Za-z0-9][A-Za-z0-9._/-]*'
+    source_root: 'src/[A-Za-z0-9_/]*'
+    test_path: 'tests/[A-Za-z0-9_/]*'
+    test_cmd: 'make (test|cov)'
+    min_coverage: '[1-9][0-9]{0,1}|100'
+    pr_number: '([1-9][0-9]{0,6})?'
+    parity_manifest: '(/[A-Za-z0-9_./@+~-]+)?'
+
+workspace_dir: "{work_dir}/forms-domain-build"
+
+stages:
+
+  # ===========================================================================
+  # S0: Design -- the contract all three parallel stages build against
+  # ===========================================================================
+
+  - name: design
+    kind: gather
+    depends_on: []
+    description: >
+      Write the implementation contract for src/forms/. The three parallel
+      implementation stages cannot read each other's code, so this contract
+      must be precise enough that independently written layers fit on first
+      merge. The design below is user-approved: encode it, do not redesign it.
+
+      Step 0 -- orient. Read (Read tool, scoped; do not cat whole large files):
+        src/core/pdf_forms.py (set_text_field, fill_text_fields(require_all),
+          set_checkbox, font_size_for, DEFAULT_FONT_SIZES -- a Sun Life-specific
+          table that must LEAVE core)
+        tests/core_tests/test_core_pdf_forms.py and
+          tests/core_tests/test_core_pdf_forms_integration.py
+        tests/receipts_fixtures/build_claim_template.py (synthetic template builder)
+        src/claims/cli.py, src/claims/agentic.py, src/claims/meta.py,
+          src/claims/__main__.py (the newest CLIApp-based app; mirror it)
+        src/core/cli_framework.py, src/core/paths.py
+        Run: git show --stat --format= 73a66197   (the app-registration file list)
+        Run: ./bin/workflow list | grep -i -E "pdf|claim|receipt|form"
+      Record every call site of DEFAULT_FONT_SIZES / font_size_for
+      (grep -rn over src tests bin).
+
+      Step 1 -- write {workspace}/context/design/spec.md covering the sections below.
+        spec.md is the SINGLE document the plan-critic fragment reviews and
+        the user approves at its gate (plan_file = context/design/spec.md), so it
+        must contain the complete form-spec and fill-file YAML schemas
+        inline, each with a worked synthetic example -- not references to
+        other files. It must also state the two companion files (api.md,
+        registration.md) and what each holds.
+
+        A. Scope and layering. forms builds on core.pdf_forms (internal API:
+           refactor freely, update every call site, NO re-export facades).
+           Dependency direction: forms -> core. core never imports forms and
+           carries no insurer or form knowledge: DEFAULT_FONT_SIZES and the
+           Sun Life prefixes are removed from core; font_size_for takes an
+           explicit sizes mapping (no default table). Sizes live in a form
+           spec as per-field `font:`. PyMuPDF (fitz) is lazy-imported inside
+           function bodies only, never at module top level.
+
+        B. Hard engine requirements (v1.0 lessons -- regression-test each):
+           1. Text fields: set /DA and /V through doc.xref_set_key and clear
+              /AP (set to null). widget.update() is belt-and-braces only,
+              never the sole persistence path. /DA must be a parenthesized PDF
+              string (core.pdf_forms.format_da) -- a bare string silently
+              stores null.
+           2. Checkbox/radio on-state names can be visually swapped. Verify by
+              label proximity: compare widget.rect with nearby text from
+              page.get_text("dict"); never trust the on_state name.
+           3. Render a field region to PNG (page.get_pixmap(clip=...)) for
+              visual spot-checks.
+           4. Never flatten by default: bake=False. Flattening is an explicit
+              flag.
+           5. Phase 2 (optional, built only if include_inject is "true"):
+              coordinate injection for flat PDFs with zero AcroForm widgets
+              (real examples exist: some government blank forms have none).
+              Specify it now -- an `inject:` section in the form spec mapping
+              logical names to {page, x, y, font, align} -- and make preflight
+              on a zero-widget template say so and point at it. Phase-1
+              commands must work without it.
+
+        C. FORM SPEC schema (YAML; one per blank template, reused). Keys:
+             form: <id>
+             template: {path, sha256}
+             match: full|short   # short = last dotted segment, for long
+                                 # XFA-style names such as
+                                 # topmostSubform[0].Page1[0].f1_14[0];
+                                 # ambiguity is an error
+             fields:             # logical name -> definition
+               <name>: {pdf: <field name or pattern>,
+                        kind: text|money|date|date-split|comb|choice|checkbox,
+                        on: <state>      # for choice
+                        font: <pt>, required: bool, required_if: <rule>,
+                        format options (e.g. date order/separator, money
+                        decimals, comb length)}
+             tables:             # name -> table definition
+               <name>: {slots: N, min_rows: N,
+                        row: {<col>: {pdf: pattern using `{n}`, `{i}`, `{part}`,
+                                      kind: ..., ...}},
+                        stride: N   # numeric field-number patterns, e.g. a
+                                    # tax form whose row i uses field
+                                    # base+8i
+                        unused_slots: clear}
+             ignore: [template fields deliberately unmapped: signature boxes,
+                      ClearData buttons, ...]
+             rules:              # SMALL FIXED vocabulary -- never eval or
+                                 # expressions:
+               - sum: {of: <table col>, equals: <field>}
+               - equals: {a: <field>, b: <field>}
+               - count: {of: <table>, equals: <field>}
+               - required_if: {field: <name>, when: <field>, is: <value>}
+           Write the full schema with one worked synthetic example.
+
+        D. FILL FILE schema (YAML; one per filled instance; the file a human
+           reviews):
+             form: <spec id>
+             values: {<logical name>: <value>}
+             tables: {<table name>: [ {<col>: <value>}, ... ]}
+             attachments: [ordered list of PDF paths appended after the form]
+
+        E. Commands (CLIApp-based bin/forms; agentic schema; terse help).
+           All reports print FIELD NAMES and pass/fail/warn only -- NEVER
+           values. Exit non-zero on any error. `--strict` promotes every
+           warning to an error; consumers that GENERATE fill files must use
+           it. Output paths default via core.paths.output_dir("forms").
+             forms inspect <pdf> [--format json|yaml] [--starter-spec]
+               list fields: name, short name, type, on-states, max length,
+               comb flag, rect width, page. --starter-spec emits a draft form
+               spec skeleton.
+             forms preflight <spec> [--strict]
+               spec <-> blank template. Every pdf name/pattern (after
+               expanding table slots, date parts, stride) resolves to EXACTLY
+               ONE widget (missing or ambiguous = error). kind <-> widget type
+               (text/checkbox/radio/comb) and choice on-states exist. The
+               worst-case value for each kind fits the widget width at the
+               spec font size (overflow = error). Template fields neither
+               mapped nor in `ignore:` are reported (warning; error under
+               --strict). Template sha256 mismatch reports a FIELD-LEVEL drift
+               diff (added / removed / retyped).
+             forms validate <fill> [<pdf>] [--strict]
+               PRE (fill <-> spec): a fill key not in spec = WARNING with a
+               did-you-mean suggestion; spec `required` / `required_if` /
+               table `min_rows` missing = ERROR; types and formats parse
+               (dates, money); rows <= slots; rules hold; attachment files
+               exist.
+               POST (fill <-> generated PDF, when <pdf> given): each mapped
+               field reads back equal to the formatted value; checkbox/radio
+               states correct (label-proximity check); unused slots and
+               unmapped fields are empty (no stale values); each value fits
+               its box (truncation check); template hash matches; page count
+               = form pages + attachment pages and attachment pages match the
+               recorded hashes IN ORDER.
+             forms build <fill> --out <pdf> [--strict]
+               runs preflight + pre-validate first and REFUSES on error; fills
+               via the xref-safe engine; clears unused slots; appends
+               attachments; writes a sidecar (fields written, attachment
+               sha256s, template sha256 -- no values); atomic write (temp file
+               then rename, keeping the previous output as a backup).
+
+        F. Module layout and ownership (each parallel stage owns a DISJOINT
+           file set -- no file appears in two lists):
+             implement-spec-cli owns:
+               src/forms/{__init__,meta,__main__,cli,agentic,spec,fillfile,
+               formats,rules,report}.py, bin/forms (generated wrapper: see
+               bin/_wrappers.yaml and `make bin-wrappers`; the registration
+               stage edits the shared files, NOT this stage)
+             implement-engine owns:
+               src/forms/{inspect,names,preflight,writer,readback,labels,
+               attachments,sidecar,build,render}.py (+ inject.py if
+               include_inject), src/core/pdf_forms.py and its two test files,
+               tests/receipts_fixtures/build_claim_template.py
+             implement-tests owns: tests/forms_tests/** (all of it)
+
+        G. Test and fixture plan (synthetic fixtures ONLY, generated in
+           tests/forms_tests/fixtures.py by PyMuPDF; the module also has a
+           __main__ that writes them to --out-dir so the verify stage can run
+           the CLI against them). No real forms, names, SSNs, contract
+           numbers, clinic or employer names anywhere in the repo. Fixtures:
+             1. flat-name form with names like 3.total_claimed.2 and
+                4.DOB.year3
+             2. XFA-long-name form with short-name collisions across pages
+             3. a comb field
+             4. a radio group
+             5. a deliberately label-swapped checkbox pair
+             6. a numeric-stride table (row i uses field base+8i)
+             7. a zero-widget flat PDF
+           Every hard requirement in B and every command behaviour in E needs
+           an assertion that FAILS if the behaviour is removed. Include
+           tests/forms_tests/test_validator_teeth.py: it builds a good output
+           from the fixtures, then on a throwaway copy injects one defect at a
+           time and asserts `forms validate` catches each: a stale value left
+           in an unused slot, a truncated value, a wrong checkbox state, a
+           missing required field (ERROR), an unknown fill key (WARNING;
+           ERROR under --strict), a reordered attachment. Also a test that no
+           report line contains a fixture value.
+
+      Step 2 -- write the companion {workspace}/context/design/api.md: every @dataclass (field
+        names, types, one-line docstrings) and every public function/class
+        signature crossing a stage boundary, grouped by owning stage.
+        At minimum: FormSpec, FieldSpec, TableSpec, Rule, FillFile, Finding
+        (level error|warn, code, field name, message -- never a value),
+        Report (findings, exit_code(strict)), FieldInfo, and the entry points
+        load_spec, load_fill, list_fields, starter_spec, resolve, preflight,
+        validate_pre, validate_post, build. Name the exact module each lives
+        in. Specify the new core.pdf_forms signatures.
+
+      Step 3 -- write {workspace}/context/design/registration.md: the exact list of
+        files outside src/forms and tests/forms_tests that registering the app
+        touches, taken from `git show --stat --format= 73a66197` (docs counts,
+        .llm files, bin/_wrappers.yaml, bin/_router.py,
+        src/core/assistant_cli.py, src/core/llm_handlers.py, pyproject.toml,
+        .qlty/qlty.toml, tests/cli_no_subcommand_contract.py,
+        tests/core_tests/test_capsule_parser_drift.py,
+        workflows/code/cli-standard-conformance.yaml, ...). Counts: forms is
+        the 25th app. Do not assume 24 -> 25 blindly; the registration stage
+        derives the real count from ./bin/llm inventory --stdout.
+
+      Step 4 -- mkdir -p {workspace}/context/design {workspace}/outputs {workspace}/validation
+    agent:
+      role: researcher
+      model: sonnet
+      tools: [Bash, Read, Write]
+      access: read-write
+    outputs:
+      - name: contract
+        mode: generate
+        description: >
+          Contract documents under {workspace}/context/design/: spec.md, api.md,
+          registration.md.
+    required: true
+    writes_to:
+      - context/design/spec.md
+      - context/design/api.md
+      - context/design/registration.md
+
+
+  # ===========================================================================
+  # S2a: Spec + CLI layer (pure Python; no PDF access)
+  # ===========================================================================
+
+  - name: implement-spec-cli
+    kind: execute
+    depends_on: [pc-revise]
+    reads_from: [pc-revise, design]
+    description: >
+      You run in your OWN git worktree (agent.isolation: worktree). Your edits
+      do not merge back on their own: you MUST commit before finishing, and
+      write the manifest below so the integrate stage can merge your branch.
+
+      Implement the files you own per <your-cwd>/inputs/context/design/spec.md section F --
+      src/forms/{__init__,meta,__main__,cli,agentic,spec,fillfile,formats,
+      rules,report}.py and the bin/forms wrapper -- against the signatures in
+      <your-cwd>/inputs/context/design/api.md. Do NOT touch any file owned by another stage
+      or any shared registration file (bin/_wrappers.yaml, pyproject.toml,
+      docs, .llm). Revisions the user approved at the design gate are already applied in place to the contract files in <your-cwd>/inputs/.
+
+      Step 0 -- environment. Use ./bin/py for every python invocation. If
+        .venv is missing: make venv > scratch log and check the tail; confirm
+        ./bin/py -c "import fitz" works. Never run a bare unittest invocation.
+
+      Step 1 -- read the contract, then mirror src/claims/{cli,agentic,meta,
+        __main__}.py exactly for the CLIApp pattern. Terse one-line help.
+
+      Step 2 -- implement:
+        spec.py / fillfile.py: strict loaders (lazy-import yaml via the repo's
+          yamlio helper), dataclasses per api.md, did-you-mean via difflib.
+        formats.py: parse and format per kind (text, money, date, date-split,
+          comb, choice, checkbox) plus a worst_case(kind, options) value used
+          by preflight's fit check.
+        rules.py: ONLY sum, equals, count, required_if. No eval, no
+          expression strings; an unknown rule key is a load error.
+        report.py: Finding/Report. A Finding carries level, code, field name
+          and message; the message is built from names only. Provide text and
+          json renderers and exit_code(strict).
+        cli.py: inspect / preflight / validate / build wired to the engine
+          entry points in api.md, imported lazily inside each command so
+          `forms --help` works without fitz. --strict on preflight, validate
+          and build. Default output via core.paths.output_dir("forms").
+        bin/forms: generate with `make bin-wrappers` after adding a forms
+          entry to a LOCAL copy is NOT allowed (shared file); instead write
+          the wrapper by copying the exact shape of an existing generated
+          wrapper (symlink to _router.py -- check `ls -l bin/claims`). The
+          registration stage adds the _wrappers.yaml entry.
+
+      Step 3 -- smoke: ./bin/py -c "import forms.cli" and
+        ./bin/py -m forms --help (module main is fine here; bin wrappers are
+        verified later). No test files -- the tests stage owns them.
+
+      Step 4 -- commit all your files by name (never git add -A). Then write
+        outputs/spec-cli-manifest.json (under your own cwd):
+          {"branch": "<git branch --show-current>", "head": "<git rev-parse HEAD>",
+           "files": [...], "import_smoke": "PASS|FAIL"}
+    agent:
+      role: code-writer
+      model: sonnet
+      tools: [Read, Write, Edit, Bash]
+      access: read-write
+      isolation: worktree
+    outputs:
+      - name: spec-cli
+        mode: generate
+        description: >
+          Spec/fill loaders, formats, rules, report and CLI layer, committed on
+          the stage's own branch; manifest at
+          outputs/spec-cli-manifest.json (under your own cwd).
+    required: true
+    writes_to:
+      - outputs/spec-cli-manifest.json
+
+  # ===========================================================================
+  # S2b: PDF engine + core.pdf_forms refactor
+  # ===========================================================================
+
+  - name: implement-engine
+    kind: execute
+    depends_on: [pc-revise]
+    reads_from: [pc-revise, design]
+    description: >
+      You run in your OWN git worktree (agent.isolation: worktree). You MUST
+      commit before finishing and write the manifest below.
+
+      Implement the PDF layer and the core refactor per
+      <your-cwd>/inputs/context/design/spec.md (sections A, B, E, F) and
+      <your-cwd>/inputs/context/design/api.md. Files you own: src/forms/{inspect,names,
+      preflight,writer,readback,labels,attachments,sidecar,build,render}.py
+      (plus inject.py ONLY when the include_inject param, currently
+      {include_inject}, is true), src/core/pdf_forms.py, tests/core_tests/test_core_pdf_forms.py,
+      tests/core_tests/test_core_pdf_forms_integration.py,
+      tests/receipts_fixtures/build_claim_template.py. Touch nothing else.
+      Revisions the user approved at the design gate are already applied in place to the contract files in <your-cwd>/inputs/.
+
+      Step 0 -- environment: ./bin/py only; if .venv is missing run make venv
+        and check its output tail; confirm ./bin/py -c "import fitz".
+
+      Step 1 -- core refactor FIRST (smallest blast radius, then rebuild on it):
+        a. Remove DEFAULT_FONT_SIZES and every insurer reference (comments
+           included) from src/core/pdf_forms.py. font_size_for takes an
+           explicit sizes mapping; no default table. Update __all__.
+        b. Update every call site found by:
+             grep -rn "DEFAULT_FONT_SIZES\|font_size_for" src tests bin
+           Tests that asserted the old Sun Life sizes now pass an explicit,
+           synthetic sizes mapping; keep every behavioural assertion
+           (longest-prefix wins, fallback, narrow-cell shrink). No facade or
+           alias is left behind.
+        c. Run: make test TESTS=tests.core_tests.test_core_pdf_forms and the
+           _integration module; confirm the "Ran N tests" line (redirect
+           2>&1 -- unittest writes to stderr).
+
+      Step 2 -- engine rules (hard requirements; each gets a test via the
+        tests stage, but you are responsible for the behaviour):
+        - writer.py fills text via doc.xref_set_key for /DA (parenthesized via
+          core.pdf_forms.format_da) and /V (pdf_string-escaped) and clears
+          /AP; widget.update() only as belt-and-braces. Never flatten
+          (bake=False default).
+        - labels.py decides checkbox/radio correctness by label proximity
+          using page.get_text("dict") against widget rects; the on_state name
+          is NEVER trusted.
+        - render.py renders a field region to PNG for visual checks.
+        - names.py resolves logical -> widget for match: full|short; a name
+          that resolves to zero or more than one widget is an error, with
+          table slot, `{n}`/`{i}`/`{part}` and stride expansion.
+        - preflight.py implements every check in spec.md section E, including
+          the field-level template drift diff on sha256 mismatch.
+        - readback.py implements POST validation (readback equality, stale
+          values in unused slots / unmapped fields, truncation, page count,
+          attachment hashes in order). Findings carry NAMES only.
+        - build.py: preflight + pre-validate gate, fill, clear unused slots,
+          append attachments, sidecar (no values), atomic temp-then-rename
+          with backup of the previous output.
+        - Reports and exceptions NEVER include a field value.
+        - fitz is imported inside function bodies only.
+
+      Step 3 -- smoke: ./bin/py -c "import forms.preflight, forms.build".
+        Engine behaviour is exercised end to end by the tests stage and by
+        verify; do not write forms tests here.
+
+      Step 4 -- commit by name (no git add -A), then write
+        outputs/engine-manifest.json (under your own cwd):
+          {"branch": "...", "head": "...", "files": [...],
+           "core_tests": "PASS|FAIL", "ran_line": "Ran N tests",
+           "call_sites_updated": [...]}
+    agent:
+      role: code-writer
+      model: sonnet
+      tools: [Read, Write, Edit, Bash]
+      access: read-write
+      isolation: worktree
+    outputs:
+      - name: engine
+        mode: generate
+        description: >
+          PDF engine and core.pdf_forms refactor committed on the stage's own
+          branch; manifest at outputs/engine-manifest.json (under your own cwd).
+    required: true
+    writes_to:
+      - outputs/engine-manifest.json
+
+  # ===========================================================================
+  # S2c: Tests + synthetic fixtures
+  # ===========================================================================
+
+  - name: implement-tests
+    kind: execute
+    depends_on: [pc-revise]
+    reads_from: [pc-revise, design]
+    description: >
+      You run in your OWN git worktree (agent.isolation: worktree). You MUST
+      commit before finishing and write the manifest below.
+
+      Write tests/forms_tests/** per <your-cwd>/inputs/context/design/spec.md section G and
+      the signatures in <your-cwd>/inputs/context/design/api.md. The implementation does not
+      exist in your worktree (it is built in parallel); write against the
+      contract and expect to run nothing until the integrate stage merges. Use
+      unittest, not pytest; no conftest.py.
+
+      Files: tests/forms_tests/{__init__,fixtures,test_spec,test_fillfile,
+      test_formats,test_rules,test_inspect,test_preflight,test_validate_pre,
+      test_validate_post,test_build,test_cli,test_validator_teeth,
+      test_no_value_leak}.py (merge or split sensibly; keep the teeth and
+      no-leak modules by name).
+
+      fixtures.py builds, with PyMuPDF only (lazy import inside functions),
+      these SYNTHETIC PDFs as bytes plus a matching form spec and fill file for
+      each: flat-name form (names like 3.total_claimed.2, 4.DOB.year3);
+      XFA-long-name form with short-name collisions across pages; a comb
+      field; a radio group; a deliberately label-swapped checkbox pair (the
+      widget named for one state sits beside the other state's printed label);
+      a numeric-stride table (row i uses field base+8i); a zero-widget flat
+      PDF. Give fixtures a __main__ that writes them all under --out-dir (so
+      the verify stage can run the CLI on them). Every name, value and label
+      is invented; no real form, person, SSN, contract number, clinic or
+      employer appears anywhere. Use the repo's tests/ fakes where one fits.
+
+      Assertion rules: every assertion must FAIL if the behaviour it covers is
+      removed (assert call counts and read-back values, not just exit codes;
+      assert both the match and the non-match case). Cover: /DA and /V set via
+      xref and /AP cleared; label-proximity catching the swapped pair; bake
+      default off; match: short ambiguity error; stride expansion; preflight
+      overflow / missing / ambiguous / unmapped / drift diff; validate PRE
+      (unknown key warns with did-you-mean, errors under --strict; required,
+      required_if, min_rows; rows <= slots; rules sum/equals/count; attachments
+      exist); validate POST; build refuses on error; atomic write keeps a
+      backup; zero-widget behaviour; and that no value from the fixtures ever
+      appears in any report, sidecar or exception text.
+      test_validator_teeth.py injects ONE defect at a time into a throwaway
+      copy of a good build and asserts `forms validate` catches each: stale
+      value in an unused slot, truncated value, wrong checkbox state, missing
+      required field (error), unknown fill key (warning; error under
+      --strict), reordered attachment.
+      When the include_inject param (currently {include_inject}) is true, also add
+      test_inject.py on the zero-widget fixture.
+
+      Commit by name (no git add -A), then write
+      outputs/tests-manifest.json (under your own cwd):
+        {"branch": "...", "head": "...", "files": [...],
+         "fixtures": ["flat-name","xfa-long-name","comb","radio",
+                      "label-swapped-checkbox","numeric-stride","zero-widget"]}
+    agent:
+      role: tester
+      model: sonnet
+      tools: [Read, Write, Edit, Bash]
+      access: read-write
+      isolation: worktree
+    outputs:
+      - name: tests
+        mode: generate
+        description: >
+          tests/forms_tests/** committed on the stage's own branch; manifest at
+          outputs/tests-manifest.json (under your own cwd).
+    required: true
+    writes_to:
+      - outputs/tests-manifest.json
+
+
+  # ===========================================================================
+  # S3: Integrate -- merge the three isolated branches into the build branch
+  # ===========================================================================
+
+  - name: integrate
+    kind: execute
+    depends_on: [implement-spec-cli, implement-engine, implement-tests]
+    reads_from: [implement-spec-cli, implement-engine, implement-tests, design]
+    description: >
+      The orchestrator normally merges each isolated stage branch as that stage
+      completes. Confirm every branch landed and merge any that did not, into the branch THIS session is on (git branch --show-current;
+      never create or switch branches; never push).
+
+      Step 1 -- read {workspace}/outputs/spec-cli-manifest.json,
+        engine-manifest.json and tests-manifest.json. For each, confirm the
+        recorded branch exists (git branch --list <branch>) and its head
+        matches git rev-parse <branch>. A missing branch or a manifest with
+        no commit is a hard failure: say so and stop; do not recreate work.
+
+      Step 2 -- for each branch run git merge-base --is-ancestor <branch> HEAD
+        (exit 0 = already merged by the orchestrator; record it and skip).
+        Merge each remaining branch, one at a time, with plain, separate git
+        commands: git merge --no-ff --no-edit <branch>. File sets are disjoint by
+        design, so a conflict means an ownership violation: resolve only if
+        trivial and record it; otherwise stop and report. Isolated worktrees
+        may have been based on an older commit than this branch -- after each
+        merge, git status and confirm nothing outside the owning stage's file
+        list changed (git diff --name-only HEAD~1 HEAD against the manifest).
+
+      Step 3 -- mechanical alignment only: fix import paths, renamed fields and
+        signature mismatches between the three layers so the package imports
+        and the forms tests collect. Do not redesign. Then run
+          make test TESTS="discover -s tests/forms_tests -t ." > scratch log 2>&1
+        and report the "Ran N tests" line and failures (failures are fixed by
+        the later stages; this stage reports them). Never run a bare unittest
+        invocation.
+
+      Step 4 -- commit any alignment edits by name. Write
+        {workspace}/outputs/integrate-results.json:
+          {"merged": [...], "conflicts": [...], "ownership_violations": [...],
+           "alignment_edits": [...], "ran_line": "Ran N tests", "failures": N}
+    agent:
+      role: code-writer
+      model: sonnet
+      tools: [Read, Edit, Write, Bash]
+      access: read-write
+    outputs:
+      - name: merged
+        mode: generate
+        description: >
+          Merged build branch; results at
+          {workspace}/outputs/integrate-results.json.
+    required: true
+    writes_to:
+      - outputs/integrate-results.json
+
+
+  # ===========================================================================
+  # S4: validate-code (fragment) reviews the merged code -- see the include
+  #     block at the end of this file (prefix vc, stage vc-validate-code).
+  # S5: Fix integration -- required:true so later stages never run on code the
+  #     review rejected. Not validate-and-correct: see the fragment map.
+  # ===========================================================================
+
+  - name: fix-integration
+    kind: execute
+    depends_on: [vc-validate-code]
+    reads_from: [vc-validate-code, integrate, design]
+    description: >
+      Fix every critical finding (and every minor finding that is a one-line
+      change) in {workspace}/validation/code-review-findings.json, plus every
+      failure listed in {workspace}/outputs/integrate-results.json, at its
+      root cause. If both are empty, write the sentinel
+      {workspace}/outputs/fix-integration-results.json as
+      {"sentinel": true, "fixes": []} and stop.
+
+      Also confirm these invariants with grep and fix any hit (the reviewer
+      works from criteria only, so do not assume it checked them):
+        grep -rn "^import fitz\|^from fitz" src/forms src/core
+        grep -rn "DEFAULT_FONT_SIZES" src tests bin
+        grep -rniE "\beval\(|\bexec\(" src/forms
+        grep -rniE "sun ?life" src/core src/forms tests/forms_tests
+
+      Rules: fix tests only when the engine matches the contract in
+      {workspace}/context/design/spec.md; otherwise fix the engine. Never weaken a test
+      to make it pass. One concern per commit.
+
+      Gate before finishing (confirm the summary line, never the exit code):
+        make test TESTS="discover -s tests/forms_tests -t ." > scratch log 2>&1
+        and the two core pdf_forms test modules. The log must contain a
+        "Ran N tests" line and OK; no such line means the suite did not run.
+
+      Commit by name (no git add -A). Write
+      {workspace}/outputs/fix-integration-results.json:
+        {"sentinel": false, "fixes": [{"file":"","issue":"","action":""}],
+         "ran_line": "Ran N tests", "result": "OK|FAILED"}
+    agent:
+      role: code-writer
+      model: sonnet
+      tools: [Read, Edit, Write, Bash]
+      access: read-write
+    outputs:
+      - name: integration-fixes
+        mode: generate
+        description: >
+          Fixes committed on the build branch; results at
+          {workspace}/outputs/fix-integration-results.json.
+    required: true
+    writes_to:
+      - outputs/fix-integration-results.json
+
+  # ===========================================================================
+  # simplify (s-simplify) and expand-coverage (cov-*) are fragments: see the
+  # include block at the end of this file.
+  # ===========================================================================
+
+  # ===========================================================================
+  # S6a: Register the form-spec-author agent
+  # ===========================================================================
+
+  - name: register-agent
+    kind: execute
+    depends_on: [fix-integration]
+    reads_from: [fix-integration, design]
+    description: >
+      Create the form-spec-author agent and register it. Writing under .claude/
+      is allowed for this role (agent definitions, skills and workflow YAML live
+      there); .claude/hooks/ and .claude/settings*.json are NOT to be touched.
+      The final human gate lists every file this stage changes so the user can
+      review agent-definition changes.
+
+      Step 1 -- read the conventions. Read .claude/agents/thread-fixer.md,
+      .claude/agents/workflow-author.md and .claude/agents/code-writer-haiku-scaffold.md
+      and mirror their frontmatter (name, description, model, skills) and
+      structure (purpose, single rule, input, method, output contract). Read
+      .claude/agents/researcher.md for how Write-without-Edit is explained.
+
+      Step 2 -- write .claude/agents/form-spec-author.md.
+        Frontmatter: name form-spec-author; one-line description saying it
+        authors and revises forms specs (and, when asked, fill-file skeletons)
+        from a blank template; model claude-sonnet-5-5 (same spelling as the
+        sibling definitions); tools Read, Write, Bash, Grep, Glob (no Edit, no
+        NotebookEdit); skills dancing-bear-rules.
+        Body must say:
+          - Purpose: the judgement step in workflows/forms/new-form-spec.yaml
+            (draft a spec from `forms inspect` output) and
+            workflows/forms/template-drift.yaml (propose spec updates from a
+            preflight drift diff). The input schema lives in the form spec
+            schema section of the design contract; point at the docs written
+            by the CLI (`./bin/forms --agentic --agentic-format yaml
+            --agentic-compact`), not a copy.
+          - Writes ONLY the spec YAML to the path the caller gives (normally
+            outside the repo, for example under ~/.config/dancing-bear/forms/)
+            plus its workspace result files. Never edits src/ or tests/ or any
+            tracked file; a caller-named path inside the checkout is refused.
+          - Bash is for `./bin/forms inspect|preflight|validate` and nothing
+            else of consequence. Every draft is followed by
+            `./bin/forms preflight <spec>`, iterated until clean or until each
+            remaining warning is explained in the result file.
+          - Method: group fields by page and by numeric/name pattern to find
+            tables (slots, `{n}`/`{i}`/`{part}` patterns, stride); detect date
+            triples, comb fields (maxlen plus digits), choice groups and their
+            real on-states; choose match: full vs short and PROVE short names
+            unambiguous with preflight; put signature boxes, ClearData/Print
+            buttons and other non-data widgets under `ignore:`; mark
+            `required` only for fields the form itself requires, with the
+            reason in a YAML comment; set per-field font sizes from widget
+            width, not a global default.
+          - PyMuPDF lessons: checkbox/radio on_state names can be visually
+            swapped, so confirm a choice field's meaning from the nearby label
+            text (inspect output, or a rendered field region), never from the
+            state name; never flatten.
+          - PII rule: a template may arrive pre-filled. Never copy field VALUES
+            into a spec, a YAML comment, a result file or the final message:
+            names, types and positions only.
+          - Output contract: the spec file, plus a result JSON listing fields
+            mapped / ignored / unresolved with a reason each, and the final
+            preflight verdict (clean | warnings explained | failed).
+
+      Step 3 -- register it. Rows only; one per file, keep table order style:
+        a. CLAUDE.md "Agent Definitions" table: add
+           `form-spec-author` | Sonnet | Drafts and revises forms specs from a
+           blank template; writes spec YAML only
+        b. .claude/skills/workflow/SKILL.md ROLE_MAP table: add
+           | `form-spec-author` | `form-spec-author` |
+        c. src/workflow/dispatch.py KNOWN_ROLES: add "form-spec-author"
+        d. Pinned lists: grep -rn "thread-fixer\|ROLE_MAP\|KNOWN_ROLES" tests
+           .claude/hooks src; update any test or table that enumerates agents
+           (tests/workflow_tests/test_dispatch.py derives its checks from
+           .claude/agents, KNOWN_ROLES and the ROLE_MAP table, so all three
+           must agree). Do NOT edit .claude/hooks/*; if the read-only-role list
+           in .claude/hooks/block-readonly-role-writes.sh should include this
+           role, record that as a decision for the user instead.
+
+      Step 4 -- verify (confirm the "Ran N tests" line, not the exit code):
+        make test TESTS=tests.workflow_tests.test_dispatch
+        ./bin/workflow lint workflows/code/forms-domain-build.yaml (the stage
+        spec-author-trial in this file names the role and must lint clean).
+
+      Commit by name (no git add -A). Write
+      {workspace}/outputs/register-agent-results.json:
+        {"files": [...], "ran_line": "Ran N tests",
+         "hook_decision_for_user": "..."}
+    agent:
+      role: code-writer
+      model: sonnet
+      tools: [Read, Edit, Write, Bash]
+      access: read-write
+    outputs:
+      - name: agent-registration
+        mode: generate
+        description: >
+          .claude/agents/form-spec-author.md plus the CLAUDE.md, ROLE_MAP and
+          KNOWN_ROLES rows; results at
+          {workspace}/outputs/register-agent-results.json.
+    required: true
+    writes_to:
+      - outputs/register-agent-results.json
+
+  # ===========================================================================
+  # S6b: Usage workflows (need the CLI, the coverage-hardened engine, and the
+  #      registered role)
+  # ===========================================================================
+
+  - name: usage-workflows
+    kind: execute
+    depends_on: [cov-verify-coverage, register-agent]
+    reads_from: [cov-verify-coverage, register-agent, design]
+    description: >
+      Write three usage workflows for the new domain under workflows/forms/,
+      following the repo's workflow conventions (read two or three existing
+      workflows first, and concerns/collateral-damage.md: no unresolved `{name}`
+      or <...> placeholders in agent-facing text; any python3 call uses -I -S).
+      Stage kinds, roles and the dispatcher rules are in your agent brief:
+      a stage that needs agent work must have an outputs block with
+      mode: generate; reads_from stages must be reachable via depends_on;
+      writes_to uses fixed relative paths (no `{param}`). Commands are concrete
+      ./bin/forms invocations (the CLI exists: ./bin/forms --help). Prefer the
+      shared fragments where one fits. Never put real values or real form
+      names in a workflow. Reports show field names and pass/fail/warn only.
+
+      The judgement stages use the new agent: every agent stage that drafts or
+      revises a spec has role: form-spec-author, and its description tells it
+      the template path, the spec output path and the result-file path, and to
+      end with `./bin/forms preflight`.
+
+      1. workflows/forms/new-form-spec.yaml -- params template, spec_out,
+         form_id. Stages: forms inspect <template> --starter-spec (plain
+         command stage) -> a form-spec-author stage drafts the spec from the
+         starter skeleton and the field list -> forms preflight on the draft
+         -> human gate to review the spec -> copy it to spec_out. spec_out must
+         be OUTSIDE the repo: the final stage refuses a path under the checkout.
+      2. workflows/forms/fill-form.yaml -- params fill_file, out_pdf. Stages:
+         forms validate <fill> --strict -> human gate that shows the fill YAML
+         for review (the fill file is the reviewed artifact) -> forms build
+         <fill> --out <out_pdf> --strict -> forms validate <fill> <out_pdf>
+         --strict (post) -> render a few field regions to PNG for a visual
+         spot-check -> report. No values anywhere in the report.
+      3. workflows/forms/template-drift.yaml -- params spec, new_template.
+         Stages: forms preflight against a copy of the spec pointing at the
+         new template revision (for example next year's tax form) -> drift
+         diff (added / removed / retyped fields) -> a form-spec-author stage
+         proposes spec updates as a diff to review -> human gate. The agent
+         never edits the live spec.
+
+      After writing each file, run and fix until clean:
+        ./bin/workflow lint workflows/forms/<file>.yaml
+        ./bin/workflow lint --check-commands workflows/forms/<file>.yaml
+        ./bin/workflow compile workflows/forms/<file>.yaml
+      Also: grep -n '/Users/\|/opt/homebrew/' workflows/forms/*.yaml (none).
+      Do not edit anything outside workflows/forms/. Commit by name (no
+      git add -A), then write {workspace}/outputs/usage-workflows.json:
+        {"files": [...], "lint": "PASS|FAIL", "compile": "PASS|FAIL",
+         "params": {"new-form-spec": [...], "fill-form": [...],
+                    "template-drift": [...]},
+         "form_spec_author_stages": [...]}
+    agent:
+      role: workflow-author
+      model: sonnet
+      tools: [Read, Write, Edit, Bash]
+      access: read-write
+    outputs:
+      - name: usage-workflows
+        mode: generate
+        description: >
+          workflows/forms/{new-form-spec,fill-form,template-drift}.yaml,
+          linted and compiled; summary at {workspace}/outputs/usage-workflows.json.
+    required: true
+    writes_to:
+      - outputs/usage-workflows.json
+
+  # ===========================================================================
+  # S6c: Register the app as the 25th
+  # ===========================================================================
+
+  - name: register-app
+    kind: execute
+    depends_on: [usage-workflows]
+    reads_from: [usage-workflows, design]
+    description: >
+      Register `forms` as the 25th app by mirroring EXACTLY what commit
+      73a66197 (feat(claims)) touched outside src/claims and
+      tests/claims_tests. Read {workspace}/context/design/registration.md first.
+
+      Step 1 -- the template. Run:
+        git show --stat --format= 73a66197
+        git show 73a66197 -- <each non-claims path>  (read each diff)
+      Skip src/claims/**, tests/claims_tests/** and config/claims.example.yaml;
+      everything else (docs counts, .llm/CONTEXT.md, .llm/CLI_STANDARD.md,
+      .llm/PATTERNS.md, .github/copilot-instructions.md, AGENTS.md, CLAUDE.md,
+      COPILOT.md, GEMINI.md, README.md, bin/README.md, docs/*,
+      .claude/skills/*, bin/_wrappers.yaml, bin/_router.py,
+      src/core/assistant_cli.py, src/core/llm_handlers.py, pyproject.toml,
+      .qlty/qlty.toml, tests/cli_no_subcommand_contract.py,
+      tests/core_tests/test_capsule_parser_drift.py,
+      workflows/code/cli-standard-conformance.yaml) gets the equivalent edit
+      for `forms`. CLAUDE.md was already edited by register-agent (one table
+      row); do not disturb it.
+
+      Step 2 -- counts. Derive the real app count rather than assuming
+      24 -> 25: ./bin/llm inventory --stdout. Then grep the docs for the old
+      number in every file type (grep -rIn "24 apps\|24 app\|24 CLI" and the
+      spelled-out forms) and update each occurrence that counts apps. Report
+      any stale count that does not match (for example a doc still saying 22).
+
+      Step 3 -- generate, do not hand-edit: make bin-wrappers (creates
+      bin/forms from the _wrappers.yaml entry; confirm bin/forms exists and
+      matches the other wrappers), then
+      ./bin/llm inventory --write .llm/INVENTORY.md.
+
+      Step 4 -- confirm: ./bin/forms --help; ./bin/forms --agentic
+      --agentic-format json --agentic-compact; ./bin/llm agentic --stdout
+      --compact lists forms; make bin-wrappers-check; and the two contract
+      tests this registration affects (the module that uses
+      tests/cli_no_subcommand_contract.py, and
+      tests.core_tests.test_capsule_parser_drift) via make test TESTS=...
+      confirming the "Ran N tests" line.
+
+      Step 5 -- hand off to the docs-sync fragment. Write
+      {workspace}/outputs/docs-change.json:
+        {"items": [{"kind": "new_domain", "name": "forms",
+          "paths": ["src/forms/", "bin/forms", "workflows/forms/",
+                    ".claude/agents/form-spec-author.md"]}]}
+      The docs-sync stages that follow classify from this file.
+
+      Edit nothing under workflows/forms/, src/forms/ or tests/forms_tests/.
+      Commit by name (no git add -A). Write
+      {workspace}/outputs/register-results.json:
+        {"files": [...], "app_count": N, "stale_counts_found": [],
+         "wrappers_check": "PASS|FAIL", "ran_line": "Ran N tests"}
+    agent:
+      role: code-writer
+      model: sonnet
+      tools: [Read, Edit, Write, Bash]
+      access: read-write
+    outputs:
+      - name: registration
+        mode: generate
+        description: >
+          App registration edits committed on the build branch; results at
+          {workspace}/outputs/register-results.json and the docs hand-off at
+          {workspace}/outputs/docs-change.json.
+    required: true
+    writes_to:
+      - outputs/register-results.json
+      - outputs/docs-change.json
+
+  # ===========================================================================
+  # sync-docs-on-land (docs-*) and batch-fix-verify (bfv-*) are fragments: see
+  # the include block at the end of this file.
+  # ===========================================================================
+
+  # ===========================================================================
+  # S7a: form-spec-author trial -- the agent drafts a spec for the XFA fixture
+  # ===========================================================================
+
+  - name: spec-author-trial
+    kind: execute
+    depends_on: [bfv-verify-fixes]
+    reads_from: [bfv-verify-fixes, usage-workflows, register-agent]
+    description: >
+      This stage IS the drafting step of workflows/forms/new-form-spec.yaml,
+      run against a synthetic fixture with the form-spec-author role it would
+      use in production. Use only synthetic data.
+
+      Step 1 -- materialize the fixtures into a scratch directory under the
+      workspace: ./bin/py -m tests.forms_tests.fixtures --out-dir
+      {workspace}/trial/fx
+      (the XFA-long-name form with cross-page short-name collisions is the
+      subject; its blank PDF only, not its answer spec).
+
+      Step 2 -- follow your agent definition exactly: run ./bin/forms inspect
+      on the blank PDF, draft a spec at {workspace}/trial/spec.yaml (a path
+      outside the checkout), then ./bin/forms preflight on it, iterating until
+      clean. Do not read the fixture generator's expected spec; the point is
+      that you derive it from inspect output alone.
+
+      Step 3 -- write {workspace}/outputs/spec-author-trial.json:
+        {"spec": "trial/spec.yaml", "preflight": "clean|warnings explained|failed",
+         "fields_mapped": N, "fields_ignored": N, "fields_unresolved": N,
+         "match": "full|short"}
+      Counts and names only; no field values.
+    agent:
+      role: form-spec-author
+      model: sonnet
+      tools: [Read, Write, Bash, Grep, Glob]
+      access: read-write
+    outputs:
+      - name: trial-spec
+        mode: generate
+        description: >
+          Draft spec at {workspace}/trial/spec.yaml and result summary at
+          {workspace}/outputs/spec-author-trial.json.
+    required: true
+    writes_to:
+      - outputs/spec-author-trial.json
+
+  # ===========================================================================
+  # S7b: CLI end to end on the synthetic fixtures + usage workflow dry-runs
+  # ===========================================================================
+
+  - name: verify-e2e
+    kind: execute
+    depends_on: [spec-author-trial]
+    reads_from: [spec-author-trial, usage-workflows, register-app]
+    description: >
+      Run the CLI for real. Use a scratch directory for everything generated;
+      never write fixtures or outputs into the checkout. Use ./bin/py for any
+      targeted python; never a bare unittest invocation. Confirm a "Ran N tests"
+      line for every unittest run (redirect 2>&1; unittest writes to stderr).
+
+      Step 1 -- materialize fixtures: ./bin/py -m tests.forms_tests.fixtures
+      --out-dir <scratch>/fx
+
+      Step 2 -- for each fixture (flat-name, xfa-long-name, comb, radio,
+      label-swapped, numeric-stride) run, in order, checking exit codes:
+        ./bin/forms inspect <pdf> --format json
+        ./bin/forms inspect <pdf> --starter-spec
+        ./bin/forms preflight <spec> --strict
+        ./bin/forms validate <fill> --strict
+        ./bin/forms build <fill> --out <scratch>/out/<name>.pdf --strict
+        ./bin/forms validate <fill> <scratch>/out/<name>.pdf --strict
+      On the zero-widget fixture: inspect reports zero fields and preflight
+      says so. Grep every captured output for the fixtures' invented values:
+      none may appear (names and pass/fail only).
+
+      Step 3 -- independent confirmation of the trial: run ./bin/forms
+      preflight --strict on {workspace}/trial/spec.yaml yourself and record the
+      exit code; the trial agent's own verdict is not evidence.
+
+      Step 4 -- usage workflows. For each file in workflows/forms/ run
+      ./bin/workflow lint and ./bin/workflow compile (both clean). Dry-run
+      new-form-spec.yaml against the synthetic flat-name fixture:
+        ./bin/workflow run workflows/forms/new-form-spec.yaml --params
+        template=<scratch>/fx/<flat-name pdf> --params spec_out=<scratch>/spec.yaml
+        --params form_id=synthetic-flat
+      (dry run; --execute is NOT used and would stub success). Then walk its
+      stages by hand with the same CLI commands, standing in for the drafting
+      agent with the --starter-spec output, and confirm the spec is written to
+      a path outside the repo and that a spec_out inside the checkout is
+      refused. Dry-run fill-form.yaml and template-drift.yaml the same way
+      (compile + dry run + one manual walk of the command stages).
+
+      Write {workspace}/validation/verify-e2e.json:
+        {"e2e": {"<fixture>": "PASS|FAIL"}, "zero_widget": "PASS|FAIL",
+         "trial_preflight_strict_exit": N, "value_leak_grep": "clean|LEAK",
+         "usage_workflows": {"new-form-spec": "PASS|FAIL",
+           "fill-form": "PASS|FAIL", "template-drift": "PASS|FAIL"},
+         "ran_lines": []}
+      Fix real defects at the root cause (commit by name); do not suppress.
+    agent:
+      role: tester
+      model: sonnet
+      tools: [Read, Write, Edit, Bash]
+      access: read-write
+    outputs:
+      - name: e2e-results
+        mode: generate
+        description: >
+          End-to-end results at {workspace}/validation/verify-e2e.json.
+    required: true
+    writes_to:
+      - validation/verify-e2e.json
+
+  # ===========================================================================
+  # S7c: Teeth -- prove the validator catches injected defects
+  # ===========================================================================
+
+  - name: verify-teeth
+    kind: execute
+    depends_on: [verify-e2e]
+    reads_from: [verify-e2e]
+    description: >
+      Prove the validator has teeth. On a THROWAWAY copy of a good build (never
+      the committed fixtures; work in a scratch directory), inject each defect
+      and confirm the stated outcome, recording the command and exit code:
+        a. stale value left in an unused table slot          -> caught (error)
+        b. a value truncated to fewer characters            -> caught (error)
+        c. wrong checkbox state (on the label-swapped pair)  -> caught
+        d. a required field missing from the fill            -> ERROR
+        e. an unknown fill key                               -> WARNING; ERROR
+           with --strict
+        f. attachments reordered                             -> caught
+      Inject by editing the PDF with ./bin/py and PyMuPDF (or the fill YAML)
+      exactly as a corrupting bug would, then run
+      ./bin/forms validate <fill> <pdf> [--strict].
+
+      Then run the committed probes: make test
+      TESTS=tests.forms_tests.test_validator_teeth > scratch log 2>&1 and
+      confirm the "Ran N tests" line (no such line = the run is void).
+
+      Any probe that is NOT caught is a blocking defect in the validator: fix
+      the validator, add the regression assertion to test_validator_teeth.py,
+      re-run, commit by name. Write {workspace}/validation/verify-teeth.json:
+        {"stale_unused_slot": "", "truncated": "", "wrong_checkbox": "",
+         "missing_required": "", "unknown_key_warn": "",
+         "unknown_key_strict_error": "", "reordered_attachment": "",
+         "committed_probes_ran_line": "Ran N tests", "all_caught": true}
+    agent:
+      role: tester
+      model: sonnet
+      tools: [Read, Write, Edit, Bash]
+      access: read-write
+    outputs:
+      - name: teeth-results
+        mode: generate
+        description: >
+          Probe results at {workspace}/validation/verify-teeth.json.
+    required: true
+    writes_to:
+      - validation/verify-teeth.json
+
+  # ===========================================================================
+  # S7d: Repo gates
+  # ===========================================================================
+
+  - name: verify-gates
+    kind: execute
+    depends_on: [verify-teeth]
+    reads_from: [verify-teeth, verify-e2e, bfv-verify-fixes]
+    description: >
+      Run the repo gates. One command per Bash call; capture each to a scratch
+      log. For every unittest run confirm a "Ran N tests" line (redirect
+      2>&1): no such line means the suite did not run and the result is void.
+      batch-fix-verify trusted an exit code; this stage does not.
+
+        make test                        -> "Ran N tests" and OK
+        git diff --name-only origin/main...HEAD   (three dots) -> write the
+          list to a scratch file, then
+          ~/.qlty/bin/qlty check <the listed paths>   (skipped when the run_qlty
+          param, currently {run_qlty}, is false); then
+          ./bin/qlty-assistant scan --rescan-until-stable on the same paths
+          (one clean scan proves nothing)
+        make typecheck-changed
+        make deadcode
+        make fmt-check
+        make bin-wrappers-check
+        ./bin/llm check
+        make cov  (report the src/forms percentage; below the min_coverage of
+          {min_coverage} is a failure)
+
+      Invariants as code (each must print nothing):
+        grep -rn "^import fitz\|^from fitz" src/forms src/core
+        grep -rn "DEFAULT_FONT_SIZES" src tests bin
+        grep -rniE "\beval\(|\bexec\(" src/forms
+        grep -rniE "sun ?life" src/core src/forms tests/forms_tests
+        grep -rn "/Users[/]\|/opt/homebrew[/]" workflows/forms workflows/code/forms-domain-build.yaml
+      And the structural gates:
+        ./bin/workflow lint workflows/code/forms-domain-build.yaml
+        ./bin/workflow compile workflows/code/forms-domain-build.yaml
+        make test TESTS=tests.workflow_tests.test_shipped_catalog (Ran line)
+
+      Fix real defects at the root cause, commit by name, re-run the failing
+      gate; do not suppress. Write {workspace}/validation/verify-results.json:
+        {"repo_gates": {"test": "", "qlty": "", "typecheck_changed": "",
+          "deadcode": "", "fmt_check": "", "bin_wrappers_check": "",
+          "llm_check": "", "cov_src_forms": ""},
+         "ran_lines": [], "invariants": "clean|HITS",
+         "workflow_lint": "", "workflow_compile": "",
+         "e2e": "PASS|FAIL", "teeth": "PASS|FAIL", "all_green": true}
+    agent:
+      role: tester
+      model: sonnet
+      tools: [Read, Write, Edit, Bash]
+      access: read-write
+    outputs:
+      - name: gate-results
+        mode: generate
+        description: >
+          Gate results at {workspace}/validation/verify-results.json.
+    required: true
+    writes_to:
+      - validation/verify-results.json
+
+  # ===========================================================================
+  # S8: Parity check -- ORCHESTRATOR-RUN, inline; skipped unless a manifest is given
+  # ===========================================================================
+  #
+  # executor: inline is supported ONLY by the Claude /workflow skill;
+  # ./bin/workflow run raises NotImplementedError on it. The orchestrator runs
+  # these steps itself, so real data stays in the orchestrator's shell and never
+  # enters an agent prompt or the repo.
+
+  - name: parity-check
+    kind: gather
+    executor: inline
+    depends_on: [verify-gates]
+    reads_from: [verify-gates]
+    when: '"{parity_manifest}" contains "/"'
+    description: >
+      Skipped unless parity_manifest names a file (an empty value contains no
+      "/", so the stage does not run). The manifest is a JSON list of
+      {"fill": path, "pdf": path} pairs that live OUTSIDE the repo.
+
+      The orchestrator -- not an agent -- does the following. Never splice the
+      manifest path or any pair into shell text; read them in Python from
+      argv (python3 -I -S) or an environment variable.
+        For each pair run: ./bin/forms validate <fill> <reference.pdf>
+        Capture ONLY: the pair's index, exit code, and counts of field names
+        that matched / mismatched / were reported as warn. Never record or
+        print field values, file contents, or the paths' basenames if they
+        look personal; identify pairs by index.
+      Write {workspace}/validation/parity-results.json:
+        {"pairs": N, "results": [{"index": 0, "exit": 0, "match": 0,
+         "mismatch": 0, "warn": 0}], "note": "names and counts only"}
+      If the manifest file is unreadable, write
+      {"pairs": 0, "results": [], "error": "manifest unreadable"} and continue.
+      This stage never reads the manifest into a file inside the checkout.
+    required: false
+    writes_to:
+      - validation/parity-results.json
+
+
+  # ===========================================================================
+  # S9: Final human gate -- approval here is the user's permission to publish
+  # ===========================================================================
+
+  - name: human-gate
+    kind: propose
+    human_gate: true
+    depends_on: [verify-gates, parity-check]
+    reads_from: [verify-gates, verify-e2e, verify-teeth, register-app, register-agent, usage-workflows, design]
+    description: >
+      Present the build summary and the branch. Nothing has been pushed, and no
+      PR exists. Approving this gate is the user's permission for the stages
+      after it (open-draft-pr, wait-for-ci, review-*) to push the branch and
+      open a draft PR stacked on {pr_base}. Nothing is ever merged.
+
+      Step 1 -- collect: read {workspace}/validation/verify-results.json,
+      verify-e2e.json, verify-teeth.json, outputs/register-results.json,
+      outputs/register-agent-results.json, outputs/usage-workflows.json,
+      outputs/spec-author-trial.json, and validation/parity-results.json if it
+      exists (absent when parity was skipped).
+
+      Step 2 -- branch and changes (plain, separate commands):
+        git worktree list
+        git branch --show-current
+        git log --oneline {pr_base}..HEAD
+        git diff --name-only {pr_base}...HEAD   (three dots)
+
+      Step 3 -- write {workspace}/validation/human-gate-summary.md:
+        ## forms Domain Build -- Final Summary
+        ### What Was Built       (files by area: engine, spec/CLI, tests,
+                                  workflows/forms/*, registration)
+        ### Agent Definition Changes  (REQUIRED, listed explicitly so the user
+                                  reviews them: .claude/agents/form-spec-author.md,
+                                  the CLAUDE.md Agent Definitions row, the
+                                  ROLE_MAP row in .claude/skills/workflow/SKILL.md,
+                                  src/workflow/dispatch.py KNOWN_ROLES, and
+                                  anything else under .claude/ in the diff; plus
+                                  the hook decision register-agent left for the
+                                  user)
+        ### Hard Requirements    (one line each: xref DA/V + AP cleared; label
+                                  proximity; render PNG; bake=False; phase-2
+                                  injection built or deferred)
+        ### Verification        (each gate from verify-results.json with its
+                                  Ran N tests line; teeth probes caught/total;
+                                  src/forms coverage; spec-author trial verdict)
+        ### Parity              (SKIPPED, or counts only)
+        ### Fragment Notes      (copy the NOT USED reasons from the header of
+                                  workflows/code/forms-domain-build.yaml)
+        ### Open Decisions      (anything left for review)
+        ### What Happens Next   (on approval: push, draft PR against {pr_base},
+                                  CI wait, review swarm)
+      The summary must contain no field values and no real-form names.
+
+      Ask: A) approve -- publish a draft PR; B) something needs fixing
+      (describe it); C) abandon (branch and worktree stay, nothing published).
+      Write the decision to {workspace}/validation/human-gate-decision.md as a
+      single line starting with APPROVE, FIX or ABANDON.
+    agent:
+      role: doc-writer
+      model: sonnet
+      tools: [Read, Bash, Write]
+      access: read-write
+    outputs:
+      - name: gate-summary
+        mode: generate
+        description: >
+          Summary at {workspace}/validation/human-gate-summary.md.
+    required: true
+    writes_to:
+      - validation/human-gate-summary.md
+      - validation/human-gate-decision.md
+
+  # ===========================================================================
+  # S10: Publish -- ONLY after the final gate. Draft PR stacked on pr_base.
+  # ===========================================================================
+
+  - name: open-draft-pr
+    kind: publish
+    depends_on: [human-gate]
+    reads_from: [human-gate, verify-gates, register-agent, design]
+    description: >
+      Open a DRAFT pull request for the current branch, stacked on {pr_base}.
+
+      Step 0 -- permission check. Read
+      {workspace}/validation/human-gate-decision.md. Proceed only if it starts
+      with APPROVE. Otherwise write {workspace}/validation/pr.json as
+      {"pr_number": null, "pr_url": null, "draft": true, "skipped": true,
+       "reason": "gate not approved"} and stop. Do not push anything.
+
+      Step 1 -- refuse unsafe states: git branch --show-current must not be
+      main or {pr_base}; git status --porcelain must be empty for tracked files.
+
+      Step 2 -- push (plain command): git push -u origin <current branch>.
+      Never force-push; never push to main.
+
+      Step 3 -- compose. Read .claude/WRITING_GUIDE.md and apply it (neutral,
+      fact-based, no hype). Write the title {pr_title} alone on one line to
+      {workspace}/outputs/pr-title.txt with the Write tool. Write the body to
+      {workspace}/outputs/pr-body.md: Summary (two to four sentences), Changes
+      grouped by area from git diff --name-only {pr_base}...HEAD, an "Agent
+      definition changes" section listing the .claude/ files, Verification
+      (gates and Ran N tests lines from verify-results.json), and a note that
+      this PR is stacked on {pr_base}. No field values, no real form names.
+      End the body with the attribution line the session was given for pull
+      request descriptions, if any.
+
+      Step 4 -- create:
+        ./bin/github pr create --base {pr_base} --title-file {workspace}/outputs/pr-title.txt --body-file {workspace}/outputs/pr-body.md --draft
+      Title and body go by file, never as inline shell strings.
+
+      Step 5 -- write {workspace}/validation/pr.json:
+        {"pr_number": N, "pr_url": "...", "draft": true, "base": "{pr_base}"}
+    agent:
+      role: code-writer
+      model: sonnet
+      tools: [Read, Bash, Write]
+      access: read-write
+    outputs:
+      - name: pr
+        mode: generate
+        description: >
+          pr.json at {workspace}/validation/pr.json for the opened draft PR.
+    required: true
+    writes_to:
+      - outputs/pr-title.txt
+      - validation/pr.json
+
+  - name: wait-for-ci
+    kind: execute
+    depends_on: [open-draft-pr]
+    reads_from: [open-draft-pr]
+    description: >
+      Gate on CI for the draft PR without marking it ready (this is why
+      pr-open-and-wait-ci is not used: its wait stage exits draft).
+
+      Step 1 -- read {workspace}/validation/pr.json. If "skipped" is true,
+      write {workspace}/validation/ci-results.json as
+      {"skipped": true, "all_passed": null} and
+      {workspace}/validation/ci-failures.txt as "skipped", then stop.
+
+      Step 2 -- poll: ./bin/github pr checks --pr <pr_number> --watch
+      --interval 60 (wrap in timeout 1800 if a ceiling is wanted). If any
+      check fails, take the run id from the check's link and read only the
+      failed steps with ./bin/github run log --run <RUN_ID>; write notes to
+      {workspace}/validation/ci-failures.txt (always write it; "no failures"
+      when green).
+
+      Step 3 -- write {workspace}/validation/ci-results.json:
+        {"pr_number": N, "all_passed": true, "failed_checks": []}
+      A red CI is reported, not fixed here; the review swarm and the user
+      decide what follows. Never push from this stage.
+    agent:
+      role: researcher
+      model: sonnet
+      tools: [Bash, Read, Write]
+      access: read-write
+    outputs:
+      - name: ci
+        mode: generate
+        description: >
+          CI results at {workspace}/validation/ci-results.json.
+    required: true
+    writes_to:
+      - validation/ci-results.json
+      - validation/ci-failures.txt
+
+# ===========================================================================
+# Fragments. They share this workflow's trigger.params namespace; include.params
+# is not wired to substitution, so every param they consume is declared above.
+# ===========================================================================
+include:
+  # plan-critic: context/design/spec.md (schemas inline) -> validate -> Opus critic ->
+  # fact-check -> consolidate -> human gate -> revise.
+  - path: workflows/shared/plan-critic.yaml
+    prefix: pc
+    depends_on: [design]
+    reads_from: [design]
+  # validate-code: pre-PR review of src/forms + tests/forms_tests.
+  - path: workflows/shared/validate-code.yaml
+    prefix: vc
+    depends_on: [integrate]
+    reads_from: [integrate, implement-spec-cli, implement-engine, implement-tests]
+  - path: workflows/shared/simplify.yaml
+    prefix: s
+    depends_on: [fix-integration]
+    reads_from: [fix-integration]
+  - path: workflows/shared/expand-coverage.yaml
+    prefix: cov
+    depends_on: [s-simplify]
+    reads_from: [s-simplify]
+  # sync-docs-on-land: documentation sync and freshness proof after registration.
+  - path: workflows/shared/sync-docs-on-land.yaml
+    prefix: docs
+    depends_on: [register-app]
+    reads_from: [register-app]
+  # batch-fix-verify: the full suite once after all fixes and doc regeneration.
+  - path: workflows/shared/batch-fix-verify.yaml
+    prefix: bfv
+    depends_on: [docs-verify-docs, usage-workflows]
+    reads_from: [docs-verify-docs, usage-workflows]
+  # code-review-swarm: reviews the opened PR (pr_size large, local false).
+  - path: workflows/shared/code-review-swarm.yaml
+    prefix: review
+    depends_on: [wait-for-ci]
+    reads_from: [wait-for-ci]
