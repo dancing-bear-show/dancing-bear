@@ -24,6 +24,10 @@ MatchMode = Literal["full", "short"]
 DATE_PARTS: tuple[str, ...] = ("year", "month", "day")
 MONEY_SPLIT_PARTS: tuple[str, ...] = ("dollars", "cents")
 FORM_ID_RE: str = r"[a-z0-9_-]+"
+# Shape of a logical field/table/column name. A fill key outside it is not echoed
+# in reports: a mis-indented fill can put a value in key position.
+LOGICAL_NAME_RE: str = r"[A-Za-z_][A-Za-z0-9_]{0,63}"
+INVALID_KEY: str = "(invalid-key)"
 
 KINDS: tuple[str, ...] = (
     "text",
@@ -130,6 +134,16 @@ def yaml_syntax_error(code: str, exc: BaseException) -> SpecError:
         return SpecError(code, "", {"reason": "yaml_syntax"})
     line, column = mark.line + 1, mark.column + 1
     return SpecError(code, f"line {line}, column {column}", {"line": line, "column": column})
+
+
+def is_logical_name(key: str) -> bool:
+    """True when ``key`` is shaped like a logical name (safe to name in a report)."""
+    return re.fullmatch(LOGICAL_NAME_RE, key) is not None
+
+
+def safe_key(key: str) -> str:
+    """``key`` when it looks like a logical name, else a fixed placeholder (never the text)."""
+    return key if is_logical_name(key) else INVALID_KEY
 
 
 def did_you_mean(name: str, candidates: list[str] | tuple[str, ...]) -> str:

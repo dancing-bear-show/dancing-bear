@@ -13,7 +13,7 @@ from typing import Any
 from .fillfile import FillFile
 from .formats import FormatError, canonical, exact_context, format_value, typed_value
 from .report import Finding, Report
-from .spec import FieldSpec, FormSpec, Rule, did_you_mean
+from .spec import FieldSpec, FormSpec, Rule, did_you_mean, is_logical_name, safe_key
 
 _TOP_LEVEL = ("form", "values", "tables", "attachments")
 Number = Decimal | int
@@ -94,9 +94,9 @@ def _check_unknown(
     names = list(known)
     for key in keys:
         if key not in names:
-            report.add(
-                "warn", "W_UNKNOWN_KEY", f"{prefix}{key}", suggestion=did_you_mean(key, names)
-            )
+            # a key that is not name-shaped may be a value that landed in key position
+            suggestion = did_you_mean(key, names) if is_logical_name(key) else "none"
+            report.add("warn", "W_UNKNOWN_KEY", f"{prefix}{safe_key(key)}", suggestion=suggestion)
 
 
 def _check_tables(report: Report, spec: FormSpec, fill: FillFile) -> None:

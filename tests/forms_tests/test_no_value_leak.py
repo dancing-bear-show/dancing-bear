@@ -250,6 +250,52 @@ class TestFailurePaths(LeakCase):
         self.check("invalid spec", result, [sentinel(29)])
 
 
+class TestKeyPosition(LeakCase):
+    """A mis-indented fill can put a value where a key belongs; keys that are not name-shaped are not echoed."""
+
+    def fill_with_keys(self, fx: Fixture, bad: str) -> None:
+        data = fill_data("flat")
+        data["values"][bad] = "x"  # e.g. 'values: {John Smith: ...}'
+        data["tables"]["items"][0][bad] = "x"
+        data["tables"][bad] = [{"date": "2026-01-02"}]
+        data[bad] = "x"
+        fx.fill.write_text(dump_fill(data), encoding="utf-8")
+
+    def test_a_value_in_key_position_is_never_echoed(self):
+        fx = self.fixture("flat")
+        bad = f"{sentinel(40)} {sentinel(41)}"  # not name-shaped: has a space
+        self.fill_with_keys(fx, bad)
+        results = self.everything(fx, with_preflight=False)
+        for i, result in enumerate(results):
+            self.check(f"key position run {i}", result, [sentinel(40), sentinel(41)])
+        out = run_forms("validate", str(fx.fill), "--spec", str(fx.spec), "--format", "json")
+        unknown = out.find("W_UNKNOWN_KEY")
+        self.assertEqual(len(unknown), 4)  # the keys are still reported, as a fixed placeholder
+        self.assertEqual(
+            sorted(f["field"] for f in unknown),
+            ["(invalid-key)", "(invalid-key)", "(invalid-key)", "items[1].(invalid-key)"],
+        )
+        self.assertTrue(all("closest: none" in f["message"] for f in unknown))
+
+    def test_unquoted_value_under_a_non_name_key_is_not_echoed_in_the_path(self):
+        fx = self.fixture("flat")
+        bad = f"{sentinel(42)} {sentinel(43)}"
+        text = fx.fill.read_text(encoding="utf-8").replace(
+            "values:\n", f"values:\n  {bad}: 123\n", 1
+        )
+        fx.fill.write_text(text, encoding="utf-8")
+        result = run_forms("validate", str(fx.fill), "--spec", str(fx.spec), "--format", "json")
+        self.assertIn("W_UNQUOTED_VALUE", result.codes())
+        self.check("unquoted under key", result, [sentinel(42), sentinel(43)])
+
+    def test_name_shaped_unknown_keys_keep_their_did_you_mean(self):
+        fx = self.fixture("flat", membr_name="x")
+        result = run_forms("validate", str(fx.fill), "--spec", str(fx.spec), "--format", "json")
+        found = result.find("W_UNKNOWN_KEY")
+        self.assertEqual([f["field"] for f in found], ["membr_name"])
+        self.assertIn("closest: member_name", found[0]["message"])
+
+
 class TestExceptionText(LeakCase):
     def test_exception_text_becomes_a_type_name(self):
         fx = self.fixture("flat")

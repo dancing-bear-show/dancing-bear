@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from .spec import FORM_ID_RE, spec_error, yaml_syntax_error
+from .spec import FORM_ID_RE, safe_key, spec_error, yaml_syntax_error
 
 _STR_TAG = "tag:yaml.org,2002:str"
 _IMPLICIT_STR_TAG = (
@@ -67,7 +67,8 @@ def _walk_mapping(node: Any, path: str, unquoted: list[str], seen: set[int]) -> 
     from yaml.nodes import ScalarNode
 
     for key_node, value_node in node.value:
-        key = str(key_node.value) if isinstance(key_node, ScalarNode) else "?"
+        # the path reaches reports (W_UNQUOTED_VALUE, E_FILL): name-shaped keys only
+        key = safe_key(str(key_node.value)) if isinstance(key_node, ScalarNode) else "?"
         _walk(key_node, path, [], seen)
         _walk(value_node, f"{path}.{key}" if path else key, unquoted, seen)
 
