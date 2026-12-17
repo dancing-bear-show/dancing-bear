@@ -1489,18 +1489,24 @@ class TestPrDescribeAmend(unittest.TestCase):
         self.assertIn("AMEND is the default", self.prompt)
         self.assertIn('contains at least one line starting with "## "', self.prompt)
         self.assertIn("Keep every existing section and its wording", self.prompt)
-        self.assertIn('Add or replace only "## Review threads addressed"', self.prompt)
+        self.assertIn('Add or replace the "## Review threads addressed" section', self.prompt)
 
     def test_empty_or_placeholder_body_is_rewritten(self) -> None:
         self.assertIn("REWRITE (body empty, or a placeholder or unfilled template", self.prompt)
 
     def test_unfilled_template_is_not_substantive(self) -> None:
         self.assertIn("has real content beneath it", self.prompt)
-        self.assertIn("unchecked checklist items", self.prompt)
-        self.assertIn("lines identical to a line of .github/PULL_REQUEST_TEMPLATE.md", self.prompt)
+        self.assertIn("are identical to a line of .github/PULL_REQUEST_TEMPLATE.md", self.prompt)
+        self.assertIn("if it does not exist, skip this comparison", self.prompt)
         self.assertIn(
             "a body of empty headings, comments and template placeholders is not", self.prompt
         )
+
+    def test_unchecked_test_plan_items_are_content(self) -> None:
+        # open-pr writes its test plan as unchecked boxes; deleting every
+        # "- [ ]" line would make its own bodies look empty and get rewritten.
+        self.assertIn("An unchecked checklist item is real content unless it matches", self.prompt)
+        self.assertNotIn('unchecked checklist items ("- [ ] ...")', self.prompt)
 
     def test_headings_in_code_fences_do_not_count(self) -> None:
         self.assertIn("outside fenced code blocks", self.prompt)

@@ -78,9 +78,12 @@ stages:
         2. Each remaining line starting with "## " opens a section that runs
            to the next such line or the end of the body.
         3. In a section, delete HTML comments (including multi-line ones),
-           blank lines, lines that are only "-", "*" or "---", unchecked
-           checklist items ("- [ ] ..."), and lines identical to a line of
-           .github/PULL_REQUEST_TEMPLATE.md.
+           blank lines, lines that are only "-", "*" or "---", and lines
+           that, after trimming whitespace, are identical to a line of
+           .github/PULL_REQUEST_TEMPLATE.md (read it once; if it does not
+           exist, skip this comparison). An unchecked checklist item is
+           real content unless it matches a template line: a test plan
+           written as "- [ ] make test: OK" is content, not a placeholder.
         4. A section has real content when any line remains. The body is
            substantive when at least one section has real content; a body of
            empty headings, comments and template placeholders is not.
@@ -89,7 +92,7 @@ stages:
         - Keep the title unless it is not conventional-commit form; then fix
           only its form.
         - Keep every existing section and its wording.
-        - Add or replace only "## Review threads addressed" (Step 4, only
+        - Add or replace the "## Review threads addressed" section (Step 4, only
           when {workspace}/outputs/triage.json exists), placed before a
           trailing "Generated with" attribution line if there is one, with a
           blank line before the heading.
