@@ -6,6 +6,7 @@ carries names, types, on-states and geometry only.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import os
 import re
@@ -178,7 +179,7 @@ def _starter_field(name: str, pdf: str, group: list[FieldInfo]) -> FieldSpec | N
     if first.type in ("text", "combobox"):
         if first.type == "text" and first.comb and first.max_len:
             return FieldSpec(name=name, pdf=pdf, kind="comb", font=font, length=first.max_len)
-        return FieldSpec(name=name, pdf=pdf, kind="text", font=font)
+        return _starter_text(name, pdf, font, min(info.width for info in group))
     if first.type == "checkbox" and len(group) == 1:
         on = first.on_states[0] if len(first.on_states) == 1 else None
         return FieldSpec(name=name, pdf=pdf, kind="checkbox", on=on)
@@ -186,6 +187,15 @@ def _starter_field(name: str, pdf: str, group: list[FieldInfo]) -> FieldSpec | N
         options = _group_options(group)
         return FieldSpec(name=name, pdf=pdf, kind="choice", options=options) if options else None
     return None
+
+
+def _starter_text(name: str, pdf: str, font: int, width: float) -> FieldSpec:
+    """Text field with the largest max_len preflight accepts at ``font``."""
+    from .preflight import max_fitting_len
+
+    field = FieldSpec(name=name, pdf=pdf, kind="text", font=font)
+    fit = max_fitting_len(field, width)
+    return dataclasses.replace(field, max_len=fit) if fit else field
 
 
 def _group_options(group: list[FieldInfo]) -> dict[str, OptionSpec]:

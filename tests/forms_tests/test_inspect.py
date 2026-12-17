@@ -18,7 +18,17 @@ from tests.forms_tests.fixtures import (
     widget_xref,
 )
 
-ALLOWED_STARTER_CODES = {"W_NO_MAX_LEN", "W_NO_LABEL", "W_XFA"}
+# Exact non-info codes a fixture's starter spec leaves behind (never W_NO_MAX_LEN/E_OVERFLOW).
+STARTER_CODES = {
+    "comb": set(),
+    "flat": {"W_NO_LABEL"},
+    "option": {"W_NO_LABEL"},
+    "radio": {"W_NO_LABEL"},
+    "shared": {"W_NO_LABEL"},
+    "stride": set(),
+    "swapped": {"W_NO_LABEL"},
+    "xfa": {"W_XFA"},
+}
 
 
 def names_in(obj) -> list[str]:
@@ -170,7 +180,26 @@ class TestStarterSpec(FormsCase):
                 report = preflight(spec, template_path=str(fx.pdf))
                 self.assertEqual([f.code for f in report.errors()], [])
                 codes = {f.code for f in report.findings if f.level != "info"}
-                self.assertLessEqual(codes, ALLOWED_STARTER_CODES, codes)
+                self.assertEqual(codes, STARTER_CODES[name])
+
+    def test_starter_max_len_is_the_largest_that_fits(self):
+        for name in FIXTURE_NAMES:
+            if name == "zero":
+                continue
+            with self.subTest(name=name):
+                fx = self.fixture(name)
+                infos = list_fields(fx.pdf)
+                draft = starter_spec(infos, str(fx.pdf), sha256_file(fx.pdf), "starter-test")
+                spec = parse_spec(dump_spec(draft), source_path=str(fx.root / "starter.yaml"))
+                for key, field in spec.fields.items():
+                    if field.kind != "text":
+                        continue
+                    self.assertIsNotNone(field.max_len, key)
+                    bigger = dataclasses.replace(field, max_len=field.max_len + 1)
+                    trial = dataclasses.replace(spec, fields={**spec.fields, key: bigger})
+                    report = preflight(trial, template_path=str(fx.pdf))
+                    overflow = [f.field for f in report.findings if f.code == "E_OVERFLOW"]
+                    self.assertEqual(overflow, [key])
 
     def test_every_widget_is_mapped_by_a_unique_logical_name(self):
         fx = self.fixture("xfa")
