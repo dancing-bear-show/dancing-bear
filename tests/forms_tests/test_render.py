@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import stat
 import unittest
+from unittest import mock
 
 import pymupdf
 
@@ -80,6 +82,40 @@ class TestRenderFields(FormsCase):
         with pymupdf.open(str(fx.pdf)) as doc:
             self.assertEqual(render_fields(doc, [], out_dir), [])
         self.assertEqual(os.listdir(out_dir), [])
+
+
+class TestRenderPrivacy(FormsCase):
+    """PNGs show filled values: owner-only from creation, not after a chmod."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        old = os.umask(0o022)  # a permissive umask: default-created files would be 0644
+        self.addCleanup(os.umask, old)
+        fx = self.fixture("flat")
+        self.infos = [i for i in list_fields(fx.pdf) if i.name == "lastName"]
+        self.doc = pymupdf.open(str(fx.pdf))
+        self.addCleanup(self.doc.close)
+        self.out_dir = os.path.join(self.tmpdir, "pngs")
+
+    @staticmethod
+    def mode(path: str) -> int:
+        return stat.S_IMODE(os.stat(path).st_mode)
+
+    def test_png_is_owner_only_even_when_chmod_fails(self):
+        with mock.patch("os.chmod", side_effect=OSError("chmod denied")):
+            paths = render_fields(self.doc, self.infos, self.out_dir)
+        self.assertEqual(len(paths), 1)
+        self.assertEqual(self.mode(paths[0]), 0o600)
+
+    def test_new_render_dir_is_owner_only(self):
+        render_fields(self.doc, self.infos, self.out_dir)
+        self.assertEqual(self.mode(self.out_dir), 0o700)
+
+    def test_a_stale_world_readable_png_is_replaced_owner_only(self):
+        (path,) = render_fields(self.doc, self.infos, self.out_dir)
+        os.chmod(path, 0o644)
+        render_fields(self.doc, self.infos, self.out_dir)
+        self.assertEqual(self.mode(path), 0o600)
 
 
 class TestBuildRenderDir(FormsCase):

@@ -10,6 +10,7 @@ import re
 from typing import TYPE_CHECKING
 
 from .inspect import FieldInfo
+from .perms import PRIVATE_DIR, owner_only
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     import pymupdf
@@ -27,14 +28,18 @@ def render_field_png(
     x0, y0, x1, y1 = info.rect
     clip = pymupdf.Rect(x0 - margin, y0 - margin, x1 + margin, y1 + margin) & page.rect
     pix = page.get_pixmap(clip=clip, dpi=dpi)
-    pix.save(out_path)
-    os.chmod(out_path, 0o600)  # the crop shows filled values; keep it owner-only like the fill file
+    # The crop shows filled values: never create it wider than owner-only, and
+    # replace (not truncate) a stale PNG, which would keep its old mode.
+    if os.path.lexists(out_path):
+        os.remove(out_path)
+    with owner_only():
+        pix.save(out_path)
     return out_path
 
 
 def render_fields(doc: pymupdf.Document, infos: list[FieldInfo], out_dir: str) -> list[str]:
     """One PNG per widget under ``out_dir``, named from the field name and xref."""
-    os.makedirs(out_dir, exist_ok=True)
+    os.makedirs(out_dir, mode=PRIVATE_DIR, exist_ok=True)
     paths: list[str] = []
     for info in infos:
         stem = _UNSAFE.sub("_", info.name).strip("_") or "field"

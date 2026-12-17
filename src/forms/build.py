@@ -19,8 +19,6 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -31,6 +29,7 @@ from .attachments import AttachmentRecord, append_attachments
 from .inspect import FieldInfo, list_fields_doc, open_pdf
 from .labels import bind_choices
 from .names import choice_slots, resolve
+from .perms import PRIVATE_FILE, owner_only
 from .preflight import fits, preflight
 from .readback import validate_post
 from .render import render_fields
@@ -59,9 +58,6 @@ class BuildResult:
     failed_path: str | None = None
 
 
-_PRIVATE = 0o600  # files holding filled values: owner read/write only
-
-
 def _private_temp(out: str) -> str:
     """Create an empty 0o600 sibling of ``out`` under an unpredictable name.
 
@@ -74,20 +70,10 @@ def _private_temp(out: str) -> str:
     return path
 
 
-@contextmanager
-def _owner_only() -> Iterator[None]:
-    """Create files owner-only inside the block (PyMuPDF's save re-creates the file with the umask mode)."""
-    old = os.umask(0o077)
-    try:
-        yield
-    finally:
-        os.umask(old)
-
-
 def _copy_private(src: str, dst: str) -> None:
     """Copy ``src`` to a fresh 0o600 ``dst`` (an existing ``dst``, or a symlink there, is unlinked first)."""
     _remove(dst)
-    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _PRIVATE)
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, PRIVATE_FILE)
     with os.fdopen(fd, "wb") as out, open(src, "rb") as inp:
         shutil.copyfileobj(inp, out)
 
@@ -292,7 +278,7 @@ def _stage(
     """Save the temp pair, POST it, and (for --flatten) bake and POST again."""
     report = Report("build")
     records = append_attachments(doc, fill.attachment_paths())
-    with _owner_only():
+    with owner_only():
         doc.save(p.tmp, garbage=0)
     write_sidecar(p.tmp_sc, _sidecar(spec, template_pages, p.tmp, False, plan, records))
     post = validate_post(spec, fill, p.tmp, sidecar_path=p.tmp_sc, template_fields=template_fields)
@@ -301,7 +287,7 @@ def _stage(
         return report
     flat = _flatten_form(form_bytes, checkbox_ap, fill.attachment_paths())
     try:
-        with _owner_only():
+        with owner_only():
             flat.save(p.tmp, garbage=0)
     finally:
         flat.close()
