@@ -18,7 +18,7 @@ def _make_series(
 
     if y_values is None:
         y_values = [float(i + 1) for i in range(len(x_values))]
-    data = [{x_field: x, "value": v} for x, v in zip(x_values, y_values)]
+    data = [{x_field: x, "value": v} for x, v in zip(x_values, y_values, strict=False)]
     return SeriesSpec(name=name, data=data, color=color, label=label, y_axis=y_axis)
 
 

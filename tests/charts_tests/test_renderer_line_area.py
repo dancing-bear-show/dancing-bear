@@ -522,7 +522,7 @@ class TestRenderLine(unittest.TestCase):
         # 2024-01-06 is a Saturday
         s = _make_series("s", ["2024-01-06"], [5.0])
         spec = _make_line_spec([s], shade_weekends=True)
-        with _mocked_matplotlib() as (mock_mdates, mock_plt):
+        with _mocked_matplotlib() as (mock_mdates, _mock_plt):
             mock_mdates.date2num.return_value = 0.0
             _render_line(ax, spec, _dark_theme())
         ax.axvspan.assert_called_once()
@@ -598,7 +598,7 @@ class TestRenderArea(unittest.TestCase):
         # Saturday
         s = _make_series("s", ["2024-01-06"], [5.0])
         spec = _make_area_spec([s], shade_weekends=True)
-        with _mocked_matplotlib() as (mock_mdates, mock_plt):
+        with _mocked_matplotlib() as (mock_mdates, _mock_plt):
             mock_mdates.date2num.return_value = 0.0
             _render_area(ax, spec, _dark_theme())
         ax.axvspan.assert_called_once()
@@ -801,7 +801,7 @@ class TestRenderDual(unittest.TestCase):
         fig = _fake_fig()
         s = _make_series("s", ["2024-01-06"], [5.0])  # Saturday
         spec = _make_dual_spec([s], shade_weekends=True)
-        with _mocked_matplotlib() as (mock_mdates, mock_plt):
+        with _mocked_matplotlib() as (mock_mdates, _mock_plt):
             mock_mdates.date2num.return_value = 0.0
             _render_dual(fig, ax, spec, _dark_theme())
         ax.axvspan.assert_called()

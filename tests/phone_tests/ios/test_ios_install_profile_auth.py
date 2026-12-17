@@ -103,7 +103,7 @@ class TestIosInstallProfileAuth(unittest.TestCase):
         ]
         if extra_args:
             args.extend(extra_args)
-        return subprocess.run(args, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)  # nosec B603 - test code with trusted local script  # fmt: skip
+        return subprocess.run(args, env=self.env, capture_output=True, text=True)  # nosec B603 - test code with trusted local script  # fmt: skip
 
     def test_reads_identity_from_credentials_and_passes_to_cfgutil(self):
         # Run installer; stubs should cause success

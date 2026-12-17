@@ -45,7 +45,7 @@ def _make_fake_service(
         try:
             return next(_calls)
         except StopIteration:
-            raise AssertionError("list().execute() called more times than expected")
+            raise AssertionError("list().execute() called more times than expected") from None
 
     list_mock = MagicMock()
     list_mock.execute.side_effect = _execute

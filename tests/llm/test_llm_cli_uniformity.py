@@ -126,7 +126,7 @@ class TestLlmCliUniformity(unittest.TestCase):
             with self.subTest(package=pkg):
                 mod = importlib.import_module(f"{pkg}.llm_cli")
 
-                def _run(argv: list[str]) -> str:
+                def _run(argv: list[str], mod=mod) -> str:
                     buf = io.StringIO()
                     with (
                         unittest.mock.patch("sys.stdout", buf),

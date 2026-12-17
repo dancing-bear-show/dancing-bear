@@ -494,7 +494,7 @@ class TestCmdCompile(unittest.TestCase):
             args = _make_args(path=path, format="json", no_cache=True)
             written_paths = []
 
-            __import__("workflow.cli_compile", fromlist=["_write_once"])._write_once
+            _ = __import__("workflow.cli_compile", fromlist=["_write_once"])._write_once
 
             def capture_write(p, content):
                 written_paths.append(p)

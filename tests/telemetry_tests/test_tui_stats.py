@@ -394,7 +394,7 @@ class TestTuiLazyGetattr(unittest.TestCase):
         import telemetry.tui as tui
 
         with self.assertRaises(AttributeError) as ctx:
-            tui.definitely_not_a_real_export
+            _ = tui.definitely_not_a_real_export
         self.assertIn("definitely_not_a_real_export", str(ctx.exception))
 
 

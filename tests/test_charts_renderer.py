@@ -41,7 +41,7 @@ class TestParseXValues(unittest.TestCase):
 
         if values is None:
             values = [1.0] * len(x_values)
-        data = [{x_field: x, "value": v} for x, v in zip(x_values, values)]
+        data = [{x_field: x, "value": v} for x, v in zip(x_values, values, strict=False)]
         return [SeriesSpec(name="s", data=data)]
 
     def test_all_datetime_series_returns_datetimes(self):
