@@ -246,19 +246,32 @@ stages:
 
       It prints one JSON object and always exits 0; read the verdict from
       "passed". If "passed" is false, HALT the run and show the FAIL checks.
-      Checks: 1 gap_count == len(items); 2 item fields valid (dotted module,
-      test_file exists and is a test_*.py file, happy_test_count >= 1,
-      suggestions; FAIL on a non-object item); 3 no slug collisions;
-      4 totals consistent with by_file, FAIL on any invalid_category_entries
-      (categories empty or outside happy/sad/unassigned);
-      5 source_sha equals HEAD (WARN, not FAIL, if the tree moved);
-      6 reconciliation, FAIL on any of: an inventoried method with no
-      classification, a batch file with no shard, bad_shards (unreadable or
-      malformed shard files), malformed_entries (non-list targets, targets
-      missing module/symbol, non-string cls), inventory_parse_errors (test
-      files that did not parse); extras are info.
-      Check 0 FAILs alone when test-methods.json, batch-list.json,
-      classification.json or sad-path-gaps.json cannot be read at all.
+      Checks (status per check; any FAIL makes "passed" false):
+      0 inputs: FAILs alone, with no other checks run, when
+        sad-path-gaps.json, classification.json or test-methods.json is
+        missing, unreadable or not valid JSON; when test-methods.json is not
+        an object whose "methods" is a list of {file, method, ...}; or when
+        batch-list.json exists but is not an object whose "items" is a
+        list. A missing batch-list.json is allowed (no batch files to
+        reconcile).
+      1 FAIL unless sad-path-gaps.json is an object with an "items" list and
+        gap_count == len(items).
+      2 FAIL on any non-object item, or an item missing slug, module,
+        symbol, test_file, happy_test_count or suggested_sad_cases; with a
+        module that is not dotted; a test_file missing on disk or not named
+        test_*.py; or happy_test_count < 1.
+      3 FAIL on any duplicate slug.
+      4 FAIL unless classification.json has a "totals" object whose
+        happy/sad/unassigned equal the by_file sums, and there are no
+        invalid_category_entries (categories empty, not a list, or outside
+        happy/sad/unassigned).
+      5 FAIL when source_sha is missing or empty; WARN when HEAD cannot be
+        resolved or differs from source_sha (the tree moved); else PASS.
+      6 FAIL on any of: an inventoried method with no classification, a
+        batch file with no shard, bad_shards (unreadable or malformed shard
+        files), malformed_entries (non-list targets, targets missing
+        module/symbol, non-string cls), inventory_parse_errors (test files
+        that did not parse). Shard entries not in the inventory are info.
 
       It writes {workspace}/outputs/gate-summary.md (checks, reconciliation,
       totals, gap matrix, top 15 gaps, full unassigned list). Present that file
