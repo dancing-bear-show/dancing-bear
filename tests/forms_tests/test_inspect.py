@@ -289,6 +289,55 @@ class TestInspectCli(FormsCase):
         with open(os.path.join(out_dir, written[0]), encoding="utf-8") as handle:
             parse_spec(handle.read())
 
+    def starter_path(self, out_dir: str) -> str:
+        return os.path.join(out_dir, os.listdir(out_dir)[0])
+
+    def test_starter_spec_refuses_to_overwrite_an_existing_file(self):
+        """Neuter: the O_EXCL branch of cli._write_starter."""
+        out_dir = os.path.join(self.tmpdir, "drafts")
+        argv = ("inspect", str(self.flat.pdf), "--starter-spec", "--out-dir", out_dir)
+        self.assertEqual(run_forms(*argv).rc, 0)
+        path = self.starter_path(out_dir)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("hand edited\n")
+        result = run_forms(*argv)
+        self.assertEqual(result.rc, 2, result.out + result.err)
+        self.assertIn(path, result.err + result.out)
+        self.assertIn("--force", result.err + result.out)
+        with open(path, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "hand edited\n")
+
+    def test_starter_spec_force_overwrites(self):
+        out_dir = os.path.join(self.tmpdir, "drafts")
+        argv = ("inspect", str(self.flat.pdf), "--starter-spec", "--out-dir", out_dir)
+        self.assertEqual(run_forms(*argv).rc, 0)
+        path = self.starter_path(out_dir)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("x" * 5000)  # longer than the spec: truncation must apply
+        self.assertEqual(run_forms(*argv, "--force").rc, 0)
+        with open(path, encoding="utf-8") as handle:
+            parse_spec(handle.read())
+
+    def test_starter_spec_never_writes_through_a_symlink(self):
+        out_dir = os.path.join(self.tmpdir, "drafts")
+        argv = ("inspect", str(self.flat.pdf), "--starter-spec", "--out-dir", out_dir)
+        self.assertEqual(run_forms(*argv).rc, 0)
+        path = self.starter_path(out_dir)
+        victim = os.path.join(self.tmpdir, "victim.txt")
+        with open(victim, "w", encoding="utf-8") as handle:
+            handle.write("untouched")
+        os.remove(path)
+        os.symlink(victim, path)
+        for extra in ((), ("--force",)):
+            with self.subTest(extra=extra):
+                self.assertEqual(run_forms(*argv, *extra).rc, 2)
+                with open(victim, encoding="utf-8") as handle:
+                    self.assertEqual(handle.read(), "untouched")
+
+    def test_force_requires_out_dir(self):
+        result = run_forms("inspect", str(self.flat.pdf), "--starter-spec", "--force")
+        self.assertEqual(result.rc, 2)
+
     def test_inspect_writes_nothing_without_starter_spec(self):
         before = set(os.listdir(self.flat.root))
         run_forms("inspect", str(self.flat.pdf))

@@ -37,7 +37,7 @@ class TestSchemaMatchesTheParser(unittest.TestCase):
     def test_each_command_lists_its_own_flags(self):
         cmds = {name: json.dumps(blob) for name, blob in subcommands(schema()).items()}
         expectations = {
-            "inspect": ["--starter-spec", "--out-dir", "--format"],
+            "inspect": ["--starter-spec", "--out-dir", "--force", "--format"],
             "preflight": ["--strict", "--format"],
             "validate": ["--spec", "--strict", "--format"],
             "build": ["--out", "--spec", "--strict", "--flatten", "--render-dir", "--format"],
@@ -50,9 +50,9 @@ class TestSchemaMatchesTheParser(unittest.TestCase):
     def test_flags_are_not_advertised_on_the_wrong_command(self):
         cmds = {name: json.dumps(blob) for name, blob in subcommands(schema()).items()}
         for name, flags in {
-            "preflight": ["--flatten", "--render-dir", "--out-dir", "--starter-spec"],
-            "validate": ["--flatten", "--render-dir", "--out-dir", "--starter-spec"],
-            "build": ["--out-dir", "--starter-spec"],
+            "preflight": ["--flatten", "--render-dir", "--out-dir", "--starter-spec", "--force"],
+            "validate": ["--flatten", "--render-dir", "--out-dir", "--starter-spec", "--force"],
+            "build": ["--out-dir", "--starter-spec", "--force"],
             "inspect": ["--strict", "--flatten", "--spec"],
         }.items():
             for flag in flags:

@@ -123,9 +123,12 @@ def _inspect_payload(fields: list[Any], fmt: str) -> str:
 @app.argument("--format", choices=INSPECT_FORMATS, default="text", help="Output format")
 @app.argument("--starter-spec", action="store_true", help="Emit a draft form spec")
 @app.argument("--out-dir", help="Write <form>.yaml here (with --starter-spec)")
+@app.argument("--force", action="store_true", help="Overwrite an existing <form>.yaml")
 def cmd_inspect(args: argparse.Namespace) -> int:
     if args.out_dir and not args.starter_spec:
         raise UsageError("--out-dir requires --starter-spec")
+    if args.force and not args.out_dir:
+        raise UsageError("--force requires --out-dir")
     out: list[str] = []
 
     def body() -> Report:
@@ -164,8 +167,23 @@ def _inspect_text(args: argparse.Namespace) -> str:
     target = output_dir("forms", args.out_dir)
     target.mkdir(parents=True, exist_ok=True)
     path = target / f"{form_id}.yaml"
-    path.write_text(text, encoding="utf-8")
+    _write_starter(path, text, force=args.force)
     return f"wrote {path}"
+
+
+def _write_starter(path: Path, text: str, *, force: bool) -> None:
+    """Create ``path``; an existing file needs ``force``. A symlink is never followed."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | (os.O_TRUNC if force else os.O_EXCL)
+    try:
+        fd = os.open(path, flags, 0o666)
+    except FileExistsError:
+        raise UsageError(f"{path} exists; pass --force to overwrite") from None
+    except OSError:
+        if path.is_symlink():
+            raise UsageError(f"{path} is a symlink; refusing to write through it") from None
+        raise
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(text)
 
 
 # ------------------------------------------------------------------ preflight
