@@ -58,7 +58,8 @@ stages:
       ceil(total/method_budget) batches; a file is never split). The top-level
       array is named "items" so the downstream fan_out `field: items` resolves.
       A non-empty "parse_errors" list in the printed summary means files were
-      skipped: report it, do not hide it.
+      skipped: report it, do not hide it. It is also persisted as "parse_errors"
+      in test-methods.json and fails validation check 6.
     outputs:
       - name: test-methods
         mode: generate
@@ -146,6 +147,14 @@ stages:
 
       Every test_* method in each file appears exactly once. Do NOT emit entries
       for non-test_* helpers. Name each shard by its own file's slug.
+
+      Take "cls", "method" and "line" VERBATIM from that file's entries in
+      {workspace}/outputs/test-methods.json (cls = the innermost enclosing class
+      name, null for a module-level function). Aggregation matches shard entries
+      to the inventory on exact (file, cls, method); a different cls (e.g. an
+      outer class, or "" for null) makes the method count as unclassified.
+      "categories" must be a non-empty list of happy | sad | unassigned only;
+      any other value fails validation.
     agent:
       role: reviewer
       model: sonnet

@@ -38,6 +38,8 @@ SUGGESTED_SAD_CASES = [
 EXAMPLES_PER_GAP = 5
 TOP_GAPS = 15
 HIGH_SIGNAL_HAPPY = 5
+MAX_EXAMPLES = 20
+VALID_CATEGORIES = frozenset({"happy", "sad", "unassigned"})
 TEST_PREFIX = "test_"
 
 _NON_SLUG = re.compile(r"\W", re.ASCII)
@@ -155,7 +157,7 @@ def inventory(tests_dir: str, method_budget: int, out_dir: str) -> dict[str, Any
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     rows = [{"file": m.file, "cls": m.cls, "method": m.method, "line": m.line} for m in methods]
-    _write_json(out / "test-methods.json", {"methods": rows})
+    _write_json(out / "test-methods.json", {"methods": rows, "parse_errors": errors})
     _write_json(out / "batch-list.json", {"items": items})
     sizes = [it["method_count"] for it in items]
     return {
@@ -210,6 +212,10 @@ class Entry:
     def unassigned_only(self) -> bool:
         return self.categories == ("unassigned",)
 
+    @property
+    def valid_categories(self) -> bool:
+        return bool(self.categories) and all(c in VALID_CATEGORIES for c in self.categories)
+
 
 def canonical_module(module: str) -> str:
     mod = module.strip()
@@ -239,20 +245,54 @@ class ShardData:
     entries: list[Entry]
     skipped: int
     shard_files: list[str]
+    bad_shards: list[dict[str, str]]
+
+
+def _read_shard(path: Path) -> tuple[str, list[Any]]:
+    """Return ``(file, methods)``; raise ``ValueError``/``OSError`` on a bad shard."""
+    data = _read_json(path)
+    if not isinstance(data, dict):
+        raise ValueError(f"shard is {type(data).__name__}, expected an object")
+    methods = data.get("methods") or []
+    if not isinstance(methods, list):
+        raise ValueError(f"'methods' is {type(methods).__name__}, expected a list")
+    return str(data.get("file", "")), methods
+
+
+def _make_entry(file: str, m: dict[str, Any], name: str, in_inventory: bool) -> Entry:
+    raw_cats = m.get("categories")
+    cats = tuple(str(c) for c in raw_cats) if isinstance(raw_cats, list) else ()
+    return Entry(
+        file,
+        m.get("cls"),
+        name,
+        m.get("line"),
+        cats,
+        str(m.get("reason") or ""),
+        _targets(m.get("targets")),
+        in_inventory,
+    )
 
 
 def load_shards(shard_dir: Path, inv_keys: set[tuple[str, str | None, str]]) -> ShardData:
-    """Read shards in filename order; dedupe on (file, cls, method); drop non-test entries."""
+    """Read shards in filename order; dedupe on (file, cls, method); drop non-test entries.
+
+    An unreadable or malformed shard is recorded in ``bad_shards``, never raised.
+    """
     entries: list[Entry] = []
     seen: set[tuple[str, str | None, str]] = set()
     skipped = 0
     shard_files: list[str] = []
+    bad_shards: list[dict[str, str]] = []
     for path in sorted(shard_dir.glob("*.json")):
-        data = _read_json(path)
-        file = str(data.get("file", ""))
+        try:
+            file, methods = _read_shard(path)
+        except (OSError, ValueError) as exc:
+            bad_shards.append({"shard": path.name, "error": f"{type(exc).__name__}: {exc}"})
+            continue
         shard_files.append(file)
-        for m in data.get("methods") or []:
-            name = m.get("method")
+        for m in methods:
+            name = m.get("method") if isinstance(m, dict) else None
             if not isinstance(name, str) or not name.startswith(TEST_PREFIX):
                 skipped += 1
                 continue
@@ -260,20 +300,8 @@ def load_shards(shard_dir: Path, inv_keys: set[tuple[str, str | None, str]]) -> 
             if key in seen:
                 continue
             seen.add(key)
-            cats = tuple(str(c) for c in m.get("categories") or [])
-            entries.append(
-                Entry(
-                    file,
-                    m.get("cls"),
-                    name,
-                    m.get("line"),
-                    cats,
-                    str(m.get("reason") or ""),
-                    _targets(m.get("targets")),
-                    key in inv_keys,
-                )
-            )
-    return ShardData(entries, skipped, shard_files)
+            entries.append(_make_entry(file, m, name, key in inv_keys))
+    return ShardData(entries, skipped, shard_files, bad_shards)
 
 
 def _classification(entries: list[Entry], skipped: int, shard_files: list[str]) -> dict[str, Any]:
@@ -350,12 +378,11 @@ def _gap_items(entries: list[Entry]) -> tuple[list[dict[str, Any]], int, int]:
 
 
 def reconcile(
-    inv_methods: list[dict[str, Any]],
-    batch_files: list[str],
-    entries: list[Entry],
-    shard_files: list[str],
+    inv: Inventory,
+    shards: ShardData,
 ) -> dict[str, Any]:
     """Compare the inventory and batch list against what the shards cover."""
+    inv_methods, entries = inv.methods, shards.entries
     classified = {(e.file, e.cls, e.method) for e in entries}
     unclassified = [
         {k: m[k] for k in ("file", "cls", "method", "line")}
@@ -365,7 +392,8 @@ def reconcile(
     elsewhere = {m["method"] for m in inv_methods}
     extras = [e for e in entries if not e.in_inventory]
     inherited = sum(1 for e in extras if e.method in elsewhere)
-    missing_shards = sorted(set(batch_files) - set(shard_files))
+    missing_shards = sorted(set(inv.batch_files) - set(shards.shard_files))
+    invalid = [e for e in entries if not e.valid_categories]
     return {
         "inventoried_methods": len(inv_methods),
         "classified_entries": len(entries),
@@ -376,27 +404,47 @@ def reconcile(
             "other": len(extras) - inherited,
         },
         "batch_files_without_shard": {"count": len(missing_shards), "items": missing_shards},
+        "invalid_category_entries": {
+            "count": len(invalid),
+            "examples": [
+                {"file": e.file, "cls": e.cls, "method": e.method, "categories": list(e.categories)}
+                for e in invalid[:MAX_EXAMPLES]
+            ],
+        },
+        "bad_shards": {"count": len(shards.bad_shards), "items": shards.bad_shards},
+        "inventory_parse_errors": {
+            "count": len(inv.parse_errors),
+            "items": inv.parse_errors[:MAX_EXAMPLES],
+        },
     }
 
 
-def _load_inventory(outputs: Path) -> tuple[list[dict[str, Any]], list[str]]:
-    methods = _read_json(outputs / "test-methods.json").get("methods", [])
+@dataclass
+class Inventory:
+    methods: list[dict[str, Any]]
+    batch_files: list[str]
+    parse_errors: list[dict[str, Any]]
+
+    @property
+    def keys(self) -> set[tuple[str, str | None, str]]:
+        return {(m["file"], m["cls"], m["method"]) for m in self.methods}
+
+
+def _load_inventory(outputs: Path) -> Inventory:
+    data = _read_json(outputs / "test-methods.json")
     batch_path = outputs / "batch-list.json"
     items = _read_json(batch_path).get("items", []) if batch_path.is_file() else []
     files = [f["file"] for it in items for f in it.get("files", [])]
-    return methods, files
+    return Inventory(data.get("methods", []), files, data.get("parse_errors") or [])
 
 
 def aggregate(workspace: str, repo: str | None = None) -> dict[str, Any]:
     """Write classification.json and sad-path-gaps.json under ``<workspace>/outputs``."""
     outputs = Path(workspace) / "outputs"
-    inv_methods, batch_files = _load_inventory(outputs)
-    inv_keys = {(m["file"], m["cls"], m["method"]) for m in inv_methods}
-    shards = load_shards(outputs / "shards", inv_keys)
+    inv = _load_inventory(outputs)
+    shards = load_shards(outputs / "shards", inv.keys)
     classification = _classification(shards.entries, shards.skipped, shards.shard_files)
-    classification["reconciliation"] = reconcile(
-        inv_methods, batch_files, shards.entries, shards.shard_files
-    )
+    classification["reconciliation"] = reconcile(inv, shards)
     items, distinct, unassigned_only = _gap_items(shards.entries)
     gaps = {
         "items": items,
@@ -418,6 +466,10 @@ def aggregate(workspace: str, repo: str | None = None) -> dict[str, Any]:
             "batch_files_without_shard": classification["reconciliation"][
                 "batch_files_without_shard"
             ]["count"],
+            "invalid_category_entries": classification["reconciliation"][
+                "invalid_category_entries"
+            ]["count"],
+            "bad_shards": classification["reconciliation"]["bad_shards"]["count"],
         },
     }
 
@@ -482,16 +534,18 @@ def _check_items(items: list[Any], root: Path) -> tuple[dict[str, str], dict[str
     return c2, c3
 
 
-def _check_totals(cls: Any) -> dict[str, str]:
+def _check_totals(cls: Any, rec: dict[str, Any]) -> dict[str, str]:
     if not isinstance(cls, dict) or not isinstance(cls.get("totals"), dict):
         return _check("4", FAIL, "classification.json has no totals")
     rows = cls.get("by_file", [])
     sums = {k: sum(int(r.get(k, 0)) for r in rows) for k in ("happy", "sad", "unassigned")}
     totals = {k: int(cls["totals"].get(k, 0)) for k in sums}
-    ok = sums == totals
+    invalid = rec["invalid_category_entries"]["count"]
+    ok = sums == totals and invalid == 0
     detail = (
         f"by_file h/s/u = {sums['happy']}/{sums['sad']}/{sums['unassigned']}; "
         f"totals h/s/u = {totals['happy']}/{totals['sad']}/{totals['unassigned']}; "
+        f"invalid_category_entries={invalid}; "
         f"non_test_methods_skipped={cls.get('non_test_methods_skipped', 'missing')}"
     )
     return _check("4", PASS if ok else FAIL, detail)
@@ -512,11 +566,14 @@ def _check_reconciliation(rec: dict[str, Any]) -> dict[str, str]:
     miss = rec["inventoried_without_classification"]["count"]
     nofile = rec["batch_files_without_shard"]["count"]
     extra = rec["shard_entries_not_in_inventory"]
+    bad = rec["bad_shards"]["count"]
+    parse = rec["inventory_parse_errors"]["count"]
     detail = (
         f"unclassified_methods={miss} batch_files_without_shard={nofile} "
+        f"bad_shards={bad} inventory_parse_errors={parse} "
         f"info: extra_entries={extra['count']} (inherited={extra['inherited']} other={extra['other']})"
     )
-    return _check("6", FAIL if miss or nofile else PASS, detail)
+    return _check("6", FAIL if miss or nofile or bad or parse else PASS, detail)
 
 
 def _pkg(module: str) -> str:
@@ -563,6 +620,18 @@ def render_summary(
         f"- shard entries not in inventory: **{rec['shard_entries_not_in_inventory']['count']}**"
         f" (name found elsewhere in inventory: {rec['shard_entries_not_in_inventory']['inherited']},"
         f" other: {rec['shard_entries_not_in_inventory']['other']})",
+        "",
+        "## Input problems",
+        "",
+        *[f"- bad shard `{b['shard']}`: {b['error']}" for b in rec["bad_shards"]["items"]],
+        *[
+            f"- inventory parse error `{p.get('file')}`: {p.get('error')}"
+            for p in rec["inventory_parse_errors"]["items"]
+        ],
+        *[
+            f"- invalid categories `{e['file']}` :: `{e['method']}`: {e['categories']}"
+            for e in rec["invalid_category_entries"]["examples"]
+        ],
         "",
         "## Classification totals",
         "",
@@ -620,13 +689,12 @@ def validate(workspace: str, repo: str | None = None) -> dict[str, Any]:
     try:
         gaps = _read_json(outputs / "sad-path-gaps.json")
         cls = _read_json(outputs / "classification.json")
-        inv_methods, batch_files = _load_inventory(outputs)
+        inv = _load_inventory(outputs)
     except (OSError, ValueError) as exc:
         check = _check("0", FAIL, f"unreadable inputs: {type(exc).__name__}: {exc}")
         return {"passed": False, "checks": [check]}
-    inv_keys = {(m["file"], m["cls"], m["method"]) for m in inv_methods}
-    shards = load_shards(outputs / "shards", inv_keys)
-    rec = reconcile(inv_methods, batch_files, shards.entries, shards.shard_files)
+    shards = load_shards(outputs / "shards", inv.keys)
+    rec = reconcile(inv, shards)
     raw_items = gaps.get("items") if isinstance(gaps, dict) else None
     items: list[Any] = raw_items if isinstance(raw_items, list) else []
     c2, c3 = _check_items(items, root)
@@ -634,7 +702,7 @@ def validate(workspace: str, repo: str | None = None) -> dict[str, Any]:
         _check_gaps_shape(gaps),
         c2,
         c3,
-        _check_totals(cls),
+        _check_totals(cls, rec),
         _check_sha(gaps, head_sha(str(root))),
         _check_reconciliation(rec),
     ]

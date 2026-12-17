@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
-import tempfile
+import subprocess
 import unittest
 from collections.abc import Sequence
 from pathlib import Path
@@ -12,6 +12,7 @@ from unittest import mock
 
 from agent_helpers import catalog as tc
 from tests.agent_helpers_tests.helpers import run_json, run_main
+from tests.fixtures import TempDirMixin
 
 SHA = "a" * 40
 
@@ -37,11 +38,10 @@ def _m(
     }
 
 
-class _TmpCase(unittest.TestCase):
+class _TmpCase(TempDirMixin, unittest.TestCase):
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name).resolve()
+        super().setUp()
+        self.root = Path(self.tmpdir).resolve()
 
     def write(self, rel: str, text: str) -> None:
         path = self.root / rel
@@ -103,6 +103,14 @@ class InventoryTests(_TmpCase):
         self.assertEqual(summary["total_methods"], 1)
         listed = [f["file"] for it in self.read("batch-list.json")["items"] for f in it["files"]]
         self.assertEqual(listed, ["tests/test_ok.py"])
+        persisted = self.read("test-methods.json")["parse_errors"]
+        self.assertEqual([e["file"] for e in persisted], ["tests/test_bad.py"])
+        self.assertIn("SyntaxError", persisted[0]["error"])
+
+    def test_clean_scan_persists_empty_parse_errors(self) -> None:
+        self.write("tests/test_ok.py", "def test_y(): pass\n")
+        self.run_inventory()
+        self.assertEqual(self.read("test-methods.json")["parse_errors"], [])
 
     def test_files_without_tests_excluded_and_slugs(self) -> None:
         self.write("tests/sub/test_none.py", "x = 1\n")
@@ -348,6 +356,133 @@ class AggregateTests(AggregateBase):
         self.assertEqual(gaps["items"][0]["happy_test_count"], 1)
 
 
+class MalformedInputTests(AggregateBase):
+    def good_ws(self) -> str:
+        shards = {"t/test_a.py": [_m(None, "test_ok", ["happy"], [_tgt("m", "s")])]}
+        return self.make_workspace([("t/test_a.py", None, "test_ok")], shards)
+
+    def shard_dir(self, ws: str) -> Path:
+        return Path(ws) / "outputs" / "shards"
+
+    def test_invalid_json_shard_reported_not_raised(self) -> None:
+        ws = self.good_ws()
+        (self.shard_dir(ws) / "zz_bad.json").write_text("{not json", encoding="utf-8")
+        cls, _ = self.run_aggregate(ws)
+        bad = cls["reconciliation"]["bad_shards"]
+        self.assertEqual(bad["count"], 1)
+        self.assertEqual(bad["items"][0]["shard"], "zz_bad.json")
+        self.assertIn("JSONDecodeError", bad["items"][0]["error"])
+        self.assertEqual(cls["totals"]["happy"], 1)  # the good shard still counts
+
+    def test_good_shards_report_no_bad_shards(self) -> None:
+        cls, _ = self.run_aggregate(self.good_ws())
+        self.assertEqual(cls["reconciliation"]["bad_shards"], {"count": 0, "items": []})
+
+    def test_non_dict_and_non_list_methods_shards_are_bad(self) -> None:
+        ws = self.good_ws()
+        (self.shard_dir(ws) / "a_list.json").write_text("[1, 2]", encoding="utf-8")
+        (self.shard_dir(ws) / "b_methods.json").write_text(
+            json.dumps({"file": "t/x.py", "methods": {"a": 1}}), encoding="utf-8"
+        )
+        cls, _ = self.run_aggregate(ws)
+        items = cls["reconciliation"]["bad_shards"]["items"]
+        self.assertEqual([i["shard"] for i in items], ["a_list.json", "b_methods.json"])
+        self.assertIn("expected an object", items[0]["error"])
+        self.assertIn("expected a list", items[1]["error"])
+
+    def test_non_dict_method_entry_is_skipped_not_fatal(self) -> None:
+        ws = self.good_ws()
+        shard = self.shard_dir(ws) / "t_test_a_py.json"
+        data = json.loads(shard.read_text())
+        data["methods"].append("oops")
+        shard.write_text(json.dumps(data))
+        cls, _ = self.run_aggregate(ws)
+        self.assertEqual(cls["non_test_methods_skipped"], 1)
+        self.assertEqual(cls["reconciliation"]["bad_shards"]["count"], 0)
+
+    def test_empty_and_unknown_categories_tracked(self) -> None:
+        shards = {
+            "t/test_a.py": [
+                _m(None, "test_empty", []),
+                _m(None, "test_typo", ["hapy"]),
+                _m(None, "test_mixed", ["happy", "bogus"]),
+                _m(None, "test_fine", ["sad"]),
+            ]
+        }
+        inv = [("t/test_a.py", None, m["method"]) for m in shards["t/test_a.py"]]
+        cls, _ = self.run_aggregate(self.make_workspace(inv, shards))
+        inv_cat = cls["reconciliation"]["invalid_category_entries"]
+        self.assertEqual(inv_cat["count"], 3)
+        self.assertEqual(
+            sorted(e["method"] for e in inv_cat["examples"]),
+            ["test_empty", "test_mixed", "test_typo"],
+        )
+        self.assertEqual(inv_cat["examples"][0]["categories"], [])
+
+    def test_invalid_category_examples_capped(self) -> None:
+        methods = [_m(None, f"test_{i}", []) for i in range(25)]
+        inv = [("t/test_a.py", None, m["method"]) for m in methods]
+        cls, _ = self.run_aggregate(self.make_workspace(inv, {"t/test_a.py": methods}))
+        inv_cat = cls["reconciliation"]["invalid_category_entries"]
+        self.assertEqual(inv_cat["count"], 25)
+        self.assertEqual(len(inv_cat["examples"]), tc.MAX_EXAMPLES)
+
+    def test_valid_categories_not_flagged(self) -> None:
+        shards = {
+            "t/test_a.py": [
+                _m(None, "test_a", ["happy", "sad"]),
+                _m(None, "test_b", ["unassigned"]),
+            ]
+        }
+        inv = [("t/test_a.py", None, "test_a"), ("t/test_a.py", None, "test_b")]
+        cls, _ = self.run_aggregate(self.make_workspace(inv, shards))
+        self.assertEqual(cls["reconciliation"]["invalid_category_entries"]["count"], 0)
+
+    def test_non_list_categories_counted_invalid(self) -> None:
+        entry = _m(None, "test_a", [])
+        entry["categories"] = "happy"
+        shards = {"t/test_a.py": [entry]}
+        cls, _ = self.run_aggregate(self.make_workspace([("t/test_a.py", None, "test_a")], shards))
+        self.assertEqual(cls["reconciliation"]["invalid_category_entries"]["count"], 1)
+
+    def test_inventory_parse_errors_flow_into_reconciliation(self) -> None:
+        ws = self.good_ws()
+        path = Path(ws) / "outputs" / "test-methods.json"
+        data = json.loads(path.read_text())
+        data["parse_errors"] = [{"file": "t/test_bad.py", "error": "SyntaxError: x"}]
+        path.write_text(json.dumps(data))
+        cls, _ = self.run_aggregate(ws)
+        self.assertEqual(cls["reconciliation"]["inventory_parse_errors"]["count"], 1)
+
+    def test_legacy_inventory_without_parse_errors_key(self) -> None:
+        cls, _ = self.run_aggregate(self.good_ws())
+        self.assertEqual(cls["reconciliation"]["inventory_parse_errors"]["count"], 0)
+
+
+class HeadShaTests(_TmpCase):
+    def git(self, *args: str) -> str:
+        done = subprocess.run(  # nosec B603 B607 - fixed git argv in a temp repo
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return done.stdout.strip()
+
+    def test_resolves_real_head(self) -> None:
+        self.git("init", "-q")
+        self.git("commit", "-q", "--allow-empty", "-m", "x")
+        sha = tc.head_sha(str(self.root))
+        self.assertEqual(sha, self.git("rev-parse", "HEAD"))
+        self.assertRegex(str(sha), r"^[0-9a-f]{40}$")
+
+    def test_none_when_not_a_repo_or_no_commit(self) -> None:
+        self.assertIsNone(tc.head_sha(str(self.root)))
+        self.git("init", "-q")
+        self.assertIsNone(tc.head_sha(str(self.root)))  # no commits yet
+
+
 class ValidateTests(AggregateBase):
     def build_valid(self) -> str:
         self.write("repo/t/test_a.py", "")
@@ -377,6 +512,82 @@ class ValidateTests(AggregateBase):
         ):
             self.assertIn(needle, summary)
         self.assertIn("`m`", summary)
+
+    def test_real_unresolvable_head_warns(self) -> None:
+        ws = self.build_valid()
+        # no mock: repo dir is not a git repo, so the real head_sha returns None
+        result = tc.validate(ws, str(self.root / "repo"))
+        self.assertEqual(self.status(result)["5"], "WARN")
+        self.assertIn("unresolvable", result["checks"][4]["detail"])
+        self.assertTrue(result["passed"])
+
+    def test_real_head_matching_source_sha_passes(self) -> None:
+        ws = self.build_valid()
+        repo = self.root / "repo"
+        for args in (("init", "-q"), ("commit", "-q", "--allow-empty", "-m", "x")):
+            subprocess.run(  # nosec B603 B607 - fixed git argv in a temp repo
+                ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+            )
+        sha = tc.head_sha(str(repo))
+        path = Path(ws) / "outputs" / "sad-path-gaps.json"
+        gaps = json.loads(path.read_text())
+        gaps["source_sha"] = sha
+        path.write_text(json.dumps(gaps))
+        result = tc.validate(ws, str(repo))
+        self.assertEqual(self.status(result)["5"], "PASS")
+        gaps["source_sha"] = "c" * 40
+        path.write_text(json.dumps(gaps))
+        self.assertEqual(self.status(tc.validate(ws, str(repo)))["5"], "WARN")
+
+    def test_bad_shard_fails_check_6_and_is_listed(self) -> None:
+        ws = self.build_valid()
+        (Path(ws) / "outputs" / "shards" / "zz.json").write_text("{not json", encoding="utf-8")
+        result = self.validate(ws)
+        self.assertEqual(self.status(result)["6"], "FAIL")
+        self.assertFalse(result["passed"])
+        summary = (Path(ws) / "outputs" / "gate-summary.md").read_text()
+        self.assertIn("bad shard `zz.json`", summary)
+
+    def test_non_dict_shard_does_not_raise_in_validate(self) -> None:
+        ws = self.build_valid()
+        (Path(ws) / "outputs" / "shards" / "zz.json").write_text("[]", encoding="utf-8")
+        self.assertEqual(self.status(self.validate(ws))["6"], "FAIL")
+
+    def test_invalid_category_fails_check_4_only_when_present(self) -> None:
+        ws = self.build_valid()
+        self.assertEqual(self.status(self.validate(ws))["4"], "PASS")
+        shard = Path(ws) / "outputs" / "shards" / "t_test_a_py.json"
+        data = json.loads(shard.read_text())
+        data["methods"][0]["categories"] = ["hapy"]
+        shard.write_text(json.dumps(data))
+        self.run_aggregate(ws)
+        result = self.validate(ws)
+        self.assertEqual(self.status(result)["4"], "FAIL")
+        self.assertIn("invalid_category_entries=1", result["checks"][3]["detail"])
+        summary = (Path(ws) / "outputs" / "gate-summary.md").read_text()
+        self.assertIn("invalid categories `t/test_a.py` :: `test_ok`", summary)
+
+    def test_empty_categories_fail_check_4(self) -> None:
+        ws = self.build_valid()
+        shard = Path(ws) / "outputs" / "shards" / "t_test_a_py.json"
+        data = json.loads(shard.read_text())
+        data["methods"][0]["categories"] = []
+        shard.write_text(json.dumps(data))
+        self.assertEqual(self.status(self.validate(ws))["4"], "FAIL")
+
+    def test_inventory_parse_errors_fail_check_6_and_are_listed(self) -> None:
+        ws = self.build_valid()
+        path = Path(ws) / "outputs" / "test-methods.json"
+        data = json.loads(path.read_text())
+        data["parse_errors"] = [{"file": "t/test_bad.py", "error": "SyntaxError: x"}]
+        path.write_text(json.dumps(data))
+        result = self.validate(ws)
+        self.assertEqual(self.status(result)["6"], "FAIL")
+        summary = (Path(ws) / "outputs" / "gate-summary.md").read_text()
+        self.assertIn("inventory parse error `t/test_bad.py`", summary)
 
     def test_sha_drift_is_warn_not_fail(self) -> None:
         result = self.validate(self.build_valid(), head="b" * 40)
@@ -503,7 +714,13 @@ class CliTests(AggregateBase):
         val = run_json(
             ["test-catalog", "validate", "--workspace", ws, "--repo", str(self.root / "repo")]
         )
-        self.assertIn("passed", val)
+        self.assertIs(val["passed"], True)
+        self.assertEqual({c["id"] for c in val["checks"]}, {"1", "2", "3", "4", "5", "6"})
+        summary = (Path(ws) / "outputs" / "gate-summary.md").read_text()
+        self.assertEqual(val["summary_path"], str(Path(ws) / "outputs" / "gate-summary.md"))
+        for check_id in "123456":
+            self.assertRegex(summary, rf"\| {check_id} \| \*\*(PASS|WARN)\*\* \|")
+        self.assertNotIn("**FAIL**", summary)
         rc, _, err = run_main(
             ["test-catalog", "aggregate", "--workspace", str(self.root / "missing")]
         )
