@@ -11,9 +11,21 @@ PIP := $(VENV)/bin/pip
 SRC := $(CURDIR)/src
 RUNPY := PYTHONPATH=$(SRC) $(PY)
 
-.PHONY: venv dev-venv install test clean distclean agentic agentic-md cov cov-html bin-wrappers bin-wrappers-check deadcode typecheck typecheck-changed typecheck-ratchet typecheck-baseline
+.PHONY: venv venv-build dev-deps cov-deps dev-venv install test clean distclean agentic agentic-md cov cov-html bin-wrappers bin-wrappers-check deadcode typecheck typecheck-changed typecheck-ratchet typecheck-baseline
 
+# Reuse a usable .venv (a dir, or a symlink to one as in agent worktrees):
+# `python -m venv` on an existing symlink dies with "Unable to create directory".
+# Usable = its python imports the optional deps venv-build installs. A missing
+# or broken venv falls through to venv-build, which fails loudly if it cannot build.
+VENV_CHECK := import yaml, textual, pptx, fitz
 venv:
+	@if $(PY) -c '$(VENV_CHECK)' >/dev/null 2>&1; then \
+		echo "venv: reusing $(VENV)"; \
+	else \
+		$(MAKE) --no-print-directory venv-build; \
+	fi
+
+venv-build:
 	$(PYTHON) -m venv $(VENV)
 	$(PY) -m pip install -U pip
 	# [tui] pulls textual. `make test` depends on this target, and the telemetry
@@ -28,6 +40,31 @@ venv:
 	$(PY) -m pip install -e ".[tui,slides,pdf]"
 	# Ensure wrappers are executable
 	chmod +x bin/* 2>/dev/null || true
+
+# Dev tools the lint/type gates run. Install only when missing, and never
+# through a symlinked .venv: pip install -e would re-point the owning checkout's
+# editable install at this one (and a pip run there mutates a shared venv).
+# The importable parts of [dev]: its own tools plus the bs4 extra it pulls in, so
+# mypy sees what CI sees. rumps ([menubar]) is darwin-only and left out.
+DEV_CHECK := import vulture, mypy, pytest, bs4
+dev-deps: venv
+	@if $(PY) -c '$(DEV_CHECK)' >/dev/null 2>&1; then :; \
+	elif [ -L $(VENV) ]; then \
+		echo "ERROR: $(VENV) is a symlink and lacks dev tools (vulture, mypy, pytest, bs4); install them from the checkout that owns the venv (run 'make dev-venv' there)" >&2; \
+		exit 1; \
+	else \
+		$(PIP) install -q -e ".[dev]"; \
+	fi
+
+# coverage for cov/cov-html; same symlink rule as dev-deps.
+cov-deps: venv
+	@if $(PY) -c 'import coverage' >/dev/null 2>&1; then :; \
+	elif [ -L $(VENV) ]; then \
+		echo "ERROR: $(VENV) is a symlink and lacks coverage; install it from the checkout that owns the venv" >&2; \
+		exit 1; \
+	else \
+		$(PY) -m pip install coverage || true; \
+	fi
 
 dev-venv:
 	$(PYTHON) -m venv $(VENV)
@@ -117,14 +154,12 @@ check-env: venv
 # The [tui] extra comes from the venv target above. An optional dep missing at
 # collection time reports its modules as 0% rather than as skipped, which reads
 # identically to untested code — so coverage must match CI's install.
-cov: venv check-tests
-	$(PY) -m pip install coverage || true
+cov: cov-deps check-tests
 	$(RUNPY) -m coverage run -m unittest -q || true
 	$(PY) -m coverage combine || true
 	$(PY) -m coverage report -m
 
-cov-html: venv
-	$(PY) -m pip install coverage || true
+cov-html: cov-deps
 	$(RUNPY) -m coverage run -m unittest -q || true
 	$(PY) -m coverage combine || true
 	$(PY) -m coverage html && echo "Open ./htmlcov/index.html"
@@ -197,8 +232,7 @@ hooks-test:
 		echo "== $$s"; bash "$$s" || exit 1; \
 	done
 
-deadcode: venv
-	@$(PIP) install -q -e ".[dev]"
+deadcode: dev-deps
 	@$(PY) -m vulture --config pyproject.toml
 
 # Report-only, like deadcode: prints findings and always exits 0. CI does not
@@ -209,8 +243,7 @@ deadcode: venv
 # test resolution, and overriding it would repoint imports at a partial tree.)
 TYPECHECK_PATHS ?= src
 .PHONY: typecheck
-typecheck: venv
-	@$(PIP) install -q -e ".[dev]"
+typecheck: dev-deps
 	@$(PY) -m mypy $(TYPECHECK_PATHS) --ignore-missing-imports || true
 
 # The two gates that DO fail, alongside the report-only target above.
@@ -227,17 +260,14 @@ typecheck: venv
 #   make typecheck-changed TYPECHECK_BASE=origin/main
 TYPECHECK_BASE ?= main
 .PHONY: typecheck-changed typecheck-ratchet typecheck-baseline
-typecheck-changed: venv
-	@$(PIP) install -q -e ".[dev]"
+typecheck-changed: dev-deps
 	@$(PY) bin/mypy_ratchet.py changed --base $(TYPECHECK_BASE)
 
-typecheck-ratchet: venv
-	@$(PIP) install -q -e ".[dev]"
+typecheck-ratchet: dev-deps
 	@$(PY) bin/mypy_ratchet.py ratchet
 
 # Regenerates typecheck-baseline.json. Run this after fixing type errors, then
 # commit the file. Deliberately manual: auto-updating would let a regression
 # rewrite its own ceiling.
-typecheck-baseline: venv
-	@$(PIP) install -q -e ".[dev]"
+typecheck-baseline: dev-deps
 	@$(PY) bin/mypy_ratchet.py update-baseline
