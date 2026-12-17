@@ -430,6 +430,54 @@ stages:
           "Findings with no thread" (or "Stale unlinked findings") section
           show its bare id labelled "(path unavailable)".
 
+        - Findings with a "claude:" id come from the newest `@claude review`
+          comment on the PR (review-overview.json "claude_review"). The Claude
+          app posts its whole review as ONE PR-level issue comment: no review
+          thread, no anchor, nothing a thread query returns. The parser split
+          it into one finding per `### 🟡 Title` heading or per numbered item
+          under a `### 🟢 Minor` heading, with severity from the emoji (🔴
+          High, 🟡 Medium, 🟢 Low) and the path:line it cited.
+
+          Mark the issue comment itself — the threads.json entry whose
+          comments[0].database_id equals claude_review.comment_id — "context".
+          Its findings carry it, and triaging both dispatches every finding
+          twice.
+
+          claude_review.answered_reason says whether the review was
+          already answered, and how strongly:
+            - "marker" (this workflow's own reply on an earlier run) or
+              "reference" (a human comment linking the review): every
+              "claude:" finding has "current": false. Do NOT dispatch them;
+              carry them to the report under "Claude review" as already
+              answered, with claude_review.answered_by. That is what stops a
+              second run re-fixing and re-replying to the same review.
+            - "heuristic": some later human comment that may or may not be
+              about the review ("LGTM", "rebased"). The findings stay
+              "current": true. Read that comment (answered_by, in
+              threads.json) and, per finding, classify "moot" only when it
+              states that finding was handled AND you confirm it at HEAD with
+              the usual moot evidence. Anything it does not clearly address
+              is triaged normally.
+
+          Otherwise triage each "current": true finding exactly like a current
+          unlinked overview finding, from its "body", "path" and "line", with
+          its "id" copied verbatim and "repeat_of": []. Its "severity" is the
+          reviewer's own rating: copy it into "reviewer_severity".
+
+          Claude often names a function rather than a path, or cites a bare
+          filename that matches several files, so "path" can be null while
+          "path_rejected" is null too. Unlike a Copilot finding, you MAY then
+          locate the file yourself: only when the body names a symbol or file
+          that `git grep -n` finds in exactly one tracked file, and that file
+          passes `./bin/workflow check-paths <path>`. Record "path_source":
+          "triage" on the entry. If either check fails, classify it "context"
+          and let the report list it as "(path unavailable)". Never apply
+          this to a finding whose "path_rejected" is non-null.
+
+          A "claude:" finding is never resolvable (thread_id null). Its
+          answer is the single PR-level reply check-prose composes for the
+          whole review.
+
         - Record the reviewer's own severity from review-overview.json in
           "reviewer_severity", verbatim ("High", "Medium", "Low"), and use it
           to order work. Leave it null for threads the overview does not cite.
@@ -442,6 +490,8 @@ stages:
 
         - If review-overview.json has "present": false, skip every rule above
           and select on thread state alone. A human-only PR has no overview.
+          The "claude:" rule is the exception: "present" describes Copilot
+          only, and claude_review has its own "present" flag.
 
         - review-overview.json "cited_not_found" is non-empty only when the
           fetch missed a comment the reviewer cited. Do not attempt to triage
@@ -618,8 +668,8 @@ stages:
 
       Every entry carries "id" — the identity every downstream stage keys on.
       For a real thread it equals thread_id; for an unlinked overview finding
-      it is the "id" from review-overview.json ("unlinked:<path>:<line>", or
-      "unlinked:<digest>"), copied verbatim; for a review-body or
+      it is the "id" from review-overview.json ("unlinked:<path>:<line>",
+      "unlinked:<digest>", or "claude:<comment_id>:<n>"), copied verbatim; for a review-body or
       issue-comment entry it is "comment:<comment_database_id>". The last two
       have thread_id null and resolvable false. Every id must be unique
       within triage.json. Do not omit "id" on the assumption
@@ -849,7 +899,7 @@ stages:
       (PR-level) each get their own item.
 
       Unlinked overview findings (triage entries with resolvable false and an
-      "unlinked:" id) group by path exactly like threads, and share a group
+      "unlinked:" or "claude:" id) group by path exactly like threads, and share a group
       with any real threads on the same file. They are a lost-update race with
       those threads otherwise, since both edit the same file.
 
@@ -866,10 +916,12 @@ stages:
           the fixer would get some other finding's comments. If zero or
           several objects match, halt and name the entry by its position in
           triage.json. Do not pick one.
-        - an "unlinked:" id: see below.
+        - an "unlinked:" or "claude:" id: see below.
 
-      An unlinked finding has no entry in threads.json — it exists only in
-      review-overview.json. Embed it from there instead, as a thread-shaped
+      An unlinked or claude finding has no entry in threads.json of its own
+      — it exists only in review-overview.json "findings". (The Claude
+      review's issue comment IS in threads.json, but it holds every finding
+      at once and was triaged "context"; never embed it whole.) Embed it from there instead, as a thread-shaped
       object with its "unlinked:" key as the id, its overview body as a
       single synthetic comment, and resolvable false. Do not skip it for want
       of a threads.json entry: a lookup that silently yields nothing is
@@ -2090,6 +2142,21 @@ stages:
           issue comments): no reply. There is no thread to post into, and
           resolve-threads skips them as not resolvable; the report is where
           they surface. List them in "no_reply".
+        - "claude:" findings are the one exception: compose ONE PR-level
+          reply for the whole Claude review, not one per finding, whenever at
+          least one of them has directive fix, reject, moot or defer. Give it
+          id "claude-reply:<claude_review.comment_id>". Address the findings
+          in the order the review gave them, each opening with its title in
+          bold and its outcome: fixed (what changed, where, and the commit
+          SHA from commit-result.json), not fixing (the reason and evidence),
+          already handled (moot evidence), or deferred (what should happen
+          instead). Findings classified "context" get one line saying why
+          nothing was done. A "fixed" outcome for a finding whose result has
+          test_result "fail" or "not-run" must say it is not yet verified.
+          A finding whose id is in fix-results-merged.json "missing_results"
+          (the fixer crashed) gets "not completed: no fix result was
+          recorded" — never "fixed".
+          The individual "claude:" entries still go in "no_reply".
 
       Match each result or triage entry to its reply by `id`, not by
       thread_id.
@@ -2129,8 +2196,16 @@ stages:
              "text": "final reply text", "rewritten": true,
              "violations_fixed": ["sycophantic opening"]}
           ],
-          "no_reply": ["<id> (context)", "<id> (no thread)"]
+          "no_reply": ["<id> (context)", "<id> (no thread)"],
+          "pr_comments": [
+            {"id": "claude-reply:7718027986", "in_reply_to": 7718027986,
+             "text": "final reply text", "rewritten": false,
+             "violations_fixed": []}
+          ]
         }
+
+      "pr_comments" is empty when there is no unanswered Claude review, or
+      when every "claude:" finding was classified "context".
 
       `id` is the reply's identity and must be unique across replies.
       `thread_id` is copied from the triage entry and is where
@@ -2149,6 +2224,7 @@ stages:
       strategy: unit
       criteria:
         - every fix/reject/moot/defer entry with a non-null thread_id has a non-empty reply
+        - when any "claude:" entry has directive fix/reject/moot/defer, pr_comments holds exactly one reply for that review and it addresses every "claude:" finding by title
         - every reply carries an id, and no id repeats
         - no reply contains a sycophantic opening or exclamation mark
         - every rejection reply cites concrete evidence
@@ -2297,7 +2373,12 @@ stages:
              "reason": "fixer crashed — no result recorded"},
             {"id": "unlinked:src/foo.py:408", "thread_id": null, "action": "skip",
              "reason": "no thread — reported, not resolvable"}
-          ]
+          ],
+          "pr_comments": [
+            {"id": "claude-reply:7718027986", "in_reply_to": 7718027986,
+             "reply": "<the text from final-replies.json pr_comments, verbatim>"}
+          ],
+          "pr_comments_skipped": []
         }
 
       "run_id" is the ORIGINAL run id from {workspace}/manifest.json — read it
@@ -2317,6 +2398,20 @@ stages:
       acted on input known to be missing something, and the flag stops the
       final resolution.json from reading as a clean success. Read that file
       here — it is in this stage's reads_from for exactly this reason.
+
+      Step 5 — the Claude review reply. Copy final-replies.json
+      "pr_comments" into the plan's top-level "pr_comments" list, each as
+      {"id", "in_reply_to", "reply"}. They are NOT threads: keep them out of
+      "threads", "triaged_count" and "planned_count". Drop an entry, and
+      record why in "pr_comments_skipped", only when final-replies.json has
+      no "pr_comments" entry for the review (no reviewed text). One crashed
+      fixer, or a failed or not-run test, is NOT a reason to drop it: the
+      reply covers every finding, and dropping it would leave the others'
+      outcomes unposted. check-prose already wrote those findings as "not
+      completed" or "not yet verified"; confirm each such finding's line
+      says so before copying, and drop the entry (with that reason) if one
+      claims "fixed" instead. A PR-level comment cannot be left open the way
+      a thread can, so post only what is known.
 
       Reply text is copied verbatim from final-replies.json. This stage does
       not edit prose except for the reply-only rewrite in Step 3, which states
@@ -2406,6 +2501,13 @@ stages:
           When "status" is not "partial", label every stale id "fixed or
           re-raised" as above; the partial-parse distinction does not apply.
           Omit the section only when "stale_unlinked" is empty.
+        Claude review — when review-overview.json claude_review.present is
+          true: the comment's url, whether it was already answered
+          (answered_by), each "claude:" finding with its outcome, and the
+          PR-level reply's status from resolution.json "pr_comments" (or the
+          reason from resolve-plan.json "pr_comments_skipped"). A finding of
+          an answered review is listed as "already answered", not as missed.
+          Omit the section only when claude_review.present is false.
         Unreachable citations — every review-overview.json "cited_not_found"
           entry. Each one means the reviewer cited a comment the thread fetch
           could not find, so the run acted on incomplete input. State that

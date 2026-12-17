@@ -33,7 +33,8 @@ description: >
 
   Produces the reviewer's own severity and repeat-offender history per thread,
   plus the citation reconciliation that catches a finding referenced by an
-  overview but missing from the thread list.
+  overview but missing from the thread list. Also splits the newest
+  `@claude review` issue comment into per-finding "claude:" entries.
 
   Read-only. Fetches nothing and mutates nothing; it is pure parsing over data
   the caller already has.
@@ -461,6 +462,39 @@ stages:
       "threads_not_cited": []} and exit 0. A PR reviewed only by humans is the
       common case, not a failure. Downstream stages must branch on "present"
       rather than assuming the findings map is populated.
+
+      Step 6 — the `@claude review` comment. The Claude GitHub app does not
+      post a review: it posts ONE PR-level issue comment, which threads.json
+      carries as a single "issue-comment" entry. The CLI also splits the
+      newest finished one (author claude[bot], first line "Claude finished")
+      into findings: one per `### <emoji> Title` heading, or per numbered
+      item under a group heading such as `### 🟢 Minor`. They join "findings"
+      under ids "claude:<comment_id>:<n>" with "source": "claude-review",
+      "linked": false and "resolvable": false. Severity comes from the emoji
+      (🔴 High, 🟡 Medium, 🟢 Low). "path" and "line" come from the first
+      backticked `path:line` citation, through the same path gate as Step
+      2b; a bare filename resolves only to a unique tracked file. The app's
+      "Fix this →" deep link is dropped from "body": it is a prompt aimed at
+      an agent, not part of the finding.
+
+      A top-level "claude_review" block summarises it:
+        {"present": true, "comment_id": 7718027986, "created_at": "...",
+         "url": "...", "answered": false, "answered_reason": null,
+         "answered_by": null,
+         "findings": ["claude:7718027986:1", ...], "superseded": []}
+      "answered_reason", strongest first:
+        "marker"    — a comment carrying `<!-- dancing-bear-reply-to: ID -->`
+                      for this review: this workflow's own earlier reply
+                      (posted by `pr comment --in-reply-to`, by any account)
+        "reference" — a later human comment linking the review comment
+        "heuristic" — any later human comment that is not an `@claude`
+                      trigger; too weak to act on alone
+      Only "marker" and "reference" set the findings' "current" to false,
+      so a re-run reports them and does not fix them again. "Later" is
+      measured from the review's updated_at, since the app creates its
+      comment when triggered and edits it when finished. "superseded" lists the comment ids of older Claude reviews,
+      which are not split. This block is independent of "present", which
+      is about Copilot alone.
 
       RUN THE CLI. Do not implement any of the above yourself:
 
