@@ -10,7 +10,12 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from core.claude_review import is_claude_review, parse_claude_reviews, split_findings
+from core.claude_review import (
+    claude_finding_comments,
+    is_claude_review,
+    parse_claude_reviews,
+    split_findings,
+)
 from core.copilot_overview import parse_overview
 from core.github.mutations import mark_reply_to
 
@@ -287,3 +292,38 @@ class TestParseOverviewFold(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestClaudeFindingComments(unittest.TestCase):
+    def _comments(self, *threads: dict[str, Any]) -> list[dict[str, Any]]:
+        return claude_finding_comments(list(threads), REPO_FILES)
+
+    def test_finding_objects_have_the_merge_shape(self) -> None:
+        out = self._comments(_review())
+        self.assertEqual(len(out), len(split_findings(FIXTURE)))
+        for item in out:
+            self.assertEqual(item["author"], "claude[bot]")
+            self.assertTrue(item["is_bot"])
+            self.assertEqual(item["role"], "finding")
+            self.assertEqual(item["disposition"], "unknown")
+            self.assertRegex(item["comment_id"], r"^claude:7718027986:\d+$")
+        self.assertTrue(any(i["path"] for i in out))
+
+    def test_ids_unique_and_no_parent(self) -> None:
+        out = self._comments(_review())
+        ids = [i["comment_id"] for i in out]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertNotIn("claude:7718027986", ids)
+        self.assertTrue(all(i["body"] != FIXTURE.strip() for i in out))
+
+    def test_all_finished_reviews_split_in_progress_ignored(self) -> None:
+        old = _review(
+            "**Claude finished**\n\n### 🟡 Old\n`src/a.py:1`", cid=1, at="2026-12-01T00:00:00Z"
+        )
+        busy = _review("**Claude Code is working…**\n\n### 🟡 Busy\n`src/a.py:1`", cid=2)
+        out = self._comments(old, busy, _review())
+        owners = {i["comment_id"].split(":")[1] for i in out}
+        self.assertEqual(owners, {"1", "7718027986"})
+
+    def test_other_authors_are_ignored(self) -> None:
+        self.assertEqual(self._comments(_review(author="someone", kind="human")), [])

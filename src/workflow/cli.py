@@ -200,6 +200,12 @@ def cmd_list(args: argparse.Namespace) -> int:
 @app.argument("threads_json", help="Path to threads.json from the pr-review-threads fragment")
 @app.argument("--pr", dest="pr_number", default="", help="PR number, recorded in the output")
 @app.argument("--out", dest="out_path", default="", help="Write JSON here (default: stdout)")
+@app.argument(
+    "--all-claude-reviews",
+    dest="all_claude_reviews",
+    action="store_true",
+    help="Emit only comment objects for every finished @claude review's findings",
+)
 def cmd_parse_overview(args: argparse.Namespace) -> int:
     return _cmd_parse_overview(args)
 

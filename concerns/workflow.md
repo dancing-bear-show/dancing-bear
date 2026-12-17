@@ -3,8 +3,7 @@
 ## When loaded
 
 Load this guide when the diff contains `.llm/FLOWS.yaml`, `.llm/FLOWS.generated.yaml`,
-or any agent definition YAML under `.claude/agents/`. The `skill-dag-sync` concern in
-`patterns.md` also applies when SKILL.md files are changed.
+or any agent definition YAML under `.claude/agents/`.
 
 Dancing-bear workflows are defined in `.llm/FLOWS.yaml` as curated step sequences —
 they are not compiled DAGs. The concerns below cover correctness of CLI references,

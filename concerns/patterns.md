@@ -40,25 +40,6 @@ applicability by file type:
 - **example**: `def process(items: list) -> dict:` — bare generics give the
   type checker nothing to verify. Fix: `def process(items: list[Item]) -> dict[str, int]:`.
 
-### mixed-type-hint-style
-- **severity**: minor
-- **check**: Verify that a module does not mix `Optional[X]` / `Union[X, Y]`
-  (legacy `typing` style) with `X | None` / `X | Y` (PEP 604 style) in the
-  same file. Partial adoption is harder to audit than either fully typed or
-  fully untyped code.
-- **triggers**: A `.py` file that imports `Optional` or `Union` from `typing`
-  **and** also uses `X | None` or `X | Y` in the same file; or a file mixing
-  capitalised `typing` generics (`List[X]`, `Dict[K, V]`, `Tuple[X, ...]`)
-  with their builtin equivalents (`list[X]`, `dict[K, V]`, `tuple[X, ...]`).
-- **not a trigger**: `Optional[X]` alongside *builtin* generics (`list[X]`,
-  `dict[K, V]`, `tuple[X, ...]`). That combination is this repo's prevailing
-  convention, not drift — `core/cli_output.py` and `core/cli_framework.py`
-  both do it. The concern is about two spellings of the *same* construct
-  coexisting, not about `typing` and builtins coexisting at all.
-- **example**: A module with `def fetch(key: Optional[str]) -> dict` in one
-  function and `def store(key: str | None) -> None` in another — flag the
-  entire file for a normalisation pass to PEP 585/604 style.
-
 ### inaccurate-type-annotations
 - **severity**: major
 - **check**: Verify type annotations are specific enough to catch real
@@ -391,3 +372,9 @@ applicability by file type:
 - **check**: Verify that when a diff changes a governing value or behavior (a default, a cardinality, a file path, a dependency pin, an environment-variable contract, a parsing rule), every other place stating the old value in prose — a workflow header or summary, a shared contract doc, a security advisory, a module docstring, a "Used by" or consumer list — is updated in the same diff rather than left to contradict the new behavior.
 - **triggers**: A diff changing a numeric cardinality, a dependency version pin, an environment-variable contract, or a described architecture, alongside unchanged prose elsewhere (a sibling `.md`, a workflow YAML header, a `SECURITY.md` advisory, a checked-in complexity/target justification file) that still names the old value; comments or docs describing a migration as complete ("no X remains") while a separate consumed artifact still asserts X.
 - **example**: `SECURITY.md` asserted pdfplumber was "NOT a viable alternative" because it pinned a vulnerable `pdfminer.six==20251107`, and `pyproject.toml` repeated the claim in a comment — while the same file's `pdf` extra shipped `pdfplumber>=0.11.0`, which #387 then pulled into `[dev]`. Checking the dependency rather than the prose showed the current release, pdfplumber 0.11.10, pins `pdfminer.six==20260107` — the exact version the project already required directly — so the stated rationale no longer held; the same advisory also still named the superseded `20251230` as the installed version in two places. Checking the *whole* range rather than just the latest release is what makes the claim precise: the declared floor `>=0.11.0` spans pins from `20231228` through `20260107`, and 0.11.8 pins the very `20251107` the advisory warned about, so the reassuring fact is true of one release, not of the constraint as written. Fixed by correcting all three statements together. Note the failure mode: the advisory was not wrong when written, and nothing flagged it when the pin moved. When a diff changes a pin or default, grep the repo for the old literal — the prose asserting it will not show up in the diff.
+
+### argv-normalized-twice
+- **severity**: major
+- **check**: `CLIApp.normalize_argv` (core.cli_framework) strips the first bare `--` and is not idempotent. Verify a CLI that pre-parses argv and then calls a runner that normalizes again applies normalization exactly once (pass raw argv to the runner). Verify subcommands taking a trailing user command via `argparse.REMAINDER` are not routed through the `--` stripping, or have a test with a user command containing its own `--`.
+- **triggers**: A CLI `main()` that calls `normalize_argv` (or parses `argv`) and then calls `run_with_assistant`/`run` with the already-normalized list; a subcommand using `argparse.REMAINDER` for a user command.
+- **example**: PR #159 — pre-parse normalizes `status -- -weird-dir` to `["status", "-weird-dir"]`, then `app.run()` normalizes again; argparse treats `-weird-dir` as an unknown option and exits 2. PR #479 — `cmd`/`output` take a trailing user command via `REMAINDER`, so `normalize_argv` ate the first `--` and a user command's own `--` shifted or vanished. Fix: pass raw argv to the runner once; have REMAINDER subcommands skip normalization and drop a leading `--` themselves; test a user command containing `--`.
