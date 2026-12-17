@@ -20,29 +20,27 @@ class AttachmentCase(FormsCase):
         self.addCleanup(doc.close)
         return doc
 
-    @staticmethod
-    def resources_xref(doc) -> int:
+    def resources_xref(self, doc) -> int:
         """The page's /Resources object (the writer stores it indirectly)."""
         kind, value = doc.xref_get_key(doc[0].xref, "Resources")
-        assert kind == "xref", kind
+        self.assertEqual(kind, "xref")
         return int(value.split()[0])
 
     def xobject_dict(self, doc) -> str:
         kind, value = doc.xref_get_key(self.resources_xref(doc), "XObject")
-        assert kind == "dict", kind
+        self.assertEqual(kind, "dict")
         return value
 
     def set_xobject(self, doc, value: str) -> None:
         """Replace the page's /Resources with one holding only ``/XObject value``."""
         doc.update_object(self.resources_xref(doc), f"<</XObject {value}>>")
 
-    @staticmethod
-    def image_ref(xobjects: str) -> tuple[str, int]:
+    def image_ref(self, xobjects: str) -> int:
         import re
 
-        match = re.search(r"/([^\s/<>]+)\s+(\d+)\s+0\s+R", xobjects)
-        assert match, xobjects
-        return match.group(1), int(match.group(2))
+        match = re.search(r"/[^\s/<>]+\s+(\d+)\s+0\s+R", xobjects)
+        self.assertIsNotNone(match, xobjects)
+        return int(match.group(1)) if match else 0
 
     @staticmethod
     def contents_sha(page) -> str:
@@ -122,7 +120,7 @@ class TestSharedXObject(AttachmentCase):
     def test_an_xobject_used_under_two_names_is_hashed_once(self):
         doc = self.image_doc("a")
         page = doc[0]
-        _, ref = self.image_ref(self.xobject_dict(doc))
+        ref = self.image_ref(self.xobject_dict(doc))
         self.set_xobject(doc, f"<</A {ref} 0 R /B {ref} 0 R>>")
         stream = doc.xref_stream(ref)
         self.assertTrue(stream)
