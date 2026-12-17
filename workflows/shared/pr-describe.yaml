@@ -55,30 +55,44 @@ stages:
           - Active voice: "Fixed the parser", not "The parser was fixed"
           - State what changed and why; skip the narration of how it felt
 
-      Step 3 — compose the title. Conventional-commit form,
-      `<type>(<scope>): <subject>`, subject under 72 characters, scope is a
-      domain (mail, calendar, resume, workflow, core, …) — never a file name or
-      an adjective. The title describes the PR's net effect, not its last commit.
+      Step 3 — the title depends on the mode chosen in Step 3b. On REWRITE,
+      compose it: conventional-commit form, `<type>(<scope>): <subject>`,
+      subject under 72 characters, scope is a domain (mail, calendar, resume,
+      workflow, core, …) — never a file name or an adjective. The title
+      describes the PR's net effect, not its last commit. On AMEND, keep the
+      current title (fixing only its form, per Step 3b).
 
       Step 3b — decide: amend, or rewrite. AMEND is the default. A body the
       author or an earlier workflow wrote and fact-checked usually holds
       content the four-section template below has no slot for (test plans
       with exact commands, design decisions, owner-declined items, known
       gaps, costs). A rewrite discards it to describe a change that is often
-      a few lines. Observed on PR #408 (two fact-checked sections dropped)
-      and on PR #533 (a 5-line fix would have replaced a full test plan).
+      a few lines. Observed on PR #408 (two fact-checked sections dropped);
+      a short fix can otherwise replace a full test plan.
 
-      The body is substantive when it is non-empty and contains at least one
-      line starting with "## ". Check it mechanically from the Step 1 body:
-      count the lines matching "^## ".
+      The body is substantive only when it contains at least one line starting
+      with "## " outside fenced code blocks that has real content beneath it.
+      Check it mechanically from the Step 1 body, in this order:
+        1. Ignore every line inside a fenced code block (between a line
+           starting with ``` or ~~~ and the next such line).
+        2. Each remaining line starting with "## " opens a section that runs
+           to the next such line or the end of the body.
+        3. In a section, delete HTML comments (including multi-line ones),
+           blank lines, lines that are only "-", "*" or "---", unchecked
+           checklist items ("- [ ] ..."), and lines identical to a line of
+           .github/PULL_REQUEST_TEMPLATE.md.
+        4. A section has real content when any line remains. The body is
+           substantive when at least one section has real content; a body of
+           empty headings, comments and template placeholders is not.
 
       AMEND (substantive body, whether or not this run changed code):
         - Keep the title unless it is not conventional-commit form; then fix
           only its form.
         - Keep every existing section and its wording.
-        - Add or replace only "## Review threads addressed" (Step 4), placed
-          before a trailing "Generated with" attribution line if there is
-          one, with a blank line before the heading.
+        - Add or replace only "## Review threads addressed" (Step 4, only
+          when {workspace}/outputs/triage.json exists), placed before a
+          trailing "Generated with" attribution line if there is one, with a
+          blank line before the heading.
         - When this run committed code (commit-result.json has "committed":
           true, or fix-results.json has a non-empty "files_changed"): add a
           bullet for each change under the existing changes-like section
@@ -92,10 +106,12 @@ stages:
           else.
         - When this run changed no code (commit-result.json "committed":
           false, or fix-results.json with an empty "files_changed"), make
-          no change beyond the review-threads section.
+          no change beyond the review-threads section (again only when
+          triage.json exists).
 
-      REWRITE (body empty, or a placeholder with no "## " heading): compose
-      the four sections in Step 4.
+      REWRITE (body empty, or a placeholder or unfilled template: no "## "
+      section has real content): compose the title (Step 3) and the four
+      sections in Step 4.
 
       Set "mode" to "amend" or "rewrite" in pr-describe-result.json.
 

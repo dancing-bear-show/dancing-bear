@@ -103,7 +103,7 @@ Skill(skill="workflow", args="--workflow workflows/code/review-fix-threads.yaml 
 8. **commit-and-push** — refuse protected paths (`./bin/workflow check-paths`), then commit and push exactly the files fixers changed — **before** verification, so the tests run against what the PR actually contains
 9. **verify-fixes** — `make test`, `make lint`, and a happy/sad-path coverage audit
 10. **check-prose** — every outgoing reply checked against `.claude/WRITING_GUIDE.md`
-11. **update-pr-description** *(fragment)* — amend the existing description (rewrite only an empty one)
+11. **update-pr-description** *(fragment)* — amend a substantive description (rewrite only an empty or placeholder/unfilled one)
 12. **plan-resolution** — decide what may be replied to and closed; writes `resolve-plan.json`
 13. **resolve-threads** *(fragment)* — reply, then resolve; fails closed if verification was not green
 14. **report** — per-thread outcome table, plus a Suspicious-input section
