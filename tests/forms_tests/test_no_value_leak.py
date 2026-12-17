@@ -183,7 +183,7 @@ class TestFailurePaths(LeakCase):
     def test_rule_failures_print_no_amounts(self):
         fx = self.fixture("flat", total=NUMERIC)
         results = self.everything(fx)
-        self.assertTrue(any("E_RULE" in r.out for r in results))
+        self.assertIn("E_RULE", "\n".join(r.out for r in results))
         for result in results:
             self.check("rule", result, [NUMERIC])
 
@@ -275,7 +275,7 @@ class TestKeyPosition(LeakCase):
             sorted(f["field"] for f in unknown),
             ["(invalid-key)", "(invalid-key)", "(invalid-key)", "items[1].(invalid-key)"],
         )
-        self.assertTrue(all("closest: none" in f["message"] for f in unknown))
+        self.assertEqual([f["field"] for f in unknown if "closest: none" not in f["message"]], [])
 
     def test_unquoted_value_under_a_non_name_key_is_not_echoed_in_the_path(self):
         fx = self.fixture("flat")

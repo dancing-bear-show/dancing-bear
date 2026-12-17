@@ -7,21 +7,7 @@ import unittest
 from pathlib import Path
 
 from forms.spec import FORM_ID_RE, OptionSpec, SpecError, dump_spec, find_spec, parse_spec
-from tests.forms_tests.fixtures import FormsCase, make_spec
-
-ZERO_SHA = "0" * 64
-
-
-def mini(fields: str, extra: str = "") -> str:
-    """A minimal spec around ``fields`` (YAML text, indented under ``fields:``)."""
-    return f"form: mini\ntemplate: {{path: t.pdf, sha256: {ZERO_SHA}}}\nfields:\n{fields}\n{extra}"
-
-
-def swap(text: str, old: str, new: str) -> str:
-    """str.replace that refuses to silently do nothing."""
-    if old not in text:
-        raise AssertionError(f"{old!r} not in spec text")
-    return text.replace(old, new, 1)
+from tests.forms_tests.fixtures import ZERO_SHA, FormsCase, make_spec, mini, swap
 
 
 class TestLoadsWorkedExample(unittest.TestCase):

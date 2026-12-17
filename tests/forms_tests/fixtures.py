@@ -957,6 +957,25 @@ def run_forms(*argv: str) -> CliResult:
     return CliResult(int(rc or 0), out.getvalue(), err.getvalue())
 
 
+ZERO_SHA = "0" * 64
+
+
+def mini(fields: str, extra: str = "", match: str = "full") -> str:
+    """A minimal spec around ``fields`` (YAML text, indented under ``fields:``)."""
+    match_line = "" if match == "full" else f"match: {match}\n"
+    return (
+        f"form: mini\ntemplate: {{path: t.pdf, sha256: {ZERO_SHA}}}\n{match_line}"
+        f"fields:\n{fields}\n{extra}"
+    )
+
+
+def swap(text: str, old: str, new: str) -> str:
+    """str.replace that refuses to silently do nothing."""
+    if old not in text:
+        raise AssertionError(f"{old!r} not in spec text")
+    return text.replace(old, new, 1)
+
+
 class FormsCase(unittest.TestCase):
     """Base case: private temp dir plus fixture/CLI helpers."""
 

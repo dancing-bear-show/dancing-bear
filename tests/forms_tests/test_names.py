@@ -7,13 +7,7 @@ import unittest
 from forms.inspect import list_fields
 from forms.names import expand, expand_pattern, match_name, resolve
 from forms.spec import parse_spec
-from tests.forms_tests.fixtures import FormsCase, make_spec
-
-ZERO = "0" * 64
-
-
-def mini(fields: str, extra: str = "", match: str = "full") -> str:
-    return f"form: mini\ntemplate: {{path: t.pdf, sha256: {ZERO}}}\nmatch: {match}\nfields:\n{fields}\n{extra}"
+from tests.forms_tests.fixtures import FormsCase, make_spec, mini
 
 
 class TestExpandPattern(unittest.TestCase):

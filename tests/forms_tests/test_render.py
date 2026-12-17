@@ -127,7 +127,7 @@ class TestBuildRenderDir(FormsCase):
         written = os.listdir(pngs)
         mapped = len(resolve(load_spec(fx.spec), list_fields(fx.pdf)).resolved)
         self.assertEqual(len(written), mapped)
-        self.assertTrue(all(name.endswith(".png") for name in written))
+        self.assertEqual([n for n in written if not n.endswith(".png")], [])
         self.assertEqual(
             sorted(set(os.listdir(fx.root)) - {"pngs"}),
             sorted(

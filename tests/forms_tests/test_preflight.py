@@ -8,15 +8,16 @@ import unittest
 from forms.preflight import preflight, text_width
 from forms.report import Report
 from forms.spec import parse_spec
-from tests.forms_tests.fixtures import Fixture, FormsCase, run_forms, template_sha256, write_fixture
+from tests.forms_tests.fixtures import (
+    Fixture,
+    FormsCase,
+    run_forms,
+    swap,
+    template_sha256,
+    write_fixture,
+)
 
 FAKE_SHA = "a" * 64
-
-
-def swap(text: str, old: str, new: str) -> str:
-    if old not in text:
-        raise AssertionError(f"{old!r} not in spec")
-    return text.replace(old, new, 1)
 
 
 class PreflightCase(FormsCase):
@@ -46,7 +47,7 @@ class TestCleanSpecs(PreflightCase):
         report = self.run_pre("flat")
         infos = [f for f in report.findings if f.code == "I_LABEL_MAP"]
         self.assertEqual(len(infos), 5)  # other_plan x2, relationship x2, agree
-        self.assertTrue(all(f.level == "info" for f in infos))
+        self.assertEqual({f.level for f in infos}, {"info"})
 
     def test_label_map_names_the_bound_widget_and_page(self):
         report = self.run_pre("flat")

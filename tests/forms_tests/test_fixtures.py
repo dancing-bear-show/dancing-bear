@@ -99,7 +99,8 @@ class TestBuilders(fx.FormsCase):
                 for ln in b.get("lines", [])
                 for s in ln["spans"]
             ]
-        self.assertTrue(any("Yes" in s and "No" in s for s in spans))
+        both = [s for s in spans if "Yes" in s and "No" in s]
+        self.assertGreaterEqual(len(both), 1, spans)
         self.assertIn("Not", [s.strip() for s in spans])
         self.assertEqual(fx.widget_near_word(path, "Yes").name, "yn_yes")
         self.assertEqual(fx.widget_near_word(path, "No").name, "yn_no")
@@ -147,7 +148,7 @@ class TestSpecsAndFills(fx.FormsCase):
     def test_write_fixture_creates_attachments_named_by_the_fill(self):
         written = fx.write_fixture(Path(self.tmpdir) / "w", "flat")
         self.assertEqual([p.name for p in written.attachments], ["receipt-1.pdf", "receipt-2.pdf"])
-        self.assertTrue(all(p.exists() for p in written.attachments))
+        self.assertEqual([p.name for p in written.attachments if not p.exists()], [])
         self.assertEqual(
             sorted(os.listdir(written.root)),
             sorted([written.pdf.name, written.spec.name, written.fill.name, "receipts"]),

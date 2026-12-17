@@ -110,7 +110,8 @@ class TestFlattenedPostStillChecks(FormsCase):
 
         result = self.post(self.fx, self.variant(add_widget))
         self.assertEqual(result.rc, 1)
-        self.assertTrue([f for f in result.findings() if f["level"] == "error"])
+        errors = [f for f in result.findings() if f["level"] == "error"]
+        self.assertGreaterEqual(len(errors), 1, result.out)
 
     def test_page_count_is_still_verified(self):
         result = self.post(self.fx, self.variant(lambda doc: doc.delete_page(2), rewrite=True))

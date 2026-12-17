@@ -38,7 +38,7 @@ ZERO_WIDGETS = "0 widgets; use an inject: section (phase 2); see forms spec docs
 
 
 @lru_cache(maxsize=1)
-def _lazy_agentic():
+def _lazy_agentic() -> Callable[[str, bool], int]:
     from . import agentic as _agentic
 
     return _agentic.emit_agentic_context

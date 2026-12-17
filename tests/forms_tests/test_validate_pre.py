@@ -200,8 +200,8 @@ class TestUnknownKeys(PreCase):
         report = validate_pre(load_spec(fx.spec), load_fill(fx.fill))
         fields = [f.field for f in self.only(report, "W_UNKNOWN_KEY")]
         self.assertEqual(len(fields), 3)
-        self.assertTrue(any("itemz" in f for f in fields))
-        self.assertTrue(any("amunt" in f for f in fields))
+        self.assertEqual(len([f for f in fields if "itemz" in f]), 1, fields)
+        self.assertEqual(len([f for f in fields if "amunt" in f]), 1, fields)
         self.assertIn("bogus_section", fields)
 
     def test_warning_exit_zero_and_strict_one(self):
