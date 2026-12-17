@@ -2,12 +2,14 @@
 
 Credentials come from ``~/.config/credentials.ini`` like the other Google
 apps, but the token file is separate from Gmail's and carries only the narrow
-``drive.file`` scope (files this app creates). Tokens are never printed.
+``drive.file`` scope: files created or opened through this OAuth client
+(the ``credentials.json`` app), whichever tool used it. Tokens are never printed.
 """
 
 from __future__ import annotations
 
 import os
+import warnings
 from dataclasses import dataclass
 from typing import Any
 
@@ -111,8 +113,24 @@ def load_credentials(paths: DrivePaths) -> Any:
     return creds
 
 
+def silence_python_eol_notice() -> None:
+    """Hide google.api_core's Python 3.11 end-of-life FutureWarning.
+
+    It prints on every run, and the repo targets 3.11, so in CLI output it is
+    noise. Only the module that issues it is matched; any other FutureWarning
+    still shows. Called just before the Google imports, so the filter sits
+    ahead of anything installed earlier, such as unittest's ``default``.
+    """
+    warnings.filterwarnings(
+        "ignore",
+        category=FutureWarning,
+        module=r"google\.api_core\._python_version_support",
+    )
+
+
 def build_service(paths: DrivePaths) -> Any:
     """Authenticate and return a Drive v3 service."""
+    silence_python_eol_notice()
     try:
         from googleapiclient.discovery import build
     except ImportError as exc:
