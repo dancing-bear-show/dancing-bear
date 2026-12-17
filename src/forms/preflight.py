@@ -100,7 +100,8 @@ def max_fitting_len(field: FieldSpec, width: float) -> int:
     """
 
     def fits_n(n: int) -> bool:
-        text = worst_case(replace(field, max_len=n))[0][1]
+        trial: FieldSpec = replace(field, max_len=n)
+        text = worst_case(trial)[0][1]
         return _line_fits(text, width, field.font)
 
     n = max(1, int((width - 2 * PADDING) / max(text_width("W", field.font), 1e-6)))

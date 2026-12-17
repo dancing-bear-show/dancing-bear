@@ -443,7 +443,7 @@ class TestMessageRegistry(LeakCase):
         rows = [{"date": f"2026-01-0{i + 1}", "amount": "1.00"} for i in range(8)]
         fx = self.fixture("flat", tables={"items": rows}, member_name="y" * 31)
         report = validate_pre(load_spec(fx.spec), load_fill(fx.fill))
-        self.assertTrue({"E_TOO_MANY_ROWS", "E_BAD_VALUE"} <= {f.code for f in report.findings})
+        self.assertLessEqual({"E_TOO_MANY_ROWS", "E_BAD_VALUE"}, {f.code for f in report.findings})
         for f in report.findings:
             values = [v for _, v in f.params]
             self.assertNotIn(8, values, f.code)  # row count

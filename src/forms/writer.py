@@ -164,11 +164,11 @@ def _chosen_option(field_kind: str, raw: object) -> tuple[str | None, str | None
     if not isinstance(raw, str):
         return None, "not_scalar"
     if field_kind == "checkbox":
-        from .formats import FormatError, parse_bool
+        from .formats import parse_bool
 
         try:
             return ("true" if parse_bool(raw) else None), None
-        except (FormatError, ValueError):
+        except ValueError:  # FormatError subclasses ValueError
             return None, "format"
     return raw, None
 

@@ -9,7 +9,7 @@ import unittest
 
 from forms.inspect import FieldInfo, has_xfa, list_fields, sha256_file, starter_spec, unique_suffix
 from forms.preflight import preflight
-from forms.spec import dump_spec, parse_spec
+from forms.spec import FormSpec, dump_spec, parse_spec
 from tests.forms_tests.fixtures import (
     FIXTURE_NAMES,
     FormsCase,
@@ -196,7 +196,7 @@ class TestStarterSpec(FormsCase):
                         continue
                     self.assertIsNotNone(field.max_len, key)
                     bigger = dataclasses.replace(field, max_len=field.max_len + 1)
-                    trial = dataclasses.replace(spec, fields={**spec.fields, key: bigger})
+                    trial: FormSpec = dataclasses.replace(spec, fields={**spec.fields, key: bigger})
                     report = preflight(trial, template_path=str(fx.pdf))
                     overflow = [f.field for f in report.findings if f.code == "E_OVERFLOW"]
                     self.assertEqual(overflow, [key])
