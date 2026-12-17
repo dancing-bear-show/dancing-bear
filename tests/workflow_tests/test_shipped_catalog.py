@@ -41,14 +41,14 @@ BASELINE_PATH = Path(__file__).resolve().parent / "shipped_catalog_baseline.json
 # bypass this file exists to prevent.
 _BASELINE_METADATA_KEYS = frozenset({"_comment", "_generated_from"})
 
-# Stage kinds whose prompt builder does NOT include stage.description.
-# See workflow/dispatch.py's _validate(): it builds its prompt from the
-# validation block's strategy/criteria/domain_rules plus a generic findings
-# instruction, and never reads stage.spec.description. A validate stage that
-# keeps its contract in description therefore ships a contract no agent sees.
-_DESCRIPTION_DROPPING_KINDS = frozenset({"validate"})
+# Stage kinds whose prompt appends a generic findings-array block.
+# See workflow/dispatch.py's _validate(): it renders the description under
+# ## Task, then the validation block's strategy/criteria/domain_rules, then a
+# generic findings instruction. A validate stage that keeps a long or exact
+# output contract in description competes with that block.
+_FINDINGS_BLOCK_KINDS = frozenset({"validate"})
 
-# A description longer than this, on a description-dropping kind, is treated
+# A description longer than this, on a findings-block kind, is treated
 # as a real contract rather than a one-line directive. The threshold is
 # deliberately generous: the point is to catch stages carrying a multi-step
 # protocol, not to police wording.
@@ -278,9 +278,9 @@ def _iter_isolated_stages() -> Iterator[tuple[Path, dict]]:
 
 
 def _iter_validate_stages() -> Iterator[tuple[Path, dict]]:
-    """Yield only the stages whose kind drops ``description`` at dispatch."""
+    """Yield only the stages whose kind appends the generic findings-array block."""
     for path, stage in _iter_stages():
-        if stage.get("kind") in _DESCRIPTION_DROPPING_KINDS:
+        if stage.get("kind") in _FINDINGS_BLOCK_KINDS:
             yield path, stage
 
 
@@ -613,18 +613,23 @@ class TestShippedCatalogParses(unittest.TestCase):
         )
 
 
-class TestValidateKindContractNotDropped(unittest.TestCase):
-    """A kind:validate stage must not hide its contract in description.
+class TestValidateKindContractFits(unittest.TestCase):
+    """A kind:validate stage's contract must fit the validate prompt shape.
 
-    workflow/dispatch.py's _validate() builds the agent prompt from the
-    validation block alone. A validate stage carrying a long, prescriptive
-    description ships a contract that never reaches the agent, and no lint
-    or compile step reports it — the stage runs and produces plausible
-    findings, so the failure looks like a working stage.
+    workflow/dispatch.py's _validate() renders the description under
+    ``## Task``, then the validation block, then a generic findings-array
+    block and claim-extraction instructions. A long, prescriptive contract
+    competes with that appended block (see ``validate-kind-custom-output-contract``
+    in concerns/workflow-fanout.md), and a stage with no validation block
+    renders no criteria at all. The stage still runs and produces plausible
+    findings, so the mismatch looks like a working stage.
     """
 
     def test_validate_stages_declare_a_validation_block(self) -> None:
-        """Every kind:validate stage needs validation.criteria to say anything."""
+        """A validate stage with no validation.criteria renders no criteria.
+
+        Its prompt shows ``## Strategy: unknown`` and an empty criteria list.
+        """
         grandfathered = _baseline()["validate_stage_missing_validation_block"]
         offenders: list[str] = []
         for path, stage in _iter_validate_stages():
@@ -635,18 +640,21 @@ class TestValidateKindContractNotDropped(unittest.TestCase):
             offenders,
             [],
             "kind:validate stages declare no validation.criteria. Their "
-            "description is dropped at dispatch (workflow/dispatch.py's "
-            "_validate), so these stages would carry no contract at all. "
-            "Add validation.criteria, or use kind:execute:\n  " + "\n  ".join(offenders),
+            "prompts (workflow/dispatch.py's _validate) render "
+            "`## Strategy: unknown` and no criteria, so the only contract is "
+            "the description. Add validation.criteria, or use kind:execute:\n  "
+            + "\n  ".join(offenders),
         )
 
     def test_long_contracts_do_not_live_on_validate_stages(self) -> None:
         """A multi-step protocol in description must use kind:execute.
 
-        This is the check that caught qwen-local-handler's
+        A long prescriptive contract on a validate stage competes with the
+        appended findings-array block and the generic claim-extraction
+        instructions. This check caught qwen-local-handler's
         adversarial-test-review and integrate stages, whose descriptions
-        carried an eight-item review protocol and a full gate sequence that
-        dispatch would have discarded.
+        carried an eight-item review protocol and a full gate sequence.
+        Long multi-step protocols belong on kind:execute.
         """
         grandfathered = _baseline()["validate_stage_long_description"]
         offenders: list[str] = []
@@ -659,7 +667,8 @@ class TestValidateKindContractNotDropped(unittest.TestCase):
             offenders,
             [],
             "kind:validate stages carry a description longer than "
-            f"{_CONTRACT_DESCRIPTION_CHARS} chars, which dispatch discards. "
+            f"{_CONTRACT_DESCRIPTION_CHARS} chars, which competes with the "
+            "findings-array block appended to every validate prompt. "
             "Switch these to kind:execute and keep the contract in "
             "description, or move the contract into validation.criteria:\n  "
             + "\n  ".join(offenders),

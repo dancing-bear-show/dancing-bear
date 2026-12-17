@@ -44,11 +44,11 @@ description: >
      the code is silently lost. See write-handler's description.
 
   2. A stage whose contract lives in `description` must NOT be
-     `kind: validate`. dispatch.py's `_validate()` builds its prompt from
-     `validation.criteria` alone and never reads the description, so a
-     validate stage carrying a real contract ships one no agent ever sees —
-     and `./bin/workflow lint` stays green. No stage here is
-     `kind: validate` for that reason.
+     `kind: validate`. dispatch.py's `_validate()` renders the description
+     under `## Task` but appends a generic findings-array block, so a validate
+     stage carrying a long or exact-output contract competes with it
+     (`validate-kind-custom-output-contract`), and `./bin/workflow lint`
+     stays green. No stage here is `kind: validate` for that reason.
 
   3. A `human_gate` fires AFTER its stage completes, so it CANNOT protect a
      side effect that happens INSIDE that stage. This is the subtlest thing

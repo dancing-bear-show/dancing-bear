@@ -547,9 +547,9 @@ stages:
     kind: validate
     depends_on: [fix-meta, fix-contracts, fix-llm]
     reads_from: [audit-conformance, plan-remediation]
-    # `description` is REQUIRED by the parser but DISCARDED at dispatch for
-    # kind:validate — the prompt is built from validation.criteria ONLY. So
-    # this text is for human readers; every instruction lives in criteria.
+    # `description` is REQUIRED by the parser and rendered under ## Task for
+    # kind:validate, but the contract lives in validation.criteria. So this
+    # text is a summary; every instruction lives in criteria.
     description: >
       Re-run the byte-identical audit script and prove conformance improved
       with no regressions. (Contract is in validation.criteria, not here.)
@@ -648,8 +648,8 @@ stages:
     kind: validate
     depends_on: [verify-conformance]
     reads_from: [verify-conformance, plan-remediation]
-    # `description` is REQUIRED by the parser but DISCARDED at dispatch for
-    # kind:validate — the prompt is built from validation.criteria ONLY.
+    # `description` is REQUIRED by the parser and rendered under ## Task for
+    # kind:validate, but the contract lives in validation.criteria.
     description: >
       Run the full suite and lint, and confirm duplicated hand-rolled
       assertions were removed from the files that adopted a contract mixin.
