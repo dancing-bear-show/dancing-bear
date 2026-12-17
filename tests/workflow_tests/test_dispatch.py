@@ -294,6 +294,31 @@ class TestBuildAgentPromptValidate(unittest.TestCase):
             prompt = build_agent_prompt(resolved, "my-workflow", tmp_dir)
             self.assertTrue("cross_unit" in prompt or "cross" in prompt)
 
+    def _validate_prompt(self, description: str) -> str:
+        stage = make_stage_spec(
+            name="scan-x",
+            kind=StageKind.validate,
+            description=description,
+            validation=make_validation_spec(strategy="unit", criteria=("c1",)),
+        )
+        return build_agent_prompt(make_resolved_stage(spec=stage), "wf", "/ws")
+
+    def test_prompt_contains_description_with_workspace_resolved(self) -> None:
+        prompt = self._validate_prompt("Scan for widgets under {workspace}/analysis.")
+        self.assertIn("## Task", prompt)
+        self.assertIn("Scan for widgets under /ws/analysis.", prompt)
+        self.assertNotIn("{workspace}", prompt)
+
+    def test_description_declares_precedence_over_generic_findings_array(self) -> None:
+        prompt = self._validate_prompt('Write {"critical": [], "minor": []}')
+        self.assertIn("follow the Task schema exactly", prompt)
+        self.assertLess(prompt.index("## Task"), prompt.index("## Findings Format"))
+
+    def test_empty_description_omits_task_section(self) -> None:
+        prompt = self._validate_prompt("")
+        self.assertNotIn("## Task", prompt)
+        self.assertIn("## Criteria", prompt)
+
 
 # ---------------------------------------------------------------------------
 # build_agent_prompt — returns non-empty string

@@ -83,11 +83,12 @@ general workflow concerns live in `workflow.md`.
 - **triggers**: Any workflow YAML stage whose `writes_to` list contains a `{...}` expression; fragment files where `writes_to` uses param names like `{primary_artifact}` or `{report_artifact}` that appear in the parent workflow's `trigger.params`.
 - **example**: `writes_to: ["{report_artifact}"]` — the engine never substitutes `{report_artifact}`; the engine and all downstream `reads_from` declarations see the literal string `"{report_artifact}"`, not the resolved path. Fix: expand the path at workflow-authoring time, or use a fixed conventional name like `outputs/report.md`.
 
-### validate-kind-description-ignored
-- **severity**: major
-- **check**: Verify that stages requiring a custom output contract or using `description` to define their prompt are declared `kind: execute`, not `kind: validate` — the validate prompt builder does not include `stage.description`, so any contract specified there is silently ignored.
-- **triggers**: Workflow YAML stages with `kind: validate` whose `description` block contains fan-out tokens (`{index}`), a structured findings schema, or custom behavioral instructions beyond a simple validation directive; `kind: validate` stages with no `outputs` block defining the JSON schema contract.
-- **example**: A `validate-concerns` stage uses `kind: validate` and puts the required findings schema plus `{index}` fan-out token in `description`. The validate path builds a generic 'return findings as a JSON array' prompt — the `description` block is dropped. Fix: switch to `kind: execute` and move the contract into a dedicated `outputs` block.
+### validate-kind-custom-output-contract
+- **severity**: minor
+- **status**: partly resolved. `kind: validate` stages now render `description` under `## Task` (previously dropped as `validate-kind-description-ignored`). The generic findings-array block is still appended, with a line saying the Task schema wins if it defines one.
+- **check**: Verify that a `kind: validate` stage whose `description` demands an exact output object (for example a top-level `all_green` boolean, or `{critical, minor, passed}` buckets) is `kind: execute`, or that the description states the schema explicitly. The precedence line is a prompt instruction the agent may still misread; `execute` has no competing findings array.
+- **triggers**: `kind: validate` stages whose `description` defines a JSON schema different from the F-001 findings array and that a downstream stage parses strictly.
+- **example**: A stage that must write `{"all_green": true}` under `kind: validate` still sees "Return findings as a JSON array" in its prompt. Fix: `kind: execute`.
 
 ### writes-to-double-outputs-prefix
 - **severity**: major
