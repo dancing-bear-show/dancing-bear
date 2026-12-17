@@ -202,7 +202,7 @@ stages:
       (an absolute path inside your worktree — you cannot write the shared
       workspace from here; the orchestrator copies it back):
         {
-          "test_file": "TEST_FILE",
+          "test_file": "<the TEST_FILE path, e.g. tests/test_charts_cli.py>",
           "symbols_covered": ["parse_row", ...],
           "already_covered": [
             {"symbol":"load_cfg","test":"tests/test_x.py::TestX.test_load_cfg_missing"}
@@ -223,8 +223,8 @@ stages:
       relies on it.
 
       COMMIT BEFORE YOU FINISH (required — uncommitted work is lost):
-        git add TEST_FILE
-        git commit -m "test: add sad-path coverage to TEST_FILE"
+        git add <TEST_FILE path>
+        git commit -m "test: add sad-path coverage to <TEST_FILE path>"
       `git merge` moves COMMITS, not uncommitted worktree edits. If you return
       without committing, the orchestrator's merge succeeds against an empty
       branch, the stage reports success, and your tests are silently gone. Stage
