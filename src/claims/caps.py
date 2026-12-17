@@ -2,15 +2,16 @@
 
 paid so far  statement-line paid since max(coverage_start, Jan 1), direct-billed
              lines included — the insurer counts them against the same cap
-expected     coverage x amount of mailed receipts not yet on a statement
+expected     coverage x amount of mailed receipts not yet on a statement,
+             dated in the same window as paid
              (MISSING receipts excluded: they will be resubmitted; a copy
              superseded by a later round's resubmission is counted once,
              through that later copy; a copy whose other copy was paid is
              counted once, through that line)
 left         cap - paid - expected
 headroom     max(left, 0) / coverage — receipt dollars that still fit
-waiting      coverage x (MISSING + not-yet-mailed) receipt amounts, paid
-             copies excluded
+waiting      coverage x (MISSING + not-yet-mailed) receipt amounts in that window,
+             paid copies excluded
 """
 
 from __future__ import annotations
@@ -73,7 +74,7 @@ def _cap_row(
         for oc in outcomes
         if oc.receipt.person == person
         and oc.receipt.group == group.name
-        and oc.receipt.date.startswith(str(year))
+        and start <= oc.receipt.date <= end
     ]
     expected = waiting = 0.0
     for oc in mine:

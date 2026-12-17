@@ -263,6 +263,25 @@ class TestCaps(StatusCase):
         self.assertEqual((c.paid, c.flag), (100.0, ""))
         self.assertEqual(c.headroom, 1125.0)
 
+    def test_receipts_before_coverage_start_use_no_cap_room(self) -> None:
+        env = ClaimsEnv(
+            plan={"contract": "999999", "coverage_pct": 80, "coverage_start": "2026-08-01"}
+        )
+        self.addCleanup(env.cleanup)
+        cfg = env.config()
+        before = receipt(rnd=2, amount=100.0, when="2026-07-15")  # mailed, awaiting
+        inside = receipt(rnd=2, amount=50.0, when="2026-08-01")
+        unmailed_before = receipt(rnd=3, amount=100.0, when="2026-07-20")
+        rows = [before, inside, unmailed_before]
+        match(rows, [], cfg)
+        outcomes = [Outcome(o, status_of(o, cfg, TODAY)) for o in rows]
+        c = next(
+            r
+            for r in compute_caps(cfg, [], outcomes, 2026)
+            if r.person == "Pat" and r.group == "Chiro"
+        )
+        self.assertEqual((c.expected, c.waiting), (40.0, 0.0))
+
     def test_uncapped_groups_and_other_people_lines(self) -> None:
         rows = compute_caps(self.cfg, [line(0, person="Sam", paid=999.0)], [], 2026)
         self.assertNotIn("Vision", {r.group for r in rows})
