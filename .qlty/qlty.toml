@@ -120,6 +120,7 @@ exclude_patterns = [
   "bin/calendar",
   "bin/calendar-assistant",
   "bin/charts",
+  "bin/claims",
   "bin/desk",
   "bin/diagrams",
   "bin/drive",

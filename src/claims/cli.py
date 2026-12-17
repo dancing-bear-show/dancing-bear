@@ -1,0 +1,184 @@
+"""Insurance claims CLI: import statements, reconcile receipts, report caps.
+
+Local only: reads statement PDFs/text and round receipt files, writes one
+workbook. No network.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from datetime import date
+from functools import lru_cache
+from pathlib import Path
+
+from core.assistant import BaseAssistant
+from core.cli_errors import UsageError
+from core.cli_framework import CLIApp
+from core.cli_output import normalize_for_output
+
+from .config import ClaimsConfig, load_config
+from .meta import META
+from .report import Reconciliation, reconcile
+from .store import ImportResult, import_statements
+from .tracker import WORKBOOK_NAME, write_workbook
+
+assistant = BaseAssistant(META.app_id, META.agentic_fallback)
+
+app = CLIApp("claims", "Insurance claim statement reconciliation", add_common_args=False)
+
+FORMATS = ("text", "json")
+DEFAULT_IMPORT_FROM = "~/Downloads"
+
+
+@lru_cache(maxsize=1)
+def _lazy_agentic():
+    from . import agentic as _agentic
+
+    return _agentic.emit_agentic_context
+
+
+def _as_of(value: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"expected YYYY-MM-DD, got {value!r}") from exc
+
+
+def _today(args: argparse.Namespace) -> date:
+    return args.as_of or date.today()
+
+
+def _emit_json(data: object) -> None:
+    print(json.dumps(normalize_for_output(data), indent=2))
+
+
+def _config(args: argparse.Namespace) -> ClaimsConfig:
+    return load_config(args.config)
+
+
+# ------------------------------------------------------------------ statements
+
+statements_group = app.group("statements", help="Insurer statement files")
+
+
+@statements_group.command("import", help="Copy new statement PDFs into the statements dir")
+@statements_group.argument("--from", dest="src", default=DEFAULT_IMPORT_FROM, help="Folder to scan")
+@statements_group.argument("--dry-run", action="store_true", help="Report without copying")
+@statements_group.argument("--config", help="claims.yaml path")
+@statements_group.argument("--format", choices=FORMATS, default="text", help="Output format")
+def cmd_statements_import(args: argparse.Namespace) -> int:
+    cfg = _config(args)
+    src = Path(os.path.expanduser(args.src))
+    if not src.is_dir():
+        raise UsageError(f"--from is not a directory: {src}")
+    result = import_statements(src, cfg.statements_dir, dry_run=args.dry_run)
+    if args.format == "json":
+        _emit_json(result)
+    else:
+        _print_import(result)
+    return 0
+
+
+def _print_import(r: ImportResult) -> None:
+    verb = "would import" if r.dry_run else "imported"
+    print(
+        f"{verb} {len(r.imported)}, duplicate {len(r.duplicate)}, skipped {len(r.skipped)} -> {r.dest}"
+    )
+    for name in r.imported:
+        print(f"  + {name}")
+    for sk in r.skipped:
+        print(f"  ! {sk.name} ({sk.reason})")
+
+
+# ------------------------------------------------------------------ reconcile
+
+
+@app.command("reconcile", help="Match receipts to statements; write the tracker workbook")
+@app.argument("--out", help="Workbook path (default: <output>/claims-tracker.xlsx)")
+@app.argument("--config", help="claims.yaml path")
+@app.argument("--as-of", type=_as_of, help="Treat this date as today (YYYY-MM-DD)")
+@app.argument("--format", choices=FORMATS, default="text", help="Output format")
+def cmd_reconcile(args: argparse.Namespace) -> int:
+    cfg = _config(args)
+    rec = reconcile(cfg, _today(args))
+    _warn(rec)
+    out = Path(os.path.expanduser(args.out)) if args.out else cfg.output / WORKBOOK_NAME
+    rec.workbook = str(write_workbook(rec, out))
+    if args.format == "json":
+        _emit_json(rec)
+    else:
+        _print_reconciliation(rec)
+    return 0
+
+
+def _warn(rec: Reconciliation) -> None:
+    for w in rec.warnings:
+        print(f"warning: {w}", file=sys.stderr)
+
+
+def _print_reconciliation(rec: Reconciliation) -> None:
+    print(
+        f"{rec.statement_files} statements ({len(rec.skipped)} skipped); {rec.statement_lines} statement lines; "
+        f"{rec.receipt_count} receipts; wrote {rec.workbook}"
+    )
+    for sk in rec.skipped:
+        print(f"  skipped {sk.file}: {sk.reason}")
+    for s in rec.summary:
+        counts = ", ".join(f"{k}: {v}" for k, v in s.status_counts.items())
+        print(
+            f"  {s.round} mailed {s.mailed} receipts {s.receipts} claimed ${s.claimed:,.2f} paid ${s.paid:,.2f} | {counts}"
+        )
+    print("follow-ups:")
+    for f in rec.followups:
+        print(f"  {f.action} {f.date} {f.person} {f.ref} {f.amount:.2f} - {f.why}")
+    _print_flagged_caps(rec)
+
+
+def _print_flagged_caps(rec: Reconciliation) -> None:
+    print("caps flagged:")
+    for c in rec.caps:
+        if c.flag:
+            print(
+                f"  {c.person} {c.group} paid {c.paid:.2f} expected {c.expected:.2f} left {c.left:.2f} {c.flag}"
+            )
+
+
+# ------------------------------------------------------------------ caps
+
+
+@app.command("caps", help="Per-person cap usage for the current year")
+@app.argument("--config", help="claims.yaml path")
+@app.argument("--as-of", type=_as_of, help="Treat this date as today (YYYY-MM-DD)")
+@app.argument("--format", choices=FORMATS, default="text", help="Output format")
+def cmd_caps(args: argparse.Namespace) -> int:
+    rec = reconcile(_config(args), _today(args))
+    _warn(rec)
+    if args.format == "json":
+        _emit_json({"year": rec.year, "as_of": rec.as_of, "caps": rec.caps})
+    else:
+        _print_caps(rec)
+    return 0
+
+
+def _print_caps(rec: Reconciliation) -> None:
+    print(f"caps {rec.year} (paid $, as of {rec.as_of}):")
+    for c in rec.caps:
+        flag = f" {c.flag}" if c.flag else ""
+        print(
+            f"  {c.person} {c.group}: cap {c.cap:.2f} paid {c.paid:.2f} expected {c.expected:.2f} "
+            f"left {c.left:.2f} (receipt ${c.headroom:.2f}) waiting {c.waiting:.2f}{flag}"
+        )
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point for the claims CLI."""
+    return app.run_with_assistant(
+        assistant, emit_func=lambda fmt, compact: _lazy_agentic()(fmt, compact), argv=argv
+    )
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
