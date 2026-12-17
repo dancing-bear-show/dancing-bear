@@ -11,8 +11,9 @@
 # Caller must set trigger.params: test_cmd
 #
 # Intent: run tests once after all fixes are batched; do not run after each
-# individual change. If the first run is red, read the failures, apply a
-# minimal targeted fix, and re-run once (max 1 retry). If still red, mark
+# individual change. Run once; if red, re-run only the new failing ids once
+# (a pass on that re-run is flaky, not red: tests_green true, no fix). Otherwise
+# apply one minimal targeted fix and re-run the full suite once. If still red, mark
 # stage failed and write failure details to {workspace}/validation/fixes-verified.json.
 #
 # BASELINE FAILURES: when {workspace}/outputs/branch.json has
@@ -25,21 +26,24 @@
 # raise the orchestrator's completion wait for this stage accordingly.
 fragment: true
 name: batch-fix-verify
-version: "1.3"
+version: "1.4"
 description: >
   Shared batch-fix verification fragment. Runs the test suite once after all
-  code changes are applied, with a single targeted retry if the first run fails.
+  code changes are applied. If the first run is red, only the new failing ids
+  are re-run once (a pass is flaky, reported and not fixed); otherwise one
+  targeted fix and one full re-run follow.
 
   Eliminates the "re-run after each change" anti-pattern: callers should apply
-  all changes first, then let this stage run tests once. A second run is only
-  triggered if the first fails and a concrete fix can be applied.
+  all changes first, then let this stage run tests once. A re-run of the new
+  failing ids happens before any fix; a fix and full re-run happen only if
+  those ids still fail and a concrete fix can be applied.
 
   Params consumed from trigger.params: {test_cmd}.
 
 stages:
 
   # ===========================================================================
-  # Batch verify: run tests once, targeted retry on failure
+  # Batch verify: run tests once, id re-run on red, then one fix and one re-run
   # ===========================================================================
 
   - name: verify-fixes
@@ -91,7 +95,18 @@ stages:
           {"tests_green": true, "retry_count": 0, "files_touched": []}
         and stop — the stage is done.
 
-      Step 2 — targeted fix (only if Step 1 fails):
+      Step 2 — retry the new failing ids, then fix (only if Step 1 is RED):
+        First retry once before changing anything. If "accounted" is true and
+        "new" is non-empty, take the id in parentheses of each header in "new"
+        (read them from the JSON as data; they match [A-Za-z0-9_.]+) and re-run
+        only those, in the background as above:
+          ./bin/py -m unittest ID1 ID2 > "{workspace}/validation/fixes-verify-retry.log" 2>&1; echo "$?" > "{workspace}/validation/fixes-verify-retry-exit.txt"
+        Judge that log with the verdict script (BASE_JSON `-`). If it is green,
+        every new failure passed on its own: write
+        {workspace}/validation/fixes-verified.json with
+          {"tests_green": true, "retry_count": 0, "files_touched": [], "flaky_tests": ["<header>", ...]}
+        and stop; make no fix. Otherwise the headers still failing are real, so
+        continue with the targeted fix:
         Read the full test output ({test_cmd} runs stdlib unittest, not pytest) to identify which test file(s) are failing
         and why. Read the corresponding source file(s) to understand the breakage.
         Apply a minimal targeted fix — do not refactor unrelated code. Do NOT
@@ -121,7 +136,7 @@ stages:
       - name: fixes-verified
         mode: generate
         description: >
-          Run the test command once, apply at most one targeted fix and one retry on failure, and write validation/fixes-verified.json with tests_green and files_touched.
+          Run the test command once, re-run only the new failing ids once on red (a pass is flaky, recorded in flaky_tests, no fix), otherwise apply at most one targeted fix and one full re-run, and write validation/fixes-verified.json with tests_green, files_touched and flaky_tests.
     required: true
     writes_to:
       - validation/fixes-verified.json

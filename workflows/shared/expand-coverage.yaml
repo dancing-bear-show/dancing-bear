@@ -53,7 +53,7 @@
 # every code path, including failure.
 fragment: true
 name: expand-coverage
-version: "1.3"
+version: "1.3.1"
 description: >
   Shared coverage expansion fragment. Identifies files below the coverage threshold
   in the changed-file set (or a given source root), spawns tester agents to write
@@ -450,16 +450,20 @@ stages:
            non-zero test exit is accepted when the suite verdict below is green
            with reason "baseline-only failures" (only possible when
            {workspace}/outputs/branch.json exists and lists
-           baseline_failing_tests).
+           baseline_failing_tests), or when the FLAKY-ONLY condition defined
+           in check 4 holds.
         4. tests_ok: the test run is green by the SUITE VERDICT below, judged
            over {workspace}/outputs/coverage/verify-cov.log with EXIT_CODE the
            contents of {workspace}/outputs/coverage/verify-cov-exit.txt (a
            missing file means failed) and BASE_JSON
            {workspace}/outputs/branch.json when that file exists, else `-`. A
-           red verdict is tolerated only if every header in its "new" list is
-           recorded in coverage-verified.json "flaky_tests" (it passed on
-           retry); report those under "flaky_tests". On failure name each id
-           in "new" (not a bare grep of the log).
+           red verdict is tolerated only when FLAKY-ONLY holds: the verdict
+           JSON has "accounted" true AND "new" is non-empty AND every id in
+           "new" is recorded in coverage-verified.json "flaky_tests" (it
+           passed on retry). An empty "new" never qualifies (no Ran line,
+           count mismatch, unparsed failure, or accounted false stays red).
+           Report those ids under "flaky_tests". On failure name each id in
+           "new" (not a bare grep of the log).
 
       SUITE VERDICT (workflows/shared/scripts/suite_verdict.py). Judge a run
       with this script and nothing else, never by eye:

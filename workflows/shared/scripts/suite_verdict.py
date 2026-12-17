@@ -65,7 +65,7 @@ def judge(lines: list[str], exit_code: str, baseline: set[str]) -> Verdict:
     last = statuses[-1] if statuses else ""
     new = sorted(set(headers) - baseline)
     has_ran = bool(ran) and ran[-1] > 0
-    green = has_ran and last.startswith("OK") and exit_code == "0"
+    green = has_ran and last.startswith("OK") and exit_code.strip() == "0"
     accounted = (
         has_ran
         and last.startswith("FAILED")

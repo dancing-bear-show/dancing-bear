@@ -86,6 +86,26 @@ class ChangedSetTests(unittest.TestCase):
     def test_empty_status_gives_empty_paths(self):
         self.assertEqual(self._run([]), {"paths": []})
 
+    def _run_in_subdir(self, workspace_rel: str | None) -> dict:
+        """Run from repo/sub with a repo-relative workspace; None = outside workspace."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve() / "repo"
+            sub = repo / "sub"
+            sub.mkdir(parents=True)
+            _git(repo, "init", "-q")
+            status = Path(tmp) / "s.z"
+            status.write_bytes(b"?? .work/ws/note.md\0?? src/a.py\0")
+            ws = repo / workspace_rel if workspace_rel else Path(tmp) / "elsewhere" / ".work" / "ws"
+            return _run_script("changed_set.py", [str(status), str(ws), "-"], cwd=sub)
+
+    def test_workspace_inside_repo_is_dropped_when_run_from_subdirectory(self):
+        got = self._run_in_subdir(".work/ws")
+        self.assertEqual(got, {"paths": ["src/a.py"]})
+
+    def test_workspace_outside_repo_drops_nothing_extra(self):
+        got = self._run_in_subdir(None)
+        self.assertEqual(got, {"paths": [".work/ws/note.md", "src/a.py"]})
+
     def test_wrong_argument_count_exits_2(self):
         proc = subprocess.run(  # nosec B603 - fixed argv: this interpreter + a script in this repo
             [sys.executable, "-I", str(SCRIPTS / "changed_set.py")],
@@ -173,6 +193,17 @@ class SuiteVerdictTests(unittest.TestCase):
 
     def test_ok_with_nonzero_exit_is_red(self):
         self.assertFalse(_verdict(_log([], "OK"), "1", [])["green"])
+
+    def test_exit_code_whitespace_is_stripped_before_comparing(self):
+        for code in ("0\n", " 0 "):
+            got = _verdict(_log([], "OK"), code, [])
+            self.assertTrue(got["green"], (code, got))
+            self.assertEqual(got["reason"], "green")
+
+    def test_nonzero_empty_or_malformed_exit_code_is_red(self):
+        for code in ("1\n", "", " ", "00"):
+            got = _verdict(_log([], "OK"), code, [])
+            self.assertFalse(got["green"], (code, got))
 
     def test_unrelated_stderr_error_line_beside_ok_is_green(self):
         log = "ERROR: layout must be a list with at least 2 items (dock + 1 page)\n" + _log(

@@ -15,6 +15,7 @@ import json
 import os
 import sys
 from collections.abc import Iterator
+from pathlib import Path
 
 
 def _is_pair(entry: bytes) -> bool:
@@ -36,10 +37,34 @@ def parse_status(raw: bytes) -> list[str]:
     return [p.decode("utf-8", "surrogateescape") for p in paths]
 
 
+def find_repo_root(start: str) -> str:
+    """Nearest ancestor of ``start`` holding a ``.git`` entry, else ``start``."""
+    here = os.path.realpath(start)
+    for candidate in (Path(here), *Path(here).parents):
+        if (candidate / ".git").exists():
+            return str(candidate)
+    return here
+
+
+def workspace_prefix(workspace: str, root: str) -> str | None:
+    """Workspace path relative to the repo root with a trailing slash.
+
+    None when the workspace lies outside the root (nothing to drop).
+    """
+    rel = os.path.relpath(os.path.realpath(workspace), root)
+    if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+        return None
+    return rel.rstrip("/") + "/"
+
+
 def filter_paths(paths: list[str], workspace: str, baseline: set[str]) -> list[str]:
-    """Drop noise, workspace paths and baseline paths; return sorted unique paths."""
-    ws = os.path.relpath(workspace).rstrip("/") + "/"
-    skipped_prefixes = ("out/", "outputs/", ws)
+    """Drop noise, workspace paths and baseline paths; return sorted unique paths.
+
+    git status paths are repo-root relative, so the workspace is resolved against
+    the repo root (found from the cwd), not the cwd itself.
+    """
+    ws = workspace_prefix(workspace, find_repo_root(os.getcwd()))
+    skipped_prefixes = ("out/", "outputs/") + ((ws,) if ws else ())
     return sorted(
         {
             p
