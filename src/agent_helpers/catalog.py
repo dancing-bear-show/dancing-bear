@@ -398,9 +398,9 @@ def reconcile(
     inv_methods, entries = inv.methods, shards.entries
     classified = {(e.file, e.cls, e.method) for e in entries}
     unclassified = [
-        {k: m[k] for k in ("file", "cls", "method", "line")}
+        {k: m.get(k) for k in ("file", "cls", "method", "line")}
         for m in inv_methods
-        if (m["file"], m["cls"], m["method"]) not in classified
+        if (m["file"], m.get("cls"), m["method"]) not in classified
     ]
     elsewhere = {m["method"] for m in inv_methods}
     extras = [e for e in entries if not e.in_inventory]
@@ -440,21 +440,46 @@ class Inventory:
 
     @property
     def keys(self) -> set[tuple[str, str | None, str]]:
-        return {(m["file"], m["cls"], m["method"]) for m in self.methods}
+        return {(m["file"], m.get("cls"), m["method"]) for m in self.methods}
+
+
+def _read_object(path: Path) -> dict[str, Any]:
+    """Read a JSON file that must hold an object; raise ``ValueError`` otherwise."""
+    data = _read_json(path)
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.name} is {type(data).__name__}, expected an object")
+    return data
 
 
 def _load_inventory(outputs: Path) -> Inventory:
-    data = _read_json(outputs / "test-methods.json")
+    """Load test-methods.json (+ batch-list.json); raise ``ValueError``/``OSError`` if malformed."""
+    data = _read_object(outputs / "test-methods.json")
+    methods = data.get("methods", [])
+    if not isinstance(methods, list) or not all(
+        isinstance(m, dict) and "file" in m and "method" in m for m in methods
+    ):
+        raise ValueError("test-methods.json 'methods' must be a list of {file, cls, method}")
     batch_path = outputs / "batch-list.json"
-    items = _read_json(batch_path).get("items", []) if batch_path.is_file() else []
-    files = [f["file"] for it in items for f in it.get("files", [])]
-    return Inventory(data.get("methods", []), files, data.get("parse_errors") or [])
+    items = _read_object(batch_path).get("items", []) if batch_path.is_file() else []
+    if not isinstance(items, list):
+        raise ValueError("batch-list.json 'items' must be a list")
+    files = [
+        f["file"]
+        for it in items
+        if isinstance(it, dict)
+        for f in it.get("files", [])
+        if isinstance(f, dict) and "file" in f
+    ]
+    return Inventory(methods, files, data.get("parse_errors") or [])
 
 
 def aggregate(workspace: str, repo: str | None = None) -> dict[str, Any]:
     """Write classification.json and sad-path-gaps.json under ``<workspace>/outputs``."""
     outputs = Path(workspace) / "outputs"
-    inv = _load_inventory(outputs)
+    try:
+        inv = _load_inventory(outputs)
+    except (OSError, ValueError) as exc:
+        return {"error": f"unreadable inventory: {type(exc).__name__}: {exc}"}
     shards = load_shards(outputs / "shards", inv.keys)
     classification = _classification(shards.entries, shards.skipped, shards.shard_files)
     classification["reconciliation"] = reconcile(inv, shards)
@@ -720,12 +745,16 @@ def validate(workspace: str, repo: str | None = None) -> dict[str, Any]:
         _check_reconciliation(rec),
     ]
     passed = all(c["status"] != FAIL for c in checks)
+    # Checks 1 and 4 already FAIL a non-object file; render from {} so the
+    # gate summary is still written for the human to read.
+    cls_obj = cls if isinstance(cls, dict) else {}
+    gaps_obj = gaps if isinstance(gaps, dict) else {}
     summary = outputs / "gate-summary.md"
-    summary.write_text(render_summary(workspace, checks, cls, gaps, rec), encoding="utf-8")
+    summary.write_text(render_summary(workspace, checks, cls_obj, gaps_obj, rec), encoding="utf-8")
     return {
         "passed": passed,
         "checks": checks,
-        "totals": cls.get("totals"),
+        "totals": cls_obj.get("totals"),
         "gap_count": len(items),
         "reconciliation": {
             "inventoried_without_classification": rec["inventoried_without_classification"][

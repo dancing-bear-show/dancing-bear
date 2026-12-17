@@ -185,6 +185,10 @@ stages:
 
         ./bin/agent-helpers test-catalog aggregate --workspace "{workspace}"
 
+      The command exits 0 and reports problems in its JSON body: if that body
+      has an "error" key (unreadable or malformed test-methods.json /
+      batch-list.json), nothing was written — fail the stage with that error.
+
       Artifact A, {workspace}/outputs/classification.json: totals
       {happy,sad,unassigned,methods,files}, by_file, unassigned (methods whose
       categories == ["unassigned"]), non_test_methods_skipped,

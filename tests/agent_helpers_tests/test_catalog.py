@@ -390,6 +390,43 @@ class MalformedInputTests(AggregateBase):
         self.assertIn("expected an object", items[0]["error"])
         self.assertIn("expected a list", items[1]["error"])
 
+    def test_malformed_inventory_returns_error_and_writes_nothing(self) -> None:
+        cases = {
+            "test-methods.json": ["[]", '{"methods": {"a": 1}}', '{"methods": [{"line": 1}]}'],
+            "batch-list.json": ["[]", '{"items": {"a": 1}}'],
+        }
+        for name, bodies in cases.items():
+            for body in bodies:
+                with self.subTest(name=name, body=body):
+                    ws = self.good_ws()
+                    out = Path(ws) / "outputs"
+                    (out / name).write_text(body, encoding="utf-8")
+                    with mock.patch.object(tc, "head_sha", return_value=SHA):
+                        result = tc.aggregate(ws)
+                    self.assertIn("unreadable inventory", result["error"])
+                    self.assertFalse((out / "classification.json").exists())
+                    self.assertFalse((out / "sad-path-gaps.json").exists())
+
+    def test_inventory_entry_without_cls_still_matches(self) -> None:
+        ws = self.good_ws()
+        path = Path(ws) / "outputs" / "test-methods.json"
+        path.write_text(json.dumps({"methods": [{"file": "t/test_a.py", "method": "test_ok"}]}))
+        with mock.patch.object(tc, "head_sha", return_value=SHA):
+            result = tc.aggregate(ws)
+        self.assertNotIn("error", result)
+        self.assertEqual(result["reconciliation"]["inventoried_without_classification"], 0)
+        # an unclassified entry missing cls/line is listed, not a KeyError
+        methods = [
+            {"file": "t/test_a.py", "method": "test_ok"},
+            {"file": "t/b.py", "method": "test_x"},
+        ]
+        path.write_text(json.dumps({"methods": methods}))
+        cls, _ = self.run_aggregate(ws)
+        missing = cls["reconciliation"]["inventoried_without_classification"]
+        self.assertEqual(missing["count"], 1)
+        self.assertEqual(missing["items"][0]["method"], "test_x")
+        self.assertIsNone(missing["items"][0]["cls"])
+
     def test_non_dict_method_entry_is_skipped_not_fatal(self) -> None:
         ws = self.good_ws()
         shard = self.shard_dir(ws) / "t_test_a_py.json"
@@ -555,6 +592,28 @@ class ValidateTests(AggregateBase):
         ws = self.build_valid()
         (Path(ws) / "outputs" / "shards" / "zz.json").write_text("[]", encoding="utf-8")
         self.assertEqual(self.status(self.validate(ws))["6"], "FAIL")
+
+    def test_non_object_matrix_or_classification_fails_but_writes_summary(self) -> None:
+        for name, failing in (("sad-path-gaps.json", "1"), ("classification.json", "4")):
+            with self.subTest(name=name):
+                ws = self.build_valid()
+                summary = Path(ws) / "outputs" / "gate-summary.md"
+                self.assertTrue(self.validate(ws)["passed"])  # well-formed baseline
+                summary.unlink()
+                (Path(ws) / "outputs" / name).write_text("[]", encoding="utf-8")
+                result = self.validate(ws)
+                self.assertFalse(result["passed"])
+                self.assertEqual(self.status(result)[failing], "FAIL")
+                self.assertTrue(summary.is_file())
+
+    def test_non_object_inventory_is_check_0_not_a_crash(self) -> None:
+        ws = self.build_valid()
+        self.assertNotIn("0", self.status(self.validate(ws)))
+        (Path(ws) / "outputs" / "test-methods.json").write_text("[]", encoding="utf-8")
+        result = self.validate(ws)
+        self.assertFalse(result["passed"])
+        self.assertEqual(self.status(result), {"0": "FAIL"})
+        self.assertIn("expected an object", result["checks"][0]["detail"])
 
     def test_invalid_category_fails_check_4_only_when_present(self) -> None:
         ws = self.build_valid()
