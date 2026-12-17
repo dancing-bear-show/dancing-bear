@@ -2591,7 +2591,8 @@ include:
     depends_on: [fetch-threads]
     reads_from: [fetch-threads]
 
-  # Title/description regeneration against the writing guide.
+  # Title/description amend against the writing guide (rewrites only an
+  # empty or unfilled body).
   # Injects: update-pr-description. Runs after prose check, before resolve, so
   # the PR reads correctly before its threads are closed.
   # Reply-then-resolve mechanics: idempotency against a partial previous run,

@@ -103,7 +103,7 @@ Skill(skill="workflow", args="--workflow workflows/code/review-fix-threads.yaml 
 8. **commit-and-push** — refuse protected paths (`./bin/workflow check-paths`), then commit and push exactly the files fixers changed — **before** verification, so the tests run against what the PR actually contains
 9. **verify-fixes** — `make test`, `make lint`, and a happy/sad-path coverage audit
 10. **check-prose** — every outgoing reply checked against `.claude/WRITING_GUIDE.md`
-11. **update-pr-description** *(fragment)* — regenerate title and body from the final diff
+11. **update-pr-description** *(fragment)* — amend a substantive description (rewrite only an empty or placeholder/unfilled one)
 12. **plan-resolution** — decide what may be replied to and closed; writes `resolve-plan.json`
 13. **resolve-threads** *(fragment)* — reply, then resolve; fails closed if verification was not green
 14. **report** — per-thread outcome table, plus a Suspicious-input section
@@ -131,8 +131,9 @@ All four are reusable outside this workflow:
 - **`workflows/shared/pr-thread-resolve.yaml`** — reply-then-resolve, with
   idempotency against a partial previous run and a verified re-fetch. Also
   used by `review-and-fix`.
-- **`workflows/shared/pr-describe.yaml`** — regenerate PR title and body from
-  the final diff, checked against the writing guide, pushed via `--body-file`.
+- **`workflows/shared/pr-describe.yaml`** — amend the PR description to cover
+  the fixes (rewrites only an empty or placeholder body), checked against the
+  writing guide, pushed via `--body-file`.
 
 ## Why the Overview Is a Fragment
 
