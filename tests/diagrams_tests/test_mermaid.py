@@ -260,5 +260,32 @@ class TestSequenceDiagramBuilderExtra(unittest.TestCase):
         self.assertIn("Server-->>Client: response", result)
 
 
+class TestMermaidBuilderSadPaths(unittest.TestCase):
+    def test_flowchart_builder_invalid_direction_raises(self):
+        with self.assertRaisesRegex(ValueError, "Invalid direction 'xy'"):
+            FlowchartBuilder().with_direction("xy")
+
+    def test_flowchart_builder_invalid_direction_keeps_previous_value(self):
+        fb = FlowchartBuilder(direction="LR")
+        with self.assertRaises(ValueError):
+            fb.with_direction("bogus")
+        self.assertIn("flowchart LR", fb.render())
+
+    def test_flowchart_builder_subgraph_unknown_node_id_raises_on_render(self):
+        fb = FlowchartBuilder().node("A", "Alpha").subgraph("S", "Group", body="missing")
+        with self.assertRaisesRegex(ValueError, "unknown node id 'missing'"):
+            fb.render()
+
+    def test_sequence_diagram_builder_note_without_participants_raises(self):
+        with self.assertRaisesRegex(ValueError, "requires at least one participant"):
+            SequenceDiagramBuilder().note("orphan")
+
+    def test_sequence_diagram_builder_note_empty_over_raises(self):
+        builder = SequenceDiagramBuilder()
+        with self.assertRaisesRegex(ValueError, "requires at least one participant"):
+            builder.note("orphan", over=[])
+        self.assertNotIn("Note", builder.render())
+
+
 if __name__ == "__main__":
     unittest.main()
