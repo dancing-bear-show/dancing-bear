@@ -1475,5 +1475,56 @@ class TestSweepPipelineFailClosed(unittest.TestCase):
             self.assertNotEqual(rc, 0, "awk must exit non-zero when its input file is missing")
 
 
+class TestPrDescribeAmend(unittest.TestCase):
+    """update-pr-description must amend a substantive body, not rewrite it.
+
+    A rewrite into four fixed sections discards content the template has no
+    slot for (test plans, design decisions, known gaps).
+    """
+
+    def setUp(self) -> None:
+        self.prompt = _flat(_prompts()["update-pr-description"])
+
+    def test_substantive_body_is_amended(self) -> None:
+        self.assertIn("AMEND is the default", self.prompt)
+        self.assertIn('contains at least one line starting with "## "', self.prompt)
+        self.assertIn("Keep every existing section and its wording", self.prompt)
+        self.assertIn('Add or replace the "## Review threads addressed" section', self.prompt)
+
+    def test_empty_or_placeholder_body_is_rewritten(self) -> None:
+        self.assertIn("REWRITE (body empty, or a placeholder or unfilled template", self.prompt)
+
+    def test_unfilled_template_is_not_substantive(self) -> None:
+        self.assertIn("has real content beneath it", self.prompt)
+        self.assertIn("are identical to a line of .github/PULL_REQUEST_TEMPLATE.md", self.prompt)
+        self.assertIn("if it does not exist, skip this comparison", self.prompt)
+        self.assertIn(
+            "a body of empty headings, comments and template placeholders is not", self.prompt
+        )
+
+    def test_unchecked_test_plan_items_are_content(self) -> None:
+        # open-pr writes its test plan as unchecked boxes; deleting every
+        # "- [ ]" line would make its own bodies look empty and get rewritten.
+        self.assertIn("An unchecked checklist item is real content unless it matches", self.prompt)
+        self.assertNotIn('unchecked checklist items ("- [ ] ...")', self.prompt)
+
+    def test_headings_in_code_fences_do_not_count(self) -> None:
+        self.assertIn("outside fenced code blocks", self.prompt)
+        self.assertIn("Ignore every line inside a fenced code block", self.prompt)
+
+    def test_title_and_threads_section_follow_mode(self) -> None:
+        self.assertIn("On AMEND, keep the current title", self.prompt)
+        self.assertIn("(Step 4, only when ", self.prompt)
+
+    def test_no_unverifiable_pr_citation(self) -> None:
+        self.assertNotIn("PR #533", self.prompt)
+
+    def test_old_rewrite_default_is_gone(self) -> None:
+        self.assertNotIn("Otherwise, rewrite as below", self.prompt)
+
+    def test_result_schema_records_mode(self) -> None:
+        self.assertIn('"mode": "amend|rewrite"', self.prompt)
+
+
 if __name__ == "__main__":
     unittest.main()
