@@ -158,6 +158,31 @@ class TestIntegrityGate(EnvCase):
         self.assertIn("Claim Statement 7.txt", str(ctx.exception))
         self.assertIn("95.00", str(ctx.exception))
 
+    def test_paid_total_mismatch_raises(self) -> None:
+        # Claimed ties; the paid column was misread (e.g. a COB amount taken as paid).
+        stmt = simple_statement(
+            ("PAT EXAMPLE", OCT3, "Chiropractor", 80.0, 72.0),
+            paid_total_override={"PAT EXAMPLE": 60.0},
+        )
+        with self.assertRaises(StatementIntegrityError) as ctx:
+            self.parse(stmt, "Claim Statement 8.txt")
+        self.assertIn("Claim Statement 8.txt", str(ctx.exception))
+        self.assertIn(
+            "paid total for Pat is 60.00 but parsed lines sum to 72.00", str(ctx.exception)
+        )
+
+    def test_paid_total_ties_with_cob_column(self) -> None:
+        stmt = Statement(
+            [
+                Claim(
+                    "PAT EXAMPLE",
+                    "261120-AAA00-01",
+                    [Service(OCT3, [Item("Chiropractor", 80.0, 30.0, cob=40.0)])],
+                )
+            ]
+        )
+        self.assertEqual([ln.paid for ln in self.parse(stmt)], [30.0])
+
     def test_lines_without_any_total_row_raise(self) -> None:
         stmt = simple_statement(
             ("PAT EXAMPLE", OCT3, "Chiropractor", 80.0, 72.0), omit_totals={"PAT EXAMPLE"}

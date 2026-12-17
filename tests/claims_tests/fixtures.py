@@ -137,6 +137,7 @@ class Statement:
     estimate: bool = False
     note_defs: dict[str, str] = field(default_factory=dict)
     total_override: dict[str, float] = field(default_factory=dict)
+    paid_total_override: dict[str, float] = field(default_factory=dict)
     omit_totals: set[str] = field(default_factory=set)  # names whose Total row is left out
 
     def text(self) -> str:
@@ -152,16 +153,21 @@ class Statement:
             "",
             "  Details of your claims",
         ]
-        totals: dict[str, float] = {}
+        totals: dict[str, tuple[float, float]] = {}
         for c in self.claims:
             out.extend(_claim_rows(c))
-            claimed = sum(it.claimed for s in c.services for it in s.items)
-            totals[c.name] = totals.get(c.name, 0.0) + claimed
-        for name, total in totals.items():
+            items = [it for s in c.services for it in s.items]
+            claimed, paid = totals.get(c.name, (0.0, 0.0))
+            totals[c.name] = (
+                claimed + sum(it.claimed for it in items),
+                paid + sum(it.paid for it in items),
+            )
+        for name, (claimed, paid) in totals.items():
             if name in self.omit_totals:
                 continue
-            shown = self.total_override.get(name, total)
-            out.append(f"  Total for {name}     ${shown:,.2f}    ${0:,.2f}")
+            shown = self.total_override.get(name, claimed)
+            shown_paid = self.paid_total_override.get(name, paid)
+            out.append(f"  Total for {name}     ${shown:,.2f}    ${shown_paid:,.2f}")
         out.append("")
         out.extend(f"Note {code} {meaning}" for code, meaning in self.note_defs.items())
         return "\n".join(out) + "\n"

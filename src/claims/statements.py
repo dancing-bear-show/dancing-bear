@@ -224,15 +224,27 @@ def parse_statement(text: str, fname: str, cfg: ClaimsConfig) -> list[StatementL
 
 
 def _check_totals(text: str, out: list[StatementLine], fname: str, cfg: ClaimsConfig) -> None:
-    """Every person with lines has a "Total for" row, and every total ties."""
+    """Every person with lines has a "Total for" row, and both its totals tie.
+
+    The row prints the claimed total, then the paid total. Paid is checked too:
+    caps are built on it, and a misread paid column (the optional "paid by
+    another plan" column shifting what RE_LINE captures) leaves claimed intact.
+    """
     totalled: set[str] = set()
     for m in RE_TOTAL.finditer(text):
         who = person_on_statement(m.group(1), fname, cfg)
         totalled.add(who)
-        got = round(sum(r.claimed for r in out if r.person == who), 2)
+        mine = [r for r in out if r.person == who]
+        got = round(sum(r.claimed for r in mine), 2)
         if abs(got - num(m.group(2))) > 0.01:
             raise StatementIntegrityError(
                 f"{fname}: total for {who} is {m.group(2)} but parsed lines sum to {got:.2f}"
+            )
+        got_paid = round(sum(r.paid for r in mine), 2)
+        if abs(got_paid - num(m.group(3))) > 0.01:
+            raise StatementIntegrityError(
+                f"{fname}: paid total for {who} is {m.group(3)} "
+                f"but parsed lines sum to {got_paid:.2f}"
             )
     untotalled = sorted({r.person for r in out} - totalled)
     if untotalled:
