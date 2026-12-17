@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
+
+from core.fileutil import atomic_write_text
 
 from .attachments import AttachmentRecord
 
@@ -30,7 +31,7 @@ def sidecar_path(pdf_path: str) -> str:
 
 
 def write_sidecar(path: str, sc: Sidecar) -> None:
-    """Write exactly ``path``, owner-only (0o600) like the PDF it describes."""
+    """Write ``path`` atomically, owner-only (0o600) like the PDF it describes; refuses a symlink."""
     data = {
         "version": sc.version,
         "form": sc.form,
@@ -49,11 +50,10 @@ def write_sidecar(path: str, sc: Sidecar) -> None:
             for a in sc.attachments
         ],
     }
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.fchmod(fd, 0o600)  # an existing file keeps its mode through O_TRUNC; owner-only regardless
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=2, sort_keys=True)
-        fh.write("\n")
+    text = json.dumps(data, indent=2, sort_keys=True) + "\n"
+    atomic_write_text(
+        path, text, refuse_symlink=True, new_file_mode=0o600, keep_existing_mode=False
+    )
 
 
 def _int(data: dict[str, object], key: str) -> int:
