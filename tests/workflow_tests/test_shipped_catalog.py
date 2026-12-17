@@ -829,7 +829,7 @@ class TestBaselineDoesNotRot(unittest.TestCase):
         """
         ceilings = {
             "validate_stage_missing_validation_block": 18,
-            "validate_stage_long_description": 56,
+            "validate_stage_long_description": 55,
             "isolated_stage_without_commit": 5,
             # 9 -> 12: open-pr includes code-review-swarm, so the fragment's three
             # fan-out warnings (already baselined under code-review) recur with
