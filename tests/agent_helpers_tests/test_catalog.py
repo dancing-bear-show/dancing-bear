@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import json
-import unittest
+import unittest.mock
 from collections.abc import Sequence
 from pathlib import Path
-from unittest import mock
 
 from agent_helpers import catalog as tc
 from agent_helpers import catalog_gate as gate
@@ -194,7 +193,7 @@ class AggregateBase(_TmpCase):
         return str(ws)
 
     def run_aggregate(self, ws: str) -> tuple[dict, dict]:
-        with mock.patch.object(tc, "head_sha", return_value=SHA):
+        with unittest.mock.patch.object(tc, "head_sha", return_value=SHA):
             tc.aggregate(ws)
         out = Path(ws) / "outputs"
         return (
@@ -402,7 +401,7 @@ class MalformedInputTests(AggregateBase):
                     ws = self.good_ws()
                     out = Path(ws) / "outputs"
                     (out / name).write_text(body, encoding="utf-8")
-                    with mock.patch.object(tc, "head_sha", return_value=SHA):
+                    with unittest.mock.patch.object(tc, "head_sha", return_value=SHA):
                         result = tc.aggregate(ws)
                     self.assertIn("unreadable inventory", result["error"])
                     self.assertFalse((out / "classification.json").exists())
@@ -412,7 +411,7 @@ class MalformedInputTests(AggregateBase):
         ws = self.good_ws()
         path = Path(ws) / "outputs" / "test-methods.json"
         path.write_text(json.dumps({"methods": [{"file": "t/test_a.py", "method": "test_ok"}]}))
-        with mock.patch.object(tc, "head_sha", return_value=SHA):
+        with unittest.mock.patch.object(tc, "head_sha", return_value=SHA):
             result = tc.aggregate(ws)
         self.assertNotIn("error", result)
         self.assertEqual(result["reconciliation"]["inventoried_without_classification"], 0)
@@ -553,7 +552,7 @@ class ValidateTests(AggregateBase):
         return ws
 
     def validate(self, ws: str, head: str | None = SHA) -> dict:
-        with mock.patch.object(tc, "head_sha", return_value=head):
+        with unittest.mock.patch.object(tc, "head_sha", return_value=head):
             return gate.validate(ws, str(self.root / "repo"))
 
     def status(self, result: dict) -> dict[str, str]:
