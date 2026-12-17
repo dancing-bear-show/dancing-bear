@@ -15,6 +15,8 @@ from typing import Any
 from core.cli_errors import CLIError, ExitCode
 from core.pathguard import require_path
 
+_HASH_CHUNK = 1 << 16
+
 __all__ = [
     "atomic_copy",
     "atomic_write_bytes",
@@ -141,8 +143,12 @@ def atomic_copy(src: str | Path, dest: str | Path) -> None:
 
 
 def file_sha256(path: str | Path) -> str:
-    """Hex SHA-256 of the file's bytes."""
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    """Hex SHA-256 of the file's bytes, read in 64 KiB chunks."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while chunk := fh.read(_HASH_CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def write_once(path: str | Path, data: str | bytes) -> None:

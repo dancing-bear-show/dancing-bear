@@ -20,6 +20,7 @@ from core.assistant import BaseAssistant
 from core.cli_errors import CLIError, UsageError
 from core.cli_framework import CLIApp
 from core.cli_output import normalize_for_output
+from core.fileutil import file_sha256
 
 from .fillfile import FillFile, load_fill
 from .meta import META
@@ -154,9 +155,7 @@ def _inspect_text(args: argparse.Namespace) -> str:
     from .spec import dump_spec
 
     form_id = _form_id(args.pdf)
-    spec = _inspect.starter_spec(
-        fields, os.path.abspath(args.pdf), _inspect.sha256_file(args.pdf), form_id
-    )
+    spec = _inspect.starter_spec(fields, os.path.abspath(args.pdf), file_sha256(args.pdf), form_id)
     text = dump_spec(spec)
     if not args.out_dir:
         return text.rstrip("\n")

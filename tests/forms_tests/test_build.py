@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import stat
@@ -13,6 +12,7 @@ from unittest import mock
 
 import pymupdf
 
+from core.fileutil import file_sha256
 from forms.build import BuildResult
 from forms.build import build as build_api
 from forms.fillfile import load_fill
@@ -36,10 +36,6 @@ from tests.forms_tests.fixtures import (
 
 def listing(root: Path) -> list[str]:
     return sorted(str(p.relative_to(root)) for p in root.rglob("*"))
-
-
-def sha(path: str | Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def error_report(code: str = "E_READBACK") -> Report:
@@ -315,7 +311,7 @@ class TestPromotion(BuildCase):
         fx = self.fixture("flat")
         self.build(fx)
         sidecar = json.loads(Path(f"{fx.out()}.forms.json").read_text(encoding="utf-8"))
-        self.assertEqual(sidecar["pdf_sha256"], sha(fx.out()))
+        self.assertEqual(sidecar["pdf_sha256"], file_sha256(fx.out()))
         self.assertEqual(self.post(fx).rc, 0)
 
     def test_no_temp_files_are_left_after_success(self):
@@ -569,7 +565,9 @@ class TestWriteFailures(BuildCase):
         """Either no PDF, no sidecar, or a sidecar whose pdf_sha256 is the PDF's."""
         out, side = fx.out(), Path(f"{fx.out()}.forms.json")
         if out.exists() and side.exists():
-            self.assertEqual(json.loads(side.read_text(encoding="utf-8"))["pdf_sha256"], sha(out))
+            self.assertEqual(
+                json.loads(side.read_text(encoding="utf-8"))["pdf_sha256"], file_sha256(out)
+            )
 
     def test_sidecar_and_restore_both_failing_never_leaves_a_new_pdf_with_the_old_sidecar(self):
         fx = self.fixture("flat")
@@ -685,8 +683,8 @@ class TestSidecar(BuildCase):
         self.data = json.loads(self.text)
 
     def test_sidecar_pairs_with_the_exact_pdf_and_template(self):
-        self.assertEqual(self.data["pdf_sha256"], sha(self.fx.out()))
-        self.assertEqual(self.data["template_sha256"], sha(self.fx.pdf))
+        self.assertEqual(self.data["pdf_sha256"], file_sha256(self.fx.out()))
+        self.assertEqual(self.data["template_sha256"], file_sha256(self.fx.pdf))
         self.assertEqual(self.data["form"], "sample-claim")
         self.assertEqual(self.data["template_pages"], 1)
         self.assertIs(self.data["flattened"], False)
@@ -701,7 +699,7 @@ class TestSidecar(BuildCase):
         records = self.data["attachments"]
         self.assertEqual([r["index"] for r in records], [1, 2])
         self.assertEqual([r["pages"] for r in records], [1, 1])
-        self.assertEqual(records[0]["sha256"], sha(self.fx.attachments[0]))
+        self.assertEqual(records[0]["sha256"], file_sha256(self.fx.attachments[0]))
         for record in records:
             self.assertEqual(len(record["page_sha256"]), record["pages"])
             self.assertEqual(set(record), {"index", "sha256", "pages", "page_sha256"})

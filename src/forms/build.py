@@ -25,9 +25,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.cli_errors import UsageError
+from core.fileutil import file_sha256
 
 from .attachments import AttachmentRecord, append_attachments
-from .inspect import FieldInfo, list_fields_doc, open_pdf, sha256_file
+from .inspect import FieldInfo, list_fields_doc, open_pdf
 from .labels import bind_choices
 from .names import choice_slots, resolve
 from .preflight import fits, preflight
@@ -155,7 +156,7 @@ def _sidecar(
         form=spec.form,
         template_sha256=spec.template_sha256.casefold(),
         template_pages=pages,
-        pdf_sha256=sha256_file(pdf),
+        pdf_sha256=file_sha256(pdf),
         flattened=flattened,
         fields_written=names,
         attachments=tuple(records),

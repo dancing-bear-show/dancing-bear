@@ -8,7 +8,8 @@ import os
 import unittest
 from typing import cast
 
-from forms.inspect import FieldInfo, has_xfa, list_fields, sha256_file, starter_spec, unique_suffix
+from core.fileutil import file_sha256
+from forms.inspect import FieldInfo, has_xfa, list_fields, starter_spec, unique_suffix
 from forms.preflight import preflight
 from forms.spec import FormSpec, dump_spec, parse_spec
 from tests.forms_tests.fixtures import (
@@ -139,13 +140,6 @@ class TestListFields(FormsCase):
         with pymupdf.open(str(self.flat.pdf)) as doc:
             self.assertFalse(has_xfa(doc))
 
-    def test_sha256_file_is_the_digest_of_the_bytes(self):
-        import hashlib
-
-        self.assertEqual(
-            sha256_file(self.flat.pdf), hashlib.sha256(self.flat.pdf.read_bytes()).hexdigest()
-        )
-
 
 class TestUniqueSuffix(unittest.TestCase):
     names = [
@@ -176,7 +170,7 @@ class TestStarterSpec(FormsCase):
             with self.subTest(name=name):
                 fx = self.fixture(name)
                 infos = list_fields(fx.pdf)
-                draft = starter_spec(infos, str(fx.pdf), sha256_file(fx.pdf), "starter-test")
+                draft = starter_spec(infos, str(fx.pdf), file_sha256(fx.pdf), "starter-test")
                 spec = parse_spec(dump_spec(draft), source_path=str(fx.root / "starter.yaml"))
                 report = preflight(spec, template_path=str(fx.pdf))
                 self.assertEqual([f.code for f in report.errors()], [])
@@ -190,7 +184,7 @@ class TestStarterSpec(FormsCase):
             with self.subTest(name=name):
                 fx = self.fixture(name)
                 infos = list_fields(fx.pdf)
-                draft = starter_spec(infos, str(fx.pdf), sha256_file(fx.pdf), "starter-test")
+                draft = starter_spec(infos, str(fx.pdf), file_sha256(fx.pdf), "starter-test")
                 spec = parse_spec(dump_spec(draft), source_path=str(fx.root / "starter.yaml"))
                 for key, field in spec.fields.items():
                     if field.kind != "text":
@@ -206,7 +200,7 @@ class TestStarterSpec(FormsCase):
 
     def test_every_widget_is_mapped_by_a_unique_logical_name(self):
         fx = self.fixture("xfa")
-        spec = starter_spec(list_fields(fx.pdf), str(fx.pdf), sha256_file(fx.pdf), "starter-test")
+        spec = starter_spec(list_fields(fx.pdf), str(fx.pdf), file_sha256(fx.pdf), "starter-test")
         self.assertEqual(len(spec.fields), 3)
         self.assertEqual(len({f.pdf for f in spec.fields.values()}), 3)
 
@@ -239,8 +233,8 @@ class TestStarterSpec(FormsCase):
 
     def test_template_sha_is_filled_in(self):
         fx = self.fixture("comb")
-        spec = starter_spec(list_fields(fx.pdf), str(fx.pdf), sha256_file(fx.pdf), "s")
-        self.assertEqual(spec.template_sha256, sha256_file(fx.pdf))
+        spec = starter_spec(list_fields(fx.pdf), str(fx.pdf), file_sha256(fx.pdf), "s")
+        self.assertEqual(spec.template_sha256, file_sha256(fx.pdf))
 
 
 class TestInspectCli(FormsCase):

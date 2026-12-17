@@ -10,8 +10,10 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import cast
 
+from core.fileutil import file_sha256
+
 from .formats import worst_case
-from .inspect import FieldInfo, has_xfa, list_fields_doc, open_pdf, sha256_file
+from .inspect import FieldInfo, has_xfa, list_fields_doc, open_pdf
 from .labels import bind_choices
 from .names import Resolution, Resolved, choice_slots, resolve
 from .report import Report
@@ -170,7 +172,7 @@ def preflight(spec: FormSpec, *, strict: bool = False, template_path: str | None
     path = template_path or spec.template_abspath()
     try:
         doc = open_pdf(path)
-        digest = sha256_file(path)
+        digest = file_sha256(path)
     except (OSError, ValueError):
         report.add("error", "E_TEMPLATE", "")
         return report

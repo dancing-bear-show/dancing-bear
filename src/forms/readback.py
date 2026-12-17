@@ -12,8 +12,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from core.fileutil import file_sha256
+
 from .attachments import AttachmentRecord, expected_records, page_hash
-from .inspect import FieldInfo, list_fields_doc, open_pdf, sha256_file
+from .inspect import FieldInfo, list_fields_doc, open_pdf
 from .labels import bind_choices
 from .names import choice_slots, resolve
 from .preflight import fits
@@ -184,7 +186,7 @@ def validate_post(
     except (OSError, ValueError):
         report.add("error", "E_SIDECAR", "", reason="unparseable")
         return report
-    if sha256_file(pdf_path) != sc.pdf_sha256:
+    if file_sha256(pdf_path) != sc.pdf_sha256:
         report.add("error", "E_SIDECAR", "", reason="pdf_sha256")
     if sc.template_sha256 != spec.template_sha256.casefold():
         report.add("error", "E_TEMPLATE_HASH", "", change="sidecar")

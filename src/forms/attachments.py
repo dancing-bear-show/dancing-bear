@@ -13,6 +13,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.fileutil import file_sha256
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
     import pymupdf
 
@@ -25,15 +27,6 @@ class AttachmentRecord:
     sha256: str
     pages: int
     page_sha256: tuple[str, ...]
-
-
-def file_sha256(path: str) -> str:
-    """Hex sha256 of a file's bytes."""
-    digest = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _xobject_refs(doc: pymupdf.Document, xref: int) -> list[tuple[str, int]]:

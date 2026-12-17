@@ -7,7 +7,6 @@ carries names, types, on-states and geometry only.
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import os
 import re
 from dataclasses import dataclass
@@ -125,15 +124,6 @@ def has_xfa(doc: pymupdf.Document) -> bool:
         return False
     kind, _value = doc.xref_get_key(cat, "AcroForm/XFA")
     return kind != "null"
-
-
-def sha256_file(path: str | os.PathLike[str]) -> str:
-    """Hex sha256 of a file's bytes."""
-    digest = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _suffix_matches(suffix: str, name: str) -> bool:
