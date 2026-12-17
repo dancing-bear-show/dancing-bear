@@ -21,6 +21,9 @@ works without it.
 ./bin/telemetry sessions --limit 20         # list sessions with cost and token breakdown
 ./bin/telemetry agents                      # per-agent token and cost breakdown
 ./bin/telemetry history                     # recent sessions in a Rich table
+./bin/telemetry blame --by tool|repo|workflow  # attribute calls/cost (read-only)
+./bin/telemetry tips --limit 5              # top waste-reduction tips (read-only)
+./bin/telemetry compare --by period|model   # window/model comparison (read-only)
 ./bin/telemetry live                        # live TUI dashboard (needs [tui] extra)
 ./bin/telemetry stats                       # compact real-time session metrics
 ./bin/telemetry summary                     # one-shot session summary
@@ -35,6 +38,14 @@ works without it.
 ./bin/telemetry otel prune                  # prune old OTEL data
 ./bin/telemetry otel size                   # OTEL data size report
 ```
+
+Notes on `blame` / `tips` / `compare`:
+- Repo path decoding is lossy; `.claude/worktrees/<name>` dirs fold into the parent repo.
+- `tool_use` events without a message key are not deduplicated.
+- Stage agents in subagent transcripts land in `(none)` for `--by workflow`.
+- `_billable_events` vs `get_windowed_totals`/`_unbilled_part` may differ when output grows across copies.
+- `--days` (blame/tips/compare/history) vs `--since` (sessions/agents/cost-breakdown).
+- Top-level `compare` is transcript-based; `otel compare` is session-vs-session.
 
 The OTLP collector runs in Docker (Colima or Docker Desktop) and is managed by a
 standalone script, not the telemetry CLI:

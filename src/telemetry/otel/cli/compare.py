@@ -15,7 +15,7 @@ from telemetry.otel.reader import OTLPDataDir
 def main(argv: list[str] | None = None) -> int:
     """Compare two sessions side-by-side."""
     parser = argparse.ArgumentParser(
-        prog="telemetry compare",
+        prog="telemetry otel compare",
         description="Compare two sessions side-by-side",
     )
     parser.add_argument(

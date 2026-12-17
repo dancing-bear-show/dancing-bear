@@ -40,6 +40,8 @@ class SessionEvent:
     # can appear many times; aggregations bill it once.
     message_id: str | None = None
     request_id: str | None = None
+    # Block id of a tool_use event; distinguishes tools of one billed call.
+    tool_use_id: str | None = None
 
     # Classification (populated by ClassifyEngine and BlameEngine)
     classification: str | None = None
@@ -55,6 +57,8 @@ class ToolStats:
     avoidable_count: int = 0
     review_count: int = 0
     avg_duration_ms: float | None = None
+    avoidable_cost: float = 0.0
+    review_cost: float = 0.0
 
 
 @dataclass

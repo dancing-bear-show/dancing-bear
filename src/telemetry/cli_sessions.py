@@ -36,6 +36,7 @@ from telemetry.cli_formatters import (
     _sessions_json_payload,
     _truncate_id,
 )
+from telemetry.insights import BLAME_DIMENSIONS, COMPARE_DIMENSIONS
 from telemetry.meta import META
 
 console = Console()
@@ -251,6 +252,83 @@ def cmd_agents(args: argparse.Namespace) -> int:
         args.fmt,
     )
     return 0
+
+
+@app.command("blame", help="Attribute tool calls and cost by tool, repo or workflow.")
+@app.argument("-d", "--days", type=int, default=7, help="Number of past days to include.")
+@app.argument(
+    "--by",
+    default="tool",
+    choices=BLAME_DIMENSIONS,
+    help="Dimension; workflow = name from Skill --workflow X / ./bin/workflow run X.",
+)
+@app.argument(
+    "--format",
+    dest="fmt",
+    default="table",
+    choices=["table", "json", "csv", "yaml"],
+    help="Output format.",
+)
+@app.argument("--rules", dest="rules_path", default=None, help="Path to custom rules YAML.")
+@app.argument("--projects-dir", default=None, help="Override ~/.claude/projects directory.")
+def cmd_blame(args: argparse.Namespace) -> int:
+    from telemetry._cli_insights import BlameRequest, run_blame
+
+    return run_blame(
+        BlameRequest(
+            days=args.days,
+            by=args.by,
+            rules_path=args.rules_path,
+            projects_dir=args.projects_dir,
+        ),
+        args.fmt,
+    )
+
+
+@app.command("tips", help="Top waste-reduction tips for recent sessions.")
+@app.argument("-d", "--days", type=int, default=7, help="Number of past days to include.")
+@app.argument("--limit", type=int, default=5, help="Maximum tips to show.")
+@app.argument(
+    "--format",
+    dest="fmt",
+    default="table",
+    choices=["table", "json", "csv", "yaml"],
+    help="Output format.",
+)
+@app.argument("--rules", dest="rules_path", default=None, help="Path to custom rules YAML.")
+@app.argument("--projects-dir", default=None, help="Override ~/.claude/projects directory.")
+def cmd_tips(args: argparse.Namespace) -> int:
+    from telemetry._cli_insights import TipsRequest, run_tips
+
+    return run_tips(
+        TipsRequest(
+            days=args.days,
+            limit=args.limit,
+            rules_path=args.rules_path,
+            projects_dir=args.projects_dir,
+        ),
+        args.fmt,
+    )
+
+
+@app.command("compare", help="Compare usage across periods or models.")
+@app.argument("-d", "--days", type=int, default=7, help="Window length in days.")
+@app.argument("--by", default="period", choices=COMPARE_DIMENSIONS, help="Comparison dimension.")
+@app.argument(
+    "--format",
+    dest="fmt",
+    default="table",
+    choices=["table", "json", "csv", "yaml"],
+    help="Output format.",
+)
+@app.argument("--projects-dir", default=None, help="Override ~/.claude/projects directory.")
+def cmd_compare(args: argparse.Namespace) -> int:
+    from telemetry._cli_insights import CompareRequest, run_compare
+
+    return run_compare(
+        CompareRequest(days=args.days, by=args.by, projects_dir=args.projects_dir),
+        args.fmt,
+    )
 
 
 def _rules_init(config_path: Path) -> None:

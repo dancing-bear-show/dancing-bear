@@ -53,6 +53,20 @@ class _SessionUnit:
 
 
 @dataclass
+class BilledSession:
+    """One parsed session plus the subset of its events that count toward cost.
+
+    ``events`` is the full parsed list; ``billed_events`` holds the same event
+    objects that are billed (api_request calls and their tool_use events).
+    """
+
+    session_id: str
+    project_path: str
+    events: list[SessionEvent]
+    billed_events: list[SessionEvent]
+
+
+@dataclass
 class _SnapshotSeen:
     """The largest output count and cost already counted for one billed call."""
 
@@ -284,16 +298,11 @@ class TranscriptProvider:
             cache_creation_tokens=sum(e.cache_creation_tokens or 0 for e in billable),
         )
 
-    def get_sessions(self, since: datetime | None = None) -> list[SessionSummary]:
-        """Scan all project dirs under projects_dir for .jsonl files.
+    def _scan_units(self, since: datetime | None) -> list[_SessionUnit]:
+        """Parse every session under projects_dir whose file mtime is >= since.
 
-        Returns a list of SessionSummary objects, one per session found.
         Handles both the new flat format and the old subdirectory format.
-
-        Two phases keep cross-session dedup correct under ``since``: every
-        session is parsed and filtered on its real ``start_time`` first, and
-        only then is each duplicated call assigned to one kept session, so a
-        call is never billed to a session that is not in the result.
+        Returns [] when projects_dir does not exist.
         """
         if not self.projects_dir.exists():
             return []
@@ -305,7 +314,20 @@ class TranscriptProvider:
             project_path = "/" + project_dir.name.lstrip("-").replace("-", "/")
             units.extend(self._flat_units(project_dir, project_path, since))
             units.extend(self._subdir_units(project_dir, project_path, since))
+        return units
 
+    def get_sessions(self, since: datetime | None = None) -> list[SessionSummary]:
+        """Scan all project dirs under projects_dir for .jsonl files.
+
+        Returns a list of SessionSummary objects, one per session found.
+        Handles both the new flat format and the old subdirectory format.
+
+        Two phases keep cross-session dedup correct under ``since``: every
+        session is parsed and filtered on its real ``start_time`` first, and
+        only then is each duplicated call assigned to one kept session, so a
+        call is never billed to a session that is not in the result.
+        """
+        units = self._scan_units(since)
         kept = [u for u in units if since is None or u.start_time >= since]
         global_max = _global_max_output(kept)
         billed: set[MessageKey] = set()
@@ -315,6 +337,66 @@ class TranscriptProvider:
         ]
         summaries.sort(key=lambda s: s.end_time or s.start_time, reverse=True)
         return summaries
+
+    def get_billed_sessions(self, since: datetime | None = None) -> list[BilledSession]:
+        """Return every scanned session with its billed events identified.
+
+        Filters on file mtime only (no session-start filter), so a session that
+        began before ``since`` but has in-window events is kept; callers window
+        on event timestamps. Billing is assigned over all scanned sessions with
+        ``_billable_events``, so a call copied into a resumed session counts once.
+        """
+        units = self._scan_units(since)
+        global_max = _global_max_output(units)
+        billed_keys: set[MessageKey] = set()
+        sessions: list[BilledSession] = []
+        for unit in units:
+            billed_api = _billable_events(unit.api_events, billed_keys, global_max)
+            billed_tools = self._attribute_tool_costs(unit.events, billed_api)
+            billed_ids = {id(e) for e in billed_api} | {id(e) for e in billed_tools}
+            sessions.append(
+                BilledSession(
+                    session_id=unit.session_id,
+                    project_path=unit.project_path,
+                    events=unit.events,
+                    billed_events=[e for e in unit.events if id(e) in billed_ids],
+                )
+            )
+        return sessions
+
+    def _attribute_tool_costs(
+        self, events: list[SessionEvent], billed: list[SessionEvent]
+    ) -> list[SessionEvent]:
+        """Return the billed tool_use events, with each call's cost split among them.
+
+        One tool_use is kept per ``(message_id, request_id, tool_use_id)`` whose
+        call is in *billed*; the call's cost is split evenly across its distinct
+        tool_use ids and written to ``cost_usd``. A tool_use without a message
+        key cannot be matched to a call: it is kept as is, not deduplicated.
+        """
+        call_cost = {
+            key: e.cost_usd or 0.0
+            for e in billed
+            if (key := message_key(e.message_id, e.request_id)) is not None
+        }
+        kept: list[SessionEvent] = []
+        per_call: dict[MessageKey, list[SessionEvent]] = {}
+        seen: set[tuple[MessageKey, str | None]] = set()
+        for e in events:
+            if e.event_type != "tool_use":
+                continue
+            key = message_key(e.message_id, e.request_id)
+            if key is None:
+                kept.append(e)
+            elif key in call_cost and (key, e.tool_use_id) not in seen:
+                seen.add((key, e.tool_use_id))
+                per_call.setdefault(key, []).append(e)
+                kept.append(e)
+        for key, tools in per_call.items():
+            share = call_cost[key] / len(tools)
+            for e in tools:
+                e.cost_usd = share
+        return kept
 
     def _windowed_events(self, jsonl_file: Path, since: datetime) -> list[SessionEvent]:
         """Return api_request events from jsonl_file with timestamp >= since."""

@@ -22,6 +22,9 @@ _COMMANDS: list[tuple[str, str]] = [
     ("session cost/token table", "./bin/telemetry sessions --since 7d"),
     ("per-agent breakdown", "./bin/telemetry agents --since 7d"),
     ("cost by agent or day", "./bin/telemetry cost --since 7d --group-by agent"),
+    ("blame by tool/repo/workflow", "./bin/telemetry blame --days 7 --by tool"),
+    ("top waste-reduction tips", "./bin/telemetry tips --days 7 --limit 5"),
+    ("compare periods or models", "./bin/telemetry compare --days 7 --by period"),
     ("classification rules", "./bin/telemetry rules --validate"),
     ("pre-parse transcripts", "./bin/telemetry parse-transcripts --since 7d"),
     ("query local OTel data", "./bin/telemetry otel --help"),
@@ -31,6 +34,7 @@ _NOTES: list[str] = [
     "`telemetry live` needs the [tui] extra (textual); stats/summary render via Rich and do not",
     "`cost` is an alias for `cost-breakdown`",
     "JSON output on sessions/agents/cost via --format json (parseable, stdout only)",
+    "top-level `compare` is transcript window/model comparison; `otel compare` is session-vs-session",
     "`otel` forwards remaining argv to telemetry.otel.cli; run `telemetry otel --help` for its subcommands",
 ]
 

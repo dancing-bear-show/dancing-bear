@@ -220,6 +220,9 @@ def parse_assistant_record(
                 model=model,
                 cost_usd=per_tool_cost,
                 cost_is_estimated=True,
+                message_id=msg.get("id"),
+                request_id=record.get("requestId"),
+                tool_use_id=tool_id or None,
             )
         )
 
