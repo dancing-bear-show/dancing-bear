@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import dataclasses
 import io
 import json
 import unittest
@@ -535,6 +536,73 @@ class ToolingForTests(unittest.TestCase):
                 }
             ),
         )
+
+
+class RenderEdgeCaseTests(unittest.TestCase):
+    """Degenerate inputs: empty collections, malformed escapes, immutability."""
+
+    def test_strip_ansi_empty_string_is_empty(self):
+        self.assertEqual(strip_ansi(""), "")
+
+    def test_strip_ansi_leaves_unterminated_csi_sequence_intact(self):
+        # No final byte, so this is not a complete escape; it must not be eaten.
+        self.assertEqual(strip_ansi("a\x1b[31"), "a\x1b[31")
+
+    def test_strip_ansi_leaves_unterminated_osc_sequence_intact(self):
+        raw = "\x1b]8;;https://example.com text"
+        self.assertEqual(strip_ansi(raw), raw)
+
+    def test_render_triage_markdown_with_no_entries_has_header_and_no_rows(self):
+        md = render_triage_markdown([], _result([]))
+        self.assertIn("| rule | tier | count | proposes fix |", md)
+        self.assertNotIn("| `", md)
+
+    def test_render_triage_markdown_informational_tier_falls_back_to_report_only(self):
+        entry = TriageEntry(
+            strategy=RuleStrategy("r", Tier.INFO, "action", "why"),
+            findings=(make_finding(rule="r"),),
+        )
+        md = render_triage_markdown([entry], _result([make_finding(rule="r")]))
+        self.assertIn("no (report-only)", md)
+        self.assertNotIn("read required", md)
+
+    def test_render_triage_markdown_empty_result_keeps_scope_wording_in_header(self):
+        md = render_triage_markdown([], _result([], scope=Scope.PATHS))
+        self.assertIn("scope: the requested paths", md)
+
+    def test_render_triage_csv_with_no_entries_is_header_only(self):
+        rows = list(csv.reader(io.StringIO(render_triage_csv([], _result()))))
+        self.assertEqual(rows, [["rule", "tier", "count", "proposes_fix", "action"]])
+
+    def test_render_triage_json_with_no_entries_has_empty_tiers(self):
+        payload = json.loads(render_triage_json([], _result([])))
+        self.assertEqual(payload["tiers"], [])
+        self.assertEqual(payload["total"], 0)
+
+    def test_render_scan_json_with_no_findings_has_empty_collections(self):
+        payload = json.loads(render_scan_json(_result([])))
+        self.assertEqual(payload["findings"], [])
+        self.assertEqual(payload["counts_by_rule"], {})
+
+    def test_render_rules_markdown_with_no_strategies_has_header_only(self):
+        md = render_rules_markdown([])
+        self.assertIn("| rule | tier | tooling |", md)
+        self.assertNotIn("| `", md)
+
+    def test_render_rules_markdown_rule_missing_from_counts_shows_zero(self):
+        strategy = RuleStrategy("only-rule", Tier.A, "action", "why")
+        md = render_rules_markdown([strategy], {"other-rule": 9})
+        self.assertIn("| `only-rule` | A | 0 | none |", md)
+
+    def test_triage_entry_is_immutable(self):
+        entry = TriageEntry(strategy=strategy_for("similar-code"), findings=())
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            setattr(entry, "findings", (make_finding(),))  # noqa: B010
+
+    def test_rule_strategy_is_immutable(self):
+        strategy = RuleStrategy("r", Tier.A, "action", "why")
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            setattr(strategy, "tier", Tier.D)  # noqa: B010
 
 
 if __name__ == "__main__":
