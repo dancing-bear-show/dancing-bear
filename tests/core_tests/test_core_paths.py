@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 def _env(**overrides):
     """Patch os.environ with the data-home vars cleared, then applied."""
-    base = {k: v for k, v in os.environ.items()}
+    base = dict(os.environ)
     for key in (ENV_DATA_HOME, "XDG_DATA_HOME"):
         base.pop(key, None)
     base.update({k: v for k, v in overrides.items() if v is not None})
@@ -30,7 +30,7 @@ def _env(**overrides):
 
 def _cfg_env(**overrides):
     """Patch os.environ with the config-home vars cleared, then applied."""
-    base = {k: v for k, v in os.environ.items()}
+    base = dict(os.environ)
     for key in (ENV_CONFIG_HOME, "XDG_CONFIG_HOME"):
         base.pop(key, None)
     base.update({k: v for k, v in overrides.items() if v is not None})

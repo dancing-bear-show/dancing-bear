@@ -46,8 +46,8 @@ class ManifestFromExportProcessor(
     def _process_safe(self, payload: ManifestFromExportRequest) -> ManifestFromExportResult:
         try:
             exp = read_yaml(payload.export_path)
-        except FileNotFoundError:
-            raise ValueError(f"Export not found: {payload.export_path}")
+        except FileNotFoundError as exc:
+            raise ValueError(f"Export not found: {payload.export_path}") from exc
 
         if not isinstance(exp, dict) or "dock" not in exp or "pages" not in exp:
             raise ValueError("Export file must contain 'dock' and 'pages' keys")
@@ -156,8 +156,8 @@ def _load_and_validate_manifest(manifest_path: Path) -> dict[str, Any]:
     """Load manifest from path and validate it's a dict."""
     try:
         man = read_yaml(manifest_path)
-    except FileNotFoundError:
-        raise ValueError(f"Manifest not found: {manifest_path}")
+    except FileNotFoundError as exc:
+        raise ValueError(f"Manifest not found: {manifest_path}") from exc
 
     if not isinstance(man, dict):
         raise ValueError("Invalid manifest")
@@ -355,8 +355,8 @@ class IdentityVerifyProcessor(SafeProcessor[IdentityVerifyRequest, IdentityVerif
         # Extract certificate info
         try:
             cert = extract_p12_cert_info(p12_path, p12_pass)
-        except FileNotFoundError:
-            raise ValueError(f"p12 file not found: {p12_path}")
+        except FileNotFoundError as exc:
+            raise ValueError(f"p12 file not found: {p12_path}") from exc
         except RuntimeError as e:
             raise ValueError(f"Operation failed: {e}") from e
 

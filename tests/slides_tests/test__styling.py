@@ -342,7 +342,7 @@ class TestSuppressBulletNoPPr(unittest.TestCase):
 
         p_pr = p_elem.find("a:pPr", self.nsmap)
         self.assertIsNotNone(p_pr)
-        self.assertEqual(list(p_elem)[0].tag, f"{{{self.ns}}}pPr")
+        self.assertEqual(next(iter(p_elem)).tag, f"{{{self.ns}}}pPr")
         bu_none = p_pr.find("a:buNone", self.nsmap)
         self.assertIsNotNone(bu_none)
 

@@ -198,9 +198,9 @@ def _acquire_instance_lock() -> None:
     fd = os.open(str(_LOCK_PATH), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+    except BlockingIOError as err:
         os.close(fd)
-        raise CLIError("ClaudeStats is already running.", ExitCode.ERROR)
+        raise CLIError("ClaudeStats is already running.", ExitCode.ERROR) from err
     os.write(fd, f"{os.getpid()}\n".encode())
     _instance_lock_fd = fd  # keep fd open so the OS holds the lock for our lifetime
 

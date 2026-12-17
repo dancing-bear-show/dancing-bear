@@ -91,7 +91,7 @@ def _pdf_get_section_lines(
         return []
     start = section_indices[key] + 1
     end = len(lines)
-    for k, idx in sorted_sections:
+    for _k, idx in sorted_sections:
         if idx > section_indices[key]:
             end = idx
             break

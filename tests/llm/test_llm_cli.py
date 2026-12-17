@@ -11,7 +11,7 @@ class TestLlmCli(unittest.TestCase):
         import sys
 
         root = repo_root()
-        proc = subprocess.run([sys.executable, str(bin_path("llm")), "--help"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(root))  # nosec B603 - test code with trusted local script  # fmt: skip
+        proc = subprocess.run([sys.executable, str(bin_path("llm")), "--help"], capture_output=True, text=True, cwd=str(root))  # nosec B603 - test code with trusted local script  # fmt: skip
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertIn("Unified LLM utilities", proc.stdout)
 
@@ -87,7 +87,7 @@ class TestLlmCli(unittest.TestCase):
         env = dict(os.environ)
         # Allow .llm to be considered within SLA to avoid failing in CI
         env["LLM_SLA"] = ".llm:365,Root:365"
-        proc = subprocess.run([sys.executable, str(bin_path("llm")), "check"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(root), env=env)  # nosec B603 - test code with trusted local script  # fmt: skip
+        proc = subprocess.run([sys.executable, str(bin_path("llm")), "check"], capture_output=True, text=True, cwd=str(root), env=env)  # nosec B603 - test code with trusted local script  # fmt: skip
         self.assertEqual(proc.returncode, 0, msg=proc.stdout + "\n" + proc.stderr)
 
     def test_repo_llm_app_phone(self):

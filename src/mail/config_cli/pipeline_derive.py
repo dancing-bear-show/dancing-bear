@@ -143,7 +143,7 @@ def _pair_specs_with_sources(out_specs: list[dict], filters: list[dict]) -> list
     from ..dsl import normalize_filter_for_outlook
 
     sources = [f for f in (filters or []) if normalize_filter_for_outlook(f)]
-    return list(zip(out_specs, sources))
+    return list(zip(out_specs, sources, strict=False))
 
 
 def _apply_archive_on_remove_inbox(out_specs: list[dict], filters: list[dict]) -> None:

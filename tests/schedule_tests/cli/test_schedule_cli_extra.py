@@ -116,7 +116,7 @@ class TestGroupOneOffs(unittest.TestCase):
             },
         ]
         groups, _meta = _group_one_offs(events)
-        key = list(groups.keys())[0]
+        key = next(iter(groups.keys()))
         self.assertEqual(key[4], "Studio")  # location in tuple
 
 

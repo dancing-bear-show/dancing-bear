@@ -884,7 +884,7 @@ class DaemonRunner:
     def _join_with_timeout(self, threads: list[threading.Thread], timeouts: list[int]) -> None:
         """Join threads using per-job timeouts."""
         start_time = time.time()
-        for t, job_timeout in zip(threads, timeouts):
+        for t, job_timeout in zip(threads, timeouts, strict=True):
             if job_timeout <= 0:
                 t.join()
                 continue
@@ -944,7 +944,7 @@ class DaemonRunner:
             if thread.ident is not None:  # join() raises on a never-started thread
                 thread.join(timeout=max(0.0, deadline - time.monotonic()))
         requeued: list[str] = []
-        for stem, (thread, token) in live.items():
+        for stem, (_thread, token) in live.items():
             # Probe every registered entry regardless of alive state: a thread
             # whose _run_guarded caught an exception outside process_claimed can
             # exit while its processing/<id>.json remains, so skipping dead

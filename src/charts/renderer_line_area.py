@@ -234,9 +234,7 @@ def _plot_series_smooth(
     y_finite = np.array(y_values)[finite_mask]
     y_smooth = np.interp(x_dense, x_finite, y_finite)
     plot_x = (
-        x_dense
-        if not is_dates
-        else [x_values[int(round(min(xi, len(x_values) - 1)))] for xi in x_dense]
+        x_dense if not is_dates else [x_values[round(min(xi, len(x_values) - 1))] for xi in x_dense]
     )
     ax.plot(
         cast(Any, plot_x), y_smooth, color=style.color, linewidth=style.linewidth, label=style.label

@@ -74,7 +74,7 @@ def build_client_for_account(acc: dict):
         try:
             from core.outlook import OutlookClient
         except Exception as e:
-            raise SystemExit(f"Outlook provider unavailable: {e}")
+            raise SystemExit(f"Outlook provider unavailable: {e}") from e
         return OutlookClient(**_outlook_client_kwargs(acc))
     raise SystemExit(
         f"Unsupported provider: {provider or '<missing>'} for account {acc.get('name')}"
@@ -103,7 +103,7 @@ def build_provider_for_account(acc: dict):
         try:
             from ..providers.outlook import OutlookProvider
         except Exception as e:
-            raise SystemExit(f"Outlook provider unavailable: {e}")
+            raise SystemExit(f"Outlook provider unavailable: {e}") from e
         return OutlookProvider(**_outlook_client_kwargs(acc))
     raise SystemExit(
         f"Unsupported provider: {provider or '<missing>'} for account {acc.get('name')}"

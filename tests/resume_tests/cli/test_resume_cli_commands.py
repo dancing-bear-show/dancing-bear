@@ -1139,8 +1139,7 @@ class TestResumeCLIExportPdf(unittest.TestCase):
         cmd = [sys.executable, "-m", "resume", "export-pdf"] + args
         return subprocess.run(  # nosec B603
             cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             text=True,
             env=env,
         )

@@ -54,7 +54,7 @@ class PDFParser(ScheduleParser):
         try:
             text = extract_text(str(path))
         except Exception as e:
-            raise RuntimeError(f"Failed to extract text from PDF: {e}")
+            raise RuntimeError(f"Failed to extract text from PDF: {e}") from e
 
         # Target known Aurora Aquatics PDF shape (drop-in schedules)
         if "Town of Aurora" in text and (

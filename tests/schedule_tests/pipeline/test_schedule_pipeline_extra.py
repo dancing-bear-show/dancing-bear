@@ -285,7 +285,7 @@ class TestBuildHaveMap(unittest.TestCase):
         ]
         _have_map, have_keys = _build_have_map(occ)
         self.assertEqual(len(have_keys), 1)
-        key = list(have_keys)[0]
+        key = next(iter(have_keys))
         self.assertIn("meeting", key)
 
     def test_handles_non_dict_start_end(self):

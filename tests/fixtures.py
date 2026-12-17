@@ -61,7 +61,7 @@ def test_path(filename: str = "test") -> str:
 
 
 def run(cmd: Sequence[str], cwd: str | None = None):
-    return subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)  # nosec B603 - test helper with cmd controlled by test code
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)  # nosec B603 - test helper with cmd controlled by test code
 
 
 def has_pyyaml() -> bool:

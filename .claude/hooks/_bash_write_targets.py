@@ -47,6 +47,7 @@ import json
 import os
 import re
 import sys
+from itertools import pairwise
 
 MAX_DEPTH = 32  # nested substitutions / eval before we refuse
 MAX_BRACE_WORDS = 256  # brace-expansion fan-out before we refuse
@@ -165,7 +166,7 @@ def _brace_alternatives(items, start, end, commas):
     if not commas:
         return _brace_sequence(items[start + 1 : end])
     bounds = [start] + commas + [end]
-    return [items[a + 1 : b] for a, b in zip(bounds, bounds[1:])]
+    return [items[a + 1 : b] for a, b in pairwise(bounds)]
 
 
 _SEQ_INT = re.compile(r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?")

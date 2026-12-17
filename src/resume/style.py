@@ -102,7 +102,7 @@ def build_style_profile(corpus_dir: str, top_n: int = 50) -> dict[str, Any]:
     if not texts:
         return {"files": 0, "tokens": [], "bigrams": [], "avg_sentence_length": 0.0}
     all_text = "\n".join(texts)
-    toks = [t for t in _tokenize(all_text)]
+    toks = list(_tokenize(all_text))
     words = [t.lower() for t in toks if t.lower() not in DEFAULT_STOPWORDS and len(t) > 2]
     unigram_counts = Counter(words)
     # bigrams

@@ -71,7 +71,7 @@ class AuthProcessor(SafeProcessor[AuthRequest, AuthResult]):
 
             from ..gmail_api import SCOPES as GMAIL_SCOPES
         except Exception as e:
-            raise ValueError(f"Gmail validation unavailable: {e}")
+            raise ValueError(f"Gmail validation unavailable: {e}") from e
         if not token_path or not os.path.exists(token_path):
             raise ValueError(f"Token file not found: {token_path or '<unspecified>'}")
         try:
@@ -82,7 +82,7 @@ class AuthProcessor(SafeProcessor[AuthRequest, AuthResult]):
             _ = svc.users().getProfile(userId="me").execute()
             return AuthResult(success=True, message="Gmail token valid.")
         except Exception as e:
-            raise ValueError(f"Gmail token invalid: {e}")
+            raise ValueError(f"Gmail token invalid: {e}") from e
 
 
 class AuthProducer(BaseProducer):

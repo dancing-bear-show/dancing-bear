@@ -37,11 +37,11 @@ def _lazy_agentic():
 def _require_matplotlib() -> None:
     try:
         import matplotlib  # noqa: F401
-    except ImportError:
+    except ImportError as exc:
         raise CLIError(
             "matplotlib is not installed. Run: pip install matplotlib",
             ExitCode.ERROR,
-        )
+        ) from exc
 
 
 def _apply_cli_overrides(cfg, output_path: str | None, theme: str | None, svg: bool):
@@ -83,7 +83,7 @@ def _parse_rows(raw_text: str) -> list[object]:
         rows = json.loads(raw_text)
     except json.JSONDecodeError as exc:
         print(f"error: invalid JSON — {exc}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
     if not isinstance(rows, list):
         print("error: input must be a JSON array of row objects", file=sys.stderr)
         raise SystemExit(1)
@@ -145,12 +145,12 @@ def _load_panel_specs(cfg, json_to_spec_fn):
                     raw_text = f.read()
             except OSError as exc:
                 print(f"error: panel[{idx}]: {exc}", file=sys.stderr)
-                raise SystemExit(1)
+                raise SystemExit(1) from exc
         try:
             specs.append(json_to_spec_fn(json.loads(raw_text)))
         except ValueError as exc:
             print(f"error: panel[{idx}]: {exc}", file=sys.stderr)
-            raise SystemExit(1)
+            raise SystemExit(1) from exc
     return specs
 
 
@@ -184,13 +184,13 @@ def _handle_render(args: argparse.Namespace, writer: OutputWriter | None = None)
         raw = json.loads(raw_text)
     except json.JSONDecodeError as exc:
         print(f"error: invalid JSON — {exc}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
 
     try:
         spec = json_to_spec(raw)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
 
     effective_output = args.output_path
     if args.svg and not args.output_path.endswith(".svg"):
@@ -200,7 +200,7 @@ def _handle_render(args: argparse.Namespace, writer: OutputWriter | None = None)
         path = render_chart(spec, effective_output, theme=args.theme, dpi=args.dpi)
     except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
 
     out.print(str(path))
     return 0
@@ -228,7 +228,7 @@ def _handle_grid(args: argparse.Namespace, writer: OutputWriter | None = None) -
         cfg = load_grid_config(args.config_path)
     except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
 
     cfg = _apply_cli_overrides(cfg, args.output_path, args.theme, args.svg)
     specs = _load_panel_specs(cfg, json_to_spec)
@@ -237,7 +237,7 @@ def _handle_grid(args: argparse.Namespace, writer: OutputWriter | None = None) -
         path = render_grid(cfg, specs)
     except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
 
     out.print(str(path))
     return 0

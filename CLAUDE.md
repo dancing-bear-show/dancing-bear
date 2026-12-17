@@ -242,8 +242,9 @@ Always pass `-t .` with `-s tests/<pkg>` (the repo requires it anyway:
   qlty drivers. **Do not move it into `[tool.ruff]` in `pyproject.toml`:** qlty
   runs `ruff format` in a staging dir that receives only `ruff.toml`/`.ruff.toml`,
   so pyproject settings never reach it and qlty formats to 88 columns while
-  `make fmt-check` passes. Its `ignore` list has a **BURN-DOWN** block of pre-existing
-  findings: remove a code once fixed, never add one to dodge a new finding
+  `make fmt-check` passes. Its `ignore` list holds only deliberate style choices;
+  the old burn-down block of pre-existing findings was cleared. Never add a code
+  to dodge a new finding — fix it
 - `make hooks` activates `.githooks/pre-commit`, which runs `ruff check --fix`
   and `ruff format` on staged `.py` files and re-stages them. A file with
   unstaged edits is only checked, never rewritten

@@ -341,7 +341,7 @@ class SyncProcessor(SafeProcessor[SyncRequest, SyncResult]):
         try:
             start_iso, end_iso = day_range_to_iso(payload.from_date, payload.to_date)
         except ValueError as exc:
-            raise CLIError(str(exc), ExitCode.USAGE)
+            raise CLIError(str(exc), ExitCode.USAGE) from exc
 
         from calendars.outlook_service import ListEventsRequest
 

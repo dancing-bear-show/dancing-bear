@@ -247,6 +247,7 @@ def write_resume_docx(
     sections = _resolve_sections(template, structure)
     _render_sections(doc, template, resume, sections, keywords)
     doc.save(out_path)
+    return None
 
 
 def _render_sections(

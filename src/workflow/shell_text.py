@@ -400,7 +400,7 @@ def _operator_candidates(body: str) -> tuple[bool, list[_Candidate]]:
     """
     tokens = _Lexer(body).tokens()
     candidates: list[_Candidate] = []
-    for tok, nxt in zip(tokens, [*tokens[1:], None]):
+    for tok, nxt in zip(tokens, [*tokens[1:], None], strict=False):
         if tok.kind == "op" and tok.text in _JOINING_OPS:
             candidates.append(_Candidate(body[tok.start + len(tok.text) :], scan_operators=False))
         elif tok.kind == "redirect":

@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from itertools import pairwise
 from subprocess import CompletedProcess
 from typing import Any
 
@@ -55,7 +56,7 @@ def _as_field(val: Any, *, typed: bool) -> tuple[str, str]:
 
 def _parse_argv_fields(call: GhCall, argv: list[str]) -> None:
     """Legacy transport: -f/-F pairs in argv, query possibly via @tempfile."""
-    pairs = zip(argv, argv[1:])
+    pairs = pairwise(argv)
     for flag, arg in pairs:
         if flag not in ("-f", "-F"):
             continue
