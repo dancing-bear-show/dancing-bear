@@ -277,6 +277,65 @@ class TestHoistInheritedOptions(unittest.TestCase):
         hoisted = _hoist_inherited_options(node)
         self.assertEqual(hoisted, [])
 
+    def test_hoist_leaf_without_options_returns_empty(self):
+        # One leaf has no options, so the intersection is empty.
+        node = {
+            "prog": "root",
+            "options": [],
+            "subcommands": [
+                {"name": "a", "options": [{"name": "x", "flags": []}], "subcommands": []},
+                {"name": "b", "options": [], "subcommands": []},
+            ],
+        }
+        self.assertEqual(_hoist_inherited_options(node), [])
+        self.assertEqual([o["name"] for o in node["subcommands"][0]["options"]], ["x"])
+
+    def test_hoist_childless_node_does_not_strip_its_own_options(self):
+        # A node without subcommands is its own single leaf: all options are "common"
+        node = {"prog": "root", "options": [{"name": "x", "flags": []}], "subcommands": []}
+        self.assertEqual(_hoist_inherited_options(node), ["x"])
+        self.assertEqual(node["options"], [])
+
+
+class TestAgenticSchemaEdgeCases(unittest.TestCase):
+    def test_yaml_scalar_escapes_embedded_single_quote(self):
+        self.assertEqual(_yaml_scalar("it's: x"), "'it''s: x'")
+
+    def test_yaml_scalar_escapes_backslash(self):
+        self.assertEqual(_yaml_scalar("a\\b c#"), "'a\\\\b c#'")
+
+    def test_yaml_scalar_newline_is_quoted(self):
+        self.assertEqual(_yaml_scalar("a\nb"), "'a\nb'")
+
+    def test_yaml_scalar_empty_string_is_two_quotes(self):
+        self.assertEqual(_yaml_scalar(""), "''")
+
+    def test_yaml_scalar_reserved_word_is_quoted_exactly(self):
+        self.assertEqual(_yaml_scalar("null"), "'null'")
+
+    def test_needs_quoting_empty_string(self):
+        self.assertTrue(_needs_quoting(""))
+
+    def test_needs_quoting_trailing_whitespace(self):
+        self.assertTrue(_needs_quoting("trailing "))
+        self.assertTrue(_needs_quoting("trailing\t"))
+
+    def test_needs_quoting_reserved_words_only_when_exact(self):
+        self.assertTrue(_needs_quoting("off"))
+        self.assertFalse(_needs_quoting("offer"))
+
+    def test_extract_options_parser_with_only_help_and_positional(self):
+        parser = argparse.ArgumentParser(prog="p")
+        parser.add_argument("target")
+        self.assertEqual(_extract_options(parser), [])
+
+    def test_build_schema_yaml_domain_matching_nothing_has_no_subcommands(self):
+        parser = _make_parser_with_subs()
+        result = build_schema_yaml(parser, domain="nonexistent-domain")
+        self.assertNotIn("labels", result)
+        self.assertNotIn("status", result)
+        self.assertIn("subcommands: []", result)
+
 
 if __name__ == "__main__":
     unittest.main()
