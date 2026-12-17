@@ -83,6 +83,32 @@ class ParseSizeTests(unittest.TestCase):
         self.assertEqual(parse_size("100GB"), 100 * 1024**3)
 
 
+class ParseSizeSadPathTests(unittest.TestCase):
+    def test_parse_size_non_numeric_raises_value_error(self):
+        with self.assertRaises(ValueError):
+            parse_size("abc")
+
+    def test_parse_size_empty_string_raises_value_error(self):
+        with self.assertRaises(ValueError):
+            parse_size("")
+
+    def test_parse_size_unknown_unit_raises_value_error(self):
+        with self.assertRaises(ValueError):
+            parse_size("5X")
+
+    def test_parse_size_negative_with_unit_raises_value_error(self):
+        with self.assertRaises(ValueError):
+            parse_size("-5K")
+
+    def test_parse_size_malformed_decimal_raises_value_error(self):
+        with self.assertRaises(ValueError):
+            parse_size("1.5.2K")
+
+    def test_parse_size_infinity_raises_overflow_error(self):
+        with self.assertRaises(OverflowError):
+            parse_size("inf")
+
+
 class ParseDurationTests(unittest.TestCase):
     def test_empty_returns_none(self):
         self.assertIsNone(parse_duration(""))
@@ -211,6 +237,23 @@ class DumpOutputTests(TempDirMixin, unittest.TestCase):
         with open(out_path) as f:
             loaded = json.load(f)
         self.assertEqual(loaded, data)
+
+
+class DumpOutputSadPathTests(TempDirMixin, unittest.TestCase):
+    def test_dump_output_unserializable_json_raises_type_error(self):
+        out_path = os.path.join(self.tmpdir, "bad.json")
+        with self.assertRaises(TypeError):
+            dump_output({"key": object()}, out_path)
+        self.assertFalse(os.path.exists(out_path))
+
+    def test_dump_output_parent_is_file_raises_os_error(self):
+        blocker = os.path.join(self.tmpdir, "blocker")
+        with open(blocker, "w") as f:
+            f.write("x")
+        out_path = os.path.join(blocker, "sub", "output.json")
+        with self.assertRaises(OSError):
+            dump_output({"key": "value"}, out_path)
+        self.assertTrue(os.path.isfile(blocker))
 
 
 if __name__ == "__main__":
