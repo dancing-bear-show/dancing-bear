@@ -6,9 +6,9 @@ import copy
 import os
 import tempfile
 import unittest
+import unittest.mock as mock
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 from claims.config import ENV_CONFIG, load_config, resolve_config_path
 from core.cli_errors import ConfigError

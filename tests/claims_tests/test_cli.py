@@ -6,7 +6,7 @@ import contextlib
 import io
 import json
 import unittest
-from unittest import mock
+import unittest.mock as mock
 
 import openpyxl
 
