@@ -13,6 +13,7 @@ import os
 import stat
 import tempfile
 import unittest
+from dataclasses import FrozenInstanceError
 from unittest.mock import patch
 
 from core.process import RC_NOT_FOUND, RC_TIMEOUT, CompletedRun, run_binary
@@ -179,7 +180,7 @@ class TimeoutOutputDecodingTests(unittest.TestCase):
 class CompletedRunTests(unittest.TestCase):
     def test_is_frozen(self):
         res = CompletedRun(stdout="", stderr="", returncode=0)
-        with self.assertRaises(Exception):
+        with self.assertRaises(FrozenInstanceError):
             res.returncode = 1
 
     def test_sentinel_properties_are_exclusive(self):

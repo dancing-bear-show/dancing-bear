@@ -214,7 +214,7 @@ class FiltersSyncProcessorTests(unittest.TestCase):
         producer = FiltersSyncProducer(fake_client, dry_run=False)
         producer.produce(envelope)
 
-        created = [f for f in fake_client.created_filters]
+        created = list(fake_client.created_filters)
         self.assertTrue(
             any(
                 "CATEGORY_PROMOTIONS" in (f.get("action", {}).get("addLabelIds") or [])

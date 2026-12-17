@@ -358,7 +358,7 @@ class OutlookDeriveConsumerMatrixTests(TempDirMixin, TestCase):
         so a regression is immediately locatable without reading a full traceback.
         """
         for values in itertools.product((0, 1), repeat=6):
-            cell = dict(zip(_AXES, values))
+            cell = dict(zip(_AXES, values, strict=True))
             add, remove_inbox, marker, authored, archive_flag, move_flag = values
             with self.subTest(**cell):
                 label = " ".join(f"{k}={v}" for k, v in cell.items())
@@ -445,7 +445,7 @@ class OutlookMatrixTeethProofTests(OutlookDeriveConsumerMatrixTests):
 
         with patch(patch_target, replacement):
             for values in itertools.product((0, 1), repeat=6):
-                cell = dict(zip(_AXES, values))
+                cell = dict(zip(_AXES, values, strict=True))
                 add, remove_inbox, marker, authored, archive_flag, move_flag = values
                 label = " ".join(f"{k}={v}" for k, v in cell.items())
                 unified = _build_unified_filter(add, remove_inbox, marker, authored)

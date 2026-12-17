@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import unittest
 import unittest.mock as mock
+from itertools import pairwise
 from typing import Any
 
 from core.gh_cli import GhCLI, GhError, field_args
@@ -687,9 +688,7 @@ class TestReplyAndResolve(unittest.TestCase):
         reply_to_thread(gh, "T", "@/etc/passwd")
         call = fake.graphql_calls("addPullRequestReviewThreadReply")[0]
         self.assertEqual(call.fields["body"], ("-f", "@/etc/passwd"))
-        self.assertNotIn(
-            "-F", [a for a, b in zip(call.argv, call.argv[1:]) if b.startswith("body=")]
-        )
+        self.assertNotIn("-F", [a for a, b in pairwise(call.argv) if b.startswith("body=")])
 
     def test_good_reply_then_verified_resolve(self):
         gh, fake = _mutation_gh(_GOOD_REPLY, _GOOD_RESOLVE)
