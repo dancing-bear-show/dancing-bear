@@ -75,7 +75,10 @@ installs, no network. Never flatten a PDF.
    `ignore:`, using the prefix form for families.
 6. Mark `required` only for fields the form itself requires, with the reason in a
    YAML comment.
-7. Set per-field font sizes from widget width.
+7. Set per-field font sizes from widget width. The starter spec's `max_len` is
+   already the largest that fits at its font; raising it needs a smaller font
+   (preflight refuses it otherwise). Keep the starter value unless the form
+   states a lower limit.
 8. When asked, also emit a fill-file skeleton: keys only, empty values.
 9. Run `./bin/forms preflight <spec>`. Fix and repeat until clean, or until every
    remaining warning is explained in the result file.
