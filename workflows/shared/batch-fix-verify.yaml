@@ -13,10 +13,19 @@
 # Intent: run tests once after all fixes are batched; do not run after each
 # individual change. If the first run is red, read the failures, apply a
 # minimal targeted fix, and re-run once (max 1 retry). If still red, mark
-# stage failed and write failure details to validation/fixes-verified.json.
+# stage failed and write failure details to {workspace}/validation/fixes-verified.json.
+#
+# BASELINE FAILURES: when {workspace}/outputs/branch.json has
+# "baseline_failing_tests" (the failure headers of the suite on the clean base,
+# recorded by the includer), a failing run is tolerated only under the SUITE
+# VERDICT rule embedded in the stage below: a run with no `Ran N tests` line, a
+# crash or a failure count that does not match its headers is RED, never green.
+# Without branch.json, any run that is not green by that rule is red.
+# The suite run is LONG (about 6 minutes): run it with run_in_background and
+# raise the orchestrator's completion wait for this stage accordingly.
 fragment: true
 name: batch-fix-verify
-version: "1.0"
+version: "1.3"
 description: >
   Shared batch-fix verification fragment. Runs the test suite once after all
   code changes are applied, with a single targeted retry if the first run fails.
@@ -40,36 +49,79 @@ stages:
     description: >
       Run {test_cmd} once after all preceding fixes have been applied.
       Do not re-run tests during the fix stage — this stage owns the test run.
+      If {workspace}/outputs/concerns-final.md exists, read it before editing
+      anything and write defensively against every concern in it that applies.
+
+      LONG COMMAND (about 6 minutes): run {test_cmd} with
+      `run_in_background: true`, never in the foreground, and wait for it with
+      the Monitor tool (an until-loop on the exit-code file); use
+      `timeout: 600000` in the foreground only if background runs are
+      unavailable. Redirect with
+      `> {workspace}/validation/fixes-verify-N.log 2>&1; echo "$?" > {workspace}/validation/fixes-verify-N-exit.txt`
+      and judge each run ONLY with the verdict script below (LOG that log,
+      EXIT_CODE the contents of the exit-code file, BASE_JSON
+      {workspace}/outputs/branch.json if it exists and has
+      "baseline_failing_tests", else `-`):
+
+      SUITE VERDICT (canonical text, identical wherever a stage judges a test run). Judge a run
+      with this script and nothing else, never by eye:
+      ./bin/py -I -c 'import sys,re,json;t=open(sys.argv[1],errors="replace").read().splitlines();b=set(json.load(open(sys.argv[3])).get("baseline_failing_tests",[])) if sys.argv[3]!="-" else set();ran=[int(m.group(1)) for m in map(lambda l:re.match("Ran ([0-9]+) test",l),t) if m];st=[l for l in t if re.match("(OK|FAILED)( |$)",l)];hd=[m.group(0) for m in map(lambda l:re.match("(FAIL|ERROR|UNEXPECTED SUCCESS): [^ ]+ [(][A-Za-z0-9_.]+[)]",l),t) if m];last=st[-1] if st else "";cnt=dict((k.strip(),int(v)) for k,v in re.findall("([a-z ]+)=([0-9]+)",last));n=sum(cnt.get(k,0) for k in ("failures","errors","unexpected successes"));new=sorted(set(hd)-b);ok=bool(ran) and ran[-1]>0;g=ok and last.startswith("OK") and sys.argv[2]=="0";acc=ok and last.startswith("FAILED") and n>0 and len(hd)==n;g2=acc and not new;why="green" if g else "baseline-only failures" if g2 else "no Ran N tests line" if not ok else "new or unparsed failure, count mismatch, or exit code mismatch";json.dump(dict(green=bool(g or g2),reason=why,ran=ran[-1] if ran else 0,failing=sorted(set(hd)),new=new,accounted=bool(acc)),sys.stdout)' LOG EXIT_CODE BASE_JSON
+      It prints JSON with green, reason, ran, failing (every failure header), new (headers not in
+      the baseline) and accounted (a Ran line is present and the failure headers match the failure
+      count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file
+      means the run failed, never 0), and BASE_JSON is outputs/branch.json, or - when there is
+      none (then every failure header is new). A run is green only if (a) a `Ran N tests` line
+      exists with N > 0, AND (b) the final status line starts with `OK`, AND (c) the exit code is
+      0 - OR, when (b) or (c) fails, every failure header in the log is in branch.json
+      baseline_failing_tests AND the number of headers equals the failure count on the `FAILED
+      (failures=X, errors=Y, unexpected successes=Z)` line. A failure header is exactly a line
+      matching `^(FAIL|ERROR|UNEXPECTED SUCCESS): TEST (ID)`; never grep a bare `^ERROR` or
+      `FAIL:`, since a CLI stderr line such as `ERROR: layout must be a list` is not a failure.
+      Anything else (no Ran line, a crash, a count mismatch, an unparsed failure, an UNEXPECTED
+      SUCCESS outside the baseline) is red.
+
+      A run is GREEN exactly when the verdict's "green" is true. Otherwise it
+      is RED and "failures" lists the verdict's "new" headers (all of them
+      when there is no baseline list; when "new" is empty, the "reason").
 
       Step 1 — initial test run:
         {test_cmd}
 
-        If the run exits 0: write validation/fixes-verified.json with
-          {"tests_green": true, "retry_count": 0}
+        If the run is GREEN: write {workspace}/validation/fixes-verified.json with
+          {"tests_green": true, "retry_count": 0, "files_touched": []}
         and stop — the stage is done.
 
       Step 2 — targeted fix (only if Step 1 fails):
-        Read the full pytest output to identify which test file(s) are failing
+        Read the full test output ({test_cmd} runs stdlib unittest, not pytest) to identify which test file(s) are failing
         and why. Read the corresponding source file(s) to understand the breakage.
-        Apply a minimal targeted fix — do not refactor unrelated code.
+        Apply a minimal targeted fix — do not refactor unrelated code. Do NOT
+        edit anything under tests/ unless the failure is a defect in that test
+        itself (never weaken or delete an assertion to make a test pass); say
+        so in a "test_edit_reason" field if you did. Record every repo-relative
+        path you edited (no :line suffixes) in "files_touched".
 
       Step 3 — single retry:
         Re-run {test_cmd} once more (this is the only allowed retry).
 
-        If exit 0: write validation/fixes-verified.json with
-          {"tests_green": true, "retry_count": 1}
+        If GREEN: write {workspace}/validation/fixes-verified.json with
+          {"tests_green": true, "retry_count": 1, "files_touched": ["<path>", ...]}
         and stop.
 
-        If still failing: write validation/fixes-verified.json with
-          {"tests_green": false, "retry_count": 1, "failures": ["<test-id>: <brief reason>", ...]}
+        If still failing: write {workspace}/validation/fixes-verified.json with
+          {"tests_green": false, "retry_count": 1, "files_touched": ["<path>", ...], "failures": ["<test-id>: <brief reason>", ...]}
         and exit non-zero so the workflow marks this stage failed.
 
       Do NOT run ruff, mypy, or any other linter in this stage — test-only.
     agent:
       role: code-writer
       model: sonnet
-      tools: [Read, Edit, Bash]
+      tools: [Read, Edit, Write, Bash]
       access: read-write
+    outputs:
+      - name: fixes-verified
+        mode: generate
+        description: >
+          Run the test command once, apply at most one targeted fix and one retry on failure, and write validation/fixes-verified.json with tests_green and files_touched.
     required: true
     writes_to:
       - validation/fixes-verified.json

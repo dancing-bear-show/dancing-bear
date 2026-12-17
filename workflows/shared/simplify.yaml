@@ -13,10 +13,11 @@
 #   test_cmd   — e.g. './bin/py -m unittest discover -s tests/workflow_tests -t . -q'  (named for context only;
 #                the verify stage that follows this one owns the actual test run)
 #
-# Output: {workspace}/validation/simplify-notes.md
+# Output: {workspace}/validation/simplify-notes.md and
+#         {workspace}/validation/simplify-files.json (files_touched manifest)
 fragment: true
 name: simplify
-version: "1.0"
+version: "1.2"
 description: >
   Shared simplify fragment. Reviews all changed files for over-engineering,
   duplication, and unnecessary abstraction, then applies targeted edits.
@@ -54,17 +55,31 @@ stages:
       Make targeted edits only. Do not refactor passing tests — test
       refactoring is out of scope.
 
+      If {workspace}/outputs/concerns-final.md exists, read it first and keep
+      every edit consistent with the concerns in it that apply.
+
       Do not run tests after individual changes — the verify/recheck stage
       that follows this one runs {test_cmd} once after all changes in the
       group are applied.
 
       Write a brief summary of what was simplified (or "no simplifications
-      needed") to {workspace}/validation/simplify-notes.md.
+      needed") to {workspace}/validation/simplify-notes.md. End it with a
+      "Files touched" section listing, one per line, every repo-relative path
+      you created or edited (including any new shared-helper module), with no
+      ":line" suffixes, and write the same paths as {"files_touched": ["..."]}
+      to {workspace}/validation/simplify-files.json. Downstream commit stages
+      build their claimed set from this manifest.
     agent:
       role: code-writer
       model: sonnet
-      tools: [Read, Edit, Bash]
+      tools: [Read, Edit, Write, Bash]
       access: read-write
+    outputs:
+      - name: simplify-notes
+        mode: generate
+        description: >
+          Apply targeted simplifications to the changed files and write validation/simplify-notes.md and validation/simplify-files.json listing every file touched.
     required: true
     writes_to:
       - validation/simplify-notes.md
+      - validation/simplify-files.json

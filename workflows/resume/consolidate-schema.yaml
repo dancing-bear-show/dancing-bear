@@ -80,6 +80,8 @@
 #   merge-worktrees             (execute — land isolated commits; without this
 #     |                          every verification below measures unchanged code)
 #     |
+#   write-changed-files         (gather — context/changed-files.json scope)
+#     |
 #   cov-* [fragment]            (expand-coverage — close gaps to {min_coverage})
 #     |
 #   cr-validate-code [fragment] (review against concerns/ guides)
@@ -153,6 +155,12 @@ trigger:
           comment explaining the intent.
         - No test whose only assertion is that a module imports.
         - PII: no real resume data written under tests/ or any tracked path.
+  # The coverage fragment puts these on shell command lines. A trailing slash
+  # is optional: the fragment's commands accept both spellings.
+  param_rules:
+    source_root: '(src)(/[A-Za-z0-9_]+)*/?'
+    test_path: '(tests)(/[A-Za-z0-9_]+)*/?'
+    min_coverage: '[1-9][0-9]?|100'
 
 workspace_dir: "{out_dir}"
 
@@ -160,12 +168,15 @@ include:
   # Coverage expansion on the schema half — closes gaps rather than only
   # asserting them. Runs after the e2e test lands so it sees the true picture.
   # Injects: cov-identify-gaps -> cov-expand-coverage-files -> cov-verify-coverage
-  # Depends on merge-worktrees, NOT test-e2e-data: these stages are not
+  # This workflow has no outputs/branch.json, so the fragment falls back to its
+  # whole-file threshold policy and applies no baseline-failure tolerance.
+  # Depends on write-changed-files (which follows merge-worktrees), NOT
+  # test-e2e-data: these stages are not
   # isolated, so before the merge they would measure the unmodified parent tree.
   - path: workflows/shared/expand-coverage.yaml
     prefix: cov
-    depends_on: [merge-worktrees]
-    reads_from: [merge-worktrees, test-e2e-data, test-schema]
+    depends_on: [write-changed-files]
+    reads_from: [write-changed-files, merge-worktrees, test-e2e-data, test-schema]
 
   # Single-pass code review against the canonical guides in concerns/.
   # Chosen over code-review-swarm deliberately: the swarm needs a pr_number and
@@ -882,6 +893,56 @@ stages:
     required: true
     writes_to:
       - "outputs/merge-report.md"
+
+  # ==========================================================================
+  # Stage 7c: write-changed-files — scope contract for the coverage fragment
+  # ==========================================================================
+  #
+  # The coverage fragment measures exactly the files listed in
+  # {workspace}/context/changed-files.json when it exists, which matches what
+  # verify-schema claims ("coverage on new/changed files"). Without it the
+  # fragment falls back to every file under src/resume/.
+  - name: write-changed-files
+    kind: gather
+    depends_on: [merge-worktrees]
+    reads_from: [merge-worktrees]
+    description: >
+      Record the files this run changed, after the merge has landed them
+      (so the changes are COMMITTED, not in the working tree).
+
+      Find the base: first refresh the ref with `git fetch origin main` (a
+      read-only network call; if it fails because you are offline, continue and
+      say so in your reply - a stale origin/main widens the coverage targets),
+      then run `git merge-base HEAD origin/main`; if origin/main does not
+      exist, use `git merge-base HEAD main`. Write the NUL-delimited list
+      of changed paths to a file by redirect, never onto a command line
+      (--no-renames so a moved file lists both its old and new path):
+
+        git diff --no-color --no-ext-diff --name-only -z --no-renames --diff-filter=d <base>..HEAD > {workspace}/outputs/changed.z
+        git ls-files -z --others --exclude-standard >> {workspace}/outputs/changed.z
+
+      Convert it to JSON with the repo interpreter (isolated):
+
+        ./bin/py -I -c 'import sys,json;print(json.dumps(sorted(set(p for p in open(sys.argv[1],"rb").read().decode("utf-8","surrogateescape").split(chr(0)) if p and "__pycache__" not in p and not p.endswith(".pyc")))))' {workspace}/outputs/changed.z > {workspace}/outputs/changed-list.json
+
+      Write {workspace}/context/changed-files.json:
+        {"files": ["<paths under src/resume/ or tests/resume_tests/>"],
+          "other_files": ["<every other changed path>"]}
+      If "files" is empty, FAIL: the merge landed nothing under src/resume/ or
+      tests/resume_tests/.
+    agent:
+      role: researcher
+      model: sonnet
+      tools: [Read, Bash, Write]
+      access: read-write
+    outputs:
+      - name: changed-files
+        mode: generate
+        description: >
+          List the files changed since the merge-base and write context/changed-files.json with files and other_files.
+    required: true
+    writes_to:
+      - "context/changed-files.json"
 
   # ==========================================================================
   # Stage 8: verify-schema — suite, lint, coverage, ratio

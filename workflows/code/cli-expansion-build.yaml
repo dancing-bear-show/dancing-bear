@@ -1,0 +1,2329 @@
+# Build ONE CLI expansion per run, selected by the `feature` param.
+#
+# Run four times - once per feature - for four branches / four PRs, each from
+# a FRESH branch cut from origin/main (one worktree or branch per feature).
+# prepare-branch FAILS if the branch already has commits ahead of origin/main,
+# so a second run on top of the first run's commits is refused. Nothing is
+# pushed and no PR is opened: the run ends at a human gate on a local branch
+# whose work is already committed locally, ready for workflows/code/open-pr.yaml.
+# prepare-branch needs network access (git fetch origin main) and runs the full
+# suite once on the clean base, so start it online and expect a few minutes.
+#
+# Invocation. Run it through the /workflow skill, which spawns an agent per
+# stage (the --params flag is repeatable):
+#
+#   | feature            | source_root      | test_path                  |
+#   |--------------------|------------------|----------------------------|
+#   | telemetry-insights | src/telemetry/   | tests/telemetry_tests/     |
+#   | google-publish     | src/             | tests/                     |
+#   | whatsapp-expand    | src/whatsapp/    | tests/whatsapp_tests/      |
+#   | gcal-parity        | src/calendars/   | tests/calendars_tests/     |
+#
+#   /workflow --workflow workflows/code/cli-expansion-build.yaml --execute \
+#     --params feature=telemetry-insights \
+#     --params source_root=src/telemetry/ \
+#     --params test_path=tests/telemetry_tests/
+#
+# `./bin/workflow run ... --execute` is NOT a way to run this: it stubs every
+# fragment stage that has no generate/template output as a success (including
+# the plan-critic human gate), so it is dry-run / plan only. Use
+# `./bin/workflow compile` or `run` without --execute to inspect the DAG.
+#
+# Optional: --params reference_repo=/abs/path/to/a/sibling/repo to give the
+# prior-art survey a read-only reference to consult. Code found there is
+# rewritten in this repo's idioms; it is never copied or imported.
+#
+# DAG:
+#   prepare-branch
+#     -> load-feature-spec          (spec.json; verifies every named file/symbol)
+#     -> select-concerns            (context/concerns.json + outputs/concerns.md)
+#     -> survey-prior-art           (REUSE BEFORE BUILD)
+#     -> design                     (design.md + design.json, 3 disjoint file sets)
+#     -> [pc-*]                     (plan-critic fragment: validate -> critic ->
+#                                    validate-critique -> consolidate ->
+#                                    human-gate -> revise)
+#     -> sync-design                (re-derive design.json if the plan was revised)
+#     -> refresh-concerns           (re-select guides over the final design's paths)
+#     -> implement-core | implement-cli | implement-tests   (parallel)
+#     -> integration-review         (execute: findings only, never edits code)
+#     -> fix-integration            (owns every integration fix)
+#     -> [s-simplify]               (simplify fragment)
+#     -> green-suite                (ruff autofix, then make test; fixes new failures, max 2
+#                                    cycles; FAILS if still red - before any coverage work)
+#     -> write-changed-files        (context/changed-files.json: the scope contract)
+#     -> [cov-*]                    (expand-coverage fragment, min_coverage;
+#                                    new files whole-file, modified files on
+#                                    their changed lines)
+#     -> coverage-gate              (FAILS on a shortfall, a new test failure
+#                                    or an unmeasured changed file)
+#     -> checkpoint-commit          (LOCAL commit; local review diffs committed code)
+#     -> [review-*]                 (code-review-swarm fragment, local mode)
+#     -> fix-review-findings
+#     -> [fix-verify-fixes]         (batch-fix-verify fragment, make test)
+#     -> commit-review-fixes        (second LOCAL commit)
+#     -> re-review-fixes            (second look at the fix commit + rejected findings)
+#     -> verify -> human-gate
+#
+# green-suite is written inline, not as a second include of
+# workflows/shared/batch-fix-verify.yaml: a second include compiles, but both
+# instances write validation/fixes-verified.json, so the later one overwrites
+# the earlier one's files_touched and the commit claimed-set silently loses it.
+#
+# POLICIES (the stage prompts carry the text; this is the index).
+#  - Baseline: prepare-branch runs `make test` once on the clean base and records
+#    the failure headers in branch.json "baseline_failing_tests". Every later
+#    test stage treats only NEW failures as failures. A baseline run with no
+#    `Ran N tests` line fails prepare-branch.
+#  - Suite verdict: ONE rule, below, judges every test run (prepare-branch,
+#    green-suite, both coverage runs, coverage-gate, verify, batch-fix-verify).
+#    A new failure is re-run once on its own ids; a pass on retry is reported as
+#    flaky at the human gate instead of failing the run.
+#  - Coverage: NEW files must meet {min_coverage}% whole-file; MODIFIED files must
+#    meet it on their changed lines only. A file is excluded_by_config only if
+#    it matches a .coveragerc omit pattern AND coverage did not report it; a file
+#    coverage did report is measured normally, whatever the pattern says.
+#  - Lint/format: scoped to the changed .py files (bin/ruff-resolve.sh on a
+#    NUL-delimited list), not the repo-wide RUFF_PATHS, so a dirty .py outside
+#    this run's change can neither fail nor be rewritten by it. green-suite,
+#    checkpoint-commit and commit-review-fixes run `check --fix` then `format`
+#    on that list BEFORE the check, so an unsorted import cannot halt the run.
+#  - Failure sentinel: before a stage FAILs it writes every file in its
+#    writes_to (JSON files {"failed": true, "reason": "..."}, text files one line
+#    "FAILED: <reason>") so the orchestrator's completion wait does not stall on
+#    a missing file; it then FAILs the stage.
+#  - Long commands: every full-suite and coverage run uses `run_in_background: true`,
+#    writes its exit code to a file, and is awaited with the Monitor tool; a
+#    missing exit-code file means failed. The 600000 timeout is a foreground
+#    fallback only (a coverage run measured 1.3-1.4x the ~6 minute plain suite,
+#    so about 8 minutes, too close to it). The orchestrator's completion wait for
+#    prepare-branch, green-suite, cov-identify-gaps, cov-verify-coverage and
+#    fix-verify-fixes must be raised above the 300 s default: expect 6-9 minutes
+#    per stage (green-suite up to three suite runs) and re-arm the wait on expiry.
+#  - CLAIMED SET (one definition, embedded verbatim in checkpoint-commit,
+#    commit-review-fixes and verify): the union of files_touched/files_written of
+#    the three manifests, fixes-applied.json, validation/simplify-files.json,
+#    validation/green-suite.json, outputs/coverage/files-touched.json,
+#    review-fixes.json and validation/fixes-verified.json; plus every path in
+#    design.json core_files, cli_files, test_files and shared_files and each
+#    migrations call-site entry (":line" stripped). It is built from stage
+#    manifests and the design only, NEVER from git status/diff output or from
+#    context/changed-files.json (which is the observed git status itself, so
+#    claiming it would make the guard a tautology).
+#
+# Workspace paths: design.md lives at {workspace}/outputs/design.md. The
+# plan-critic fragment is handed the workspace-relative plan_file
+# "outputs/design.md" (the engine rejects an absolute plan_file); that always
+# means the workspace copy, and a bare `outputs/design.md` in the repo is a
+# stray file (the changed-set parser drops repo-root outputs/ so it is never
+# committed).
+#
+# CHANGED-SET PARSER (canonical copy). write-changed-files, green-suite,
+# checkpoint-commit and commit-review-fixes each embed this EXACT inline script
+# and run it as
+#   git status --porcelain=v1 -z --untracked-files=all > STATUS.z
+#   ./bin/py -I -c '<script>' STATUS.z WORKSPACE BASELINE_PATHS_JSON_OR_DASH > OUT.json
+# so rename handling and baseline subtraction are identical in all stages.
+# prepare-branch (baseline argument "-") and integration-review embed it too. The
+# script:
+#   import sys,os,json;it=iter(open(sys.argv[1],"rb").read().split(b"\0"));ws=os.path.relpath(sys.argv[2]).rstrip("/")+"/";base=set(json.load(open(sys.argv[3]))["paths"]) if sys.argv[3]!="-" else set();ents=[];[ents.extend([e[3:]]+([n] if b"R" in e[:2] else [])) for e in it if len(e)>3 for n in [next(it,b"") if e[0:1] in b"RC" or e[1:2] in b"RC" else b""]];ents=[x.decode("utf-8","surrogateescape") for x in ents];keep=sorted(set(p for p in ents if "__pycache__" not in p and not p.endswith(".pyc") and not p.startswith(("out/","outputs/",ws)) and p not in base));json.dump(dict(paths=keep),sys.stdout)
+# A test pins that all six stage copies and this header copy stay byte-identical.
+#
+# SUITE VERDICT (canonical copy; the stage copies are byte-identical, pinned by a
+# test). Stages run this script over the log instead of eyeballing it:
+#
+# SUITE VERDICT (canonical text, identical wherever a stage judges a test run). Judge a run
+# with this script and nothing else, never by eye:
+# ./bin/py -I -c 'import sys,re,json;t=open(sys.argv[1],errors="replace").read().splitlines();b=set(json.load(open(sys.argv[3])).get("baseline_failing_tests",[])) if sys.argv[3]!="-" else set();ran=[int(m.group(1)) for m in map(lambda l:re.match("Ran ([0-9]+) test",l),t) if m];st=[l for l in t if re.match("(OK|FAILED)( |$)",l)];hd=[m.group(0) for m in map(lambda l:re.match("(FAIL|ERROR|UNEXPECTED SUCCESS): [^ ]+ [(][A-Za-z0-9_.]+[)]",l),t) if m];last=st[-1] if st else "";cnt=dict((k.strip(),int(v)) for k,v in re.findall("([a-z ]+)=([0-9]+)",last));n=sum(cnt.get(k,0) for k in ("failures","errors","unexpected successes"));new=sorted(set(hd)-b);ok=bool(ran) and ran[-1]>0;g=ok and last.startswith("OK") and sys.argv[2]=="0";acc=ok and last.startswith("FAILED") and n>0 and len(hd)==n;g2=acc and not new;why="green" if g else "baseline-only failures" if g2 else "no Ran N tests line" if not ok else "new or unparsed failure, count mismatch, or exit code mismatch";json.dump(dict(green=bool(g or g2),reason=why,ran=ran[-1] if ran else 0,failing=sorted(set(hd)),new=new,accounted=bool(acc)),sys.stdout)' LOG EXIT_CODE BASE_JSON
+# It prints JSON with green, reason, ran, failing (every failure header), new (headers not in
+# the baseline) and accounted (a Ran line is present and the failure headers match the failure
+# count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file
+# means the run failed, never 0), and BASE_JSON is outputs/branch.json, or - when there is
+# none (then every failure header is new). A run is green only if (a) a `Ran N tests` line
+# exists with N > 0, AND (b) the final status line starts with `OK`, AND (c) the exit code is
+# 0 - OR, when (b) or (c) fails, every failure header in the log is in branch.json
+# baseline_failing_tests AND the number of headers equals the failure count on the `FAILED
+# (failures=X, errors=Y, unexpected successes=Z)` line. A failure header is exactly a line
+# matching `^(FAIL|ERROR|UNEXPECTED SUCCESS): TEST (ID)`; never grep a bare `^ERROR` or
+# `FAIL:`, since a CLI stderr line such as `ERROR: layout must be a list` is not a failure.
+# Anything else (no Ran line, a crash, a count mismatch, an unparsed failure, an UNEXPECTED
+# SUCCESS outside the baseline) is red.
+#
+# KNOWN LIMITATIONS (documented, not implemented):
+#  - A `git mv` of a legacy file counts as a NEW file for coverage, so the moved
+#    file is held to whole-file coverage rather than changed-lines.
+#  - The plan-critic fragment still tells pc-revise to write a bare repo-relative
+#    path; sync-design moves a stray <repo>/outputs/design.md as the workaround.
+#
+# Git discipline: only prepare-branch may rename the branch, and only
+# checkpoint-commit / commit-review-fixes may commit (locally, files named
+# explicitly, never git add -A or git add .). No stage pushes, merges, opens a
+# PR, or touches main.
+
+name: cli-expansion-build
+version: "1.0"
+description: >
+  Build one CLI expansion on the current feature branch. The feature param
+  selects a fixed spec (telemetry-insights, google-publish, whatsapp-expand or
+  gcal-parity) that is embedded in load-feature-spec; every file and symbol the
+  spec names as already existing is verified before it is trusted, and a stale
+  reference fails the run loudly.
+
+  Structure follows workflows/domains/implement-gap.yaml: REUSE BEFORE BUILD
+  survey, a design partitioned into three disjoint file sets, an adversarial
+  critique behind a human gate (the shared plan-critic fragment), three
+  parallel implementation stages, a signature-consistency integration review,
+  and a fix pass. It then adds what a feature-sized change needs: concern
+  guides selected from the planned file paths and fed to every writing stage,
+  simplification, a coverage gate on exactly the changed files, a local
+  checkpoint commit, a local adversarial code-review swarm over that commit,
+  a fix pass over its findings, a final full verification, and a human gate.
+
+  The code-review swarm runs in local mode, which diffs
+  merge-base(origin/main)..HEAD - COMMITTED changes only. That is why
+  checkpoint-commit exists: without it the review would see an empty diff.
+  The swarm's own human-gate and post-comments stages are skipped in local
+  mode, so the only gates in this run are the plan-critic gate and the final
+  one. Nothing is pushed; after the final gate the user runs
+  workflows/code/open-pr.yaml.
+
+metadata:
+  author: dancing-bear
+  created: "2026-12-17"
+
+trigger:
+  source: manual
+  params:
+    feature: ""            # telemetry-insights | google-publish | whatsapp-expand | gcal-parity (required)
+    source_root: ""        # per the table above; consumed by the coverage fragment
+    test_path: ""          # per the table above; consumed by the coverage and simplify fragments
+    min_coverage: "80"     # coverage gate on the changed files
+    pr_size: "large"       # explicit on purpose: absent would inherit the swarm's "small" default
+    local: "true"          # code-review-swarm local mode: no GitHub access
+    pr_number: ""          # unused in local mode; declared so the swarm's shell text is rule-validated
+    run_qlty: "true"       # set "false" to skip qlty in verify (CI-only environments)
+    test_cmd: "make test"  # consumed by the batch-fix-verify and simplify fragments
+    reference_repo: ""     # OPTIONAL absolute path of a sibling repo; read-only prior-art reference
+    # Declared here, not under include.params: fragments share the parent's
+    # param namespace and include.params is not wired to substitution.
+    # The engine requires a workspace-relative path here (no absolute path or
+    # {workspace}); the file of record is {workspace}/outputs/design.md.
+    plan_file: "outputs/design.md"
+    critic_focus: >
+      Focus on whether the design reuses what the survey found instead of
+      rebuilding it, whether the three file sets are genuinely disjoint, whether
+      the feature keeps ONE config or data model rather than forking a second,
+      whether write paths default to plan or dry-run and read-only sources are
+      opened read-only, and whether any command duplicates one the CLI already
+      has. Challenge any claim that is asserted rather than shown in the code.
+  # Enforced by the engine at compile time, BEFORE any {param} is substituted.
+  # feature is an allowlist, and `required` rejects a blank or absent value
+  # (a rule alone is only applied to non-blank values). The path params are held to a repo-relative charset with no
+  # `..`, quote, `$`, backtick, `;`, `|`, `&`, `<`, `>`, brace or whitespace;
+  # reference_repo is an absolute path under the same charset.
+  required: [feature, source_root, test_path]
+  param_rules:
+    feature: '(telemetry-insights|google-publish|whatsapp-expand|gcal-parity)'
+    source_root: '(src/)([A-Za-z0-9_]+/)*'
+    test_path: '(tests/)([A-Za-z0-9_]+/)*'
+    min_coverage: '[1-9][0-9]?|100'
+    pr_size: 'small|large'
+    local: 'true'
+    pr_number: '([0-9]{1,7})?'
+    run_qlty: 'true|false'
+    test_cmd: 'make test'
+    reference_repo: '((?!.*\.\.)/[A-Za-z0-9_./@+~-]+)?'
+
+workspace_dir: "{work_dir}/cli-expansion-build"
+
+include:
+  # Adversarial critique of the design, with its own human gate and revision.
+  # Injects: pc-validate -> pc-critic -> pc-validate-critique -> pc-consolidate
+  #          -> pc-human-gate -> pc-revise
+  # The critic reads {workspace}/context/concerns.json (written by
+  # select-concerns) to pick its concern guides from the real planned paths.
+  - path: workflows/shared/plan-critic.yaml
+    prefix: pc
+    depends_on: [design]
+    reads_from: [design, select-concerns, survey-prior-art]
+
+  # Simplification pass after integration fixes. Injects: s-simplify
+  - path: workflows/shared/simplify.yaml
+    prefix: s
+    depends_on: [fix-integration]
+    reads_from: [design, implement-core, implement-cli, implement-tests, fix-integration, refresh-concerns]
+
+  # Coverage gate on exactly the changed files (scope contract:
+  # context/changed-files.json from write-changed-files). The fragment reads
+  # outputs/branch.json (baseline_head, baseline_failing_tests) and
+  # outputs/concerns-final.md from the workspace.
+  # Injects: cov-identify-gaps -> cov-expand-coverage-files -> cov-verify-coverage
+  - path: workflows/shared/expand-coverage.yaml
+    prefix: cov
+    depends_on: [write-changed-files]
+    reads_from: [write-changed-files, design, fix-integration, s-simplify, prepare-branch, refresh-concerns]
+
+  # Local adversarial review of the committed branch. local="true" skips the
+  # fragment's human-gate and post-comments stages (their `when` is
+  # '"{local}" does not contain "true"'); findings stay in the workspace.
+  # Injects review-fetch-pr-context ... review-consolidate,
+  # review-fact-check-findings, plus the (skipped) review-human-gate and
+  # review-post-comments.
+  - path: workflows/shared/code-review-swarm.yaml
+    prefix: review
+    depends_on: [checkpoint-commit]
+    reads_from: [checkpoint-commit, design]
+
+  # One test run after all review fixes, with a single targeted retry.
+  # Injects: fix-verify-fixes
+  - path: workflows/shared/batch-fix-verify.yaml
+    prefix: fix
+    depends_on: [fix-review-findings]
+    reads_from: [fix-review-findings, prepare-branch, refresh-concerns]
+
+stages:
+
+  # ===========================================================================
+  # S0: Prepare the branch - refuse main, normalise the name, record a baseline
+  # ===========================================================================
+
+  - name: prepare-branch
+    kind: gather
+    depends_on: []
+    description: >
+      Establish the branch this run builds on and record its baseline.
+      This is the ONLY stage allowed to rename a branch, and the rename in
+      Step 6 is the only git write it may perform. It runs before anything
+      else, so every FAIL below leaves the branch untouched.
+
+      FAIL SENTINEL: before you FAIL this stage at any step, write every file
+      in its writes_to (outputs/branch.json gets {"failed": true, "reason":
+      "<why>"}; the other two get one line "FAILED: <why>"), then FAIL.
+
+      Step 1 - read the branch: run `git branch --show-current`. If the
+      output is empty (detached HEAD) or is "main", FAIL the stage with a
+      plain message: this workflow never builds on main.
+
+      Step 2 - baseline paths. Record the raw status and its parsed paths:
+
+      CHANGED-SET PARSER (the canonical copy is in this file's header;
+      run these two commands exactly, never improvise a parser):
+        git status --porcelain=v1 -z --untracked-files=all > "{workspace}/outputs/status-base.z"
+        ./bin/py -I -c 'import sys,os,json;it=iter(open(sys.argv[1],"rb").read().split(b"\0"));ws=os.path.relpath(sys.argv[2]).rstrip("/")+"/";base=set(json.load(open(sys.argv[3]))["paths"]) if sys.argv[3]!="-" else set();ents=[];[ents.extend([e[3:]]+([n] if b"R" in e[:2] else [])) for e in it if len(e)>3 for n in [next(it,b"") if e[0:1] in b"RC" or e[1:2] in b"RC" else b""]];ents=[x.decode("utf-8","surrogateescape") for x in ents];keep=sorted(set(p for p in ents if "__pycache__" not in p and not p.endswith(".pyc") and not p.startswith(("out/","outputs/",ws)) and p not in base));json.dump(dict(paths=keep),sys.stdout)' "{workspace}/outputs/status-base.z" "{workspace}" "-" > "{workspace}/outputs/changed-paths-base.json"
+      The result is {"paths": [...]}: every modified, added or untracked
+      path; a rename contributes BOTH its new and its old path (the old path is
+      a deletion that must be checked and staged too); __pycache__, .pyc,
+      out/, outputs/ and workspace paths are dropped. Read that JSON file as
+      data; never paste a path onto a command line.
+
+      Copy {workspace}/outputs/status-base.z to
+      {workspace}/outputs/baseline-status.z and
+      {workspace}/outputs/changed-paths-base.json to
+      {workspace}/outputs/baseline-paths.json. If ANY path is under src/,
+      tests/ or bin/, FAIL: the tree must be clean there so the changed-file
+      set of this run is unambiguous. Other paths (docs/, workflows/, root
+      files) are recorded in the baseline and tolerated; they are excluded
+      from every later changed set, and the scoped lint/format of
+      checkpoint-commit never touches them.
+
+      Step 3 - confirm the review base. This needs network access. Run
+      `git fetch origin main` (the one permitted network read; it only updates
+      refs/remotes/origin/main). If it fails, FAIL with the error. Then run
+      `git rev-parse --verify origin/main`; if that fails, FAIL: the local
+      code-review swarm diffs merge-base(origin/main)..HEAD and would
+      otherwise review nothing.
+
+      Step 4 - refuse a stacked branch. Run
+      `git rev-list --count origin/main..HEAD`. If the count is not 0, FAIL
+      with the count and the output of `git log --oneline origin/main..HEAD`:
+      this branch already carries commits, so a feature built here would stack
+      on them and the review and commit scope checks would see two features.
+      Start from a fresh branch cut from origin/main instead.
+
+      Step 5 - record the anchors. baseline_head is `git rev-parse HEAD` and
+      merge_base is `git merge-base origin/main HEAD`. After Step 4 they MUST be
+      equal; if not, FAIL. Every later scope check compares against
+      baseline_head, never against a live origin/main.
+
+      Step 6 - baseline test run, so later stages can tell a failure this run
+      introduced from one that was already there. LONG COMMAND (about 6
+      minutes): run it with `run_in_background: true`, never in the foreground
+      (the 120 s default Bash timeout kills a foreground call before the exit
+      code is recorded), and wait with the Monitor tool (an until-loop on the
+      exit-code file). Use `timeout: 600000` in the foreground only if
+      background runs are unavailable:
+        make test > "{workspace}/outputs/baseline-test.log" 2>&1; echo "$?" > "{workspace}/outputs/baseline-test-exit.txt"
+      Then judge it:
+
+      SUITE VERDICT (canonical text, identical wherever a stage judges a test run). Judge a run
+      with this script and nothing else, never by eye:
+      ./bin/py -I -c 'import sys,re,json;t=open(sys.argv[1],errors="replace").read().splitlines();b=set(json.load(open(sys.argv[3])).get("baseline_failing_tests",[])) if sys.argv[3]!="-" else set();ran=[int(m.group(1)) for m in map(lambda l:re.match("Ran ([0-9]+) test",l),t) if m];st=[l for l in t if re.match("(OK|FAILED)( |$)",l)];hd=[m.group(0) for m in map(lambda l:re.match("(FAIL|ERROR|UNEXPECTED SUCCESS): [^ ]+ [(][A-Za-z0-9_.]+[)]",l),t) if m];last=st[-1] if st else "";cnt=dict((k.strip(),int(v)) for k,v in re.findall("([a-z ]+)=([0-9]+)",last));n=sum(cnt.get(k,0) for k in ("failures","errors","unexpected successes"));new=sorted(set(hd)-b);ok=bool(ran) and ran[-1]>0;g=ok and last.startswith("OK") and sys.argv[2]=="0";acc=ok and last.startswith("FAILED") and n>0 and len(hd)==n;g2=acc and not new;why="green" if g else "baseline-only failures" if g2 else "no Ran N tests line" if not ok else "new or unparsed failure, count mismatch, or exit code mismatch";json.dump(dict(green=bool(g or g2),reason=why,ran=ran[-1] if ran else 0,failing=sorted(set(hd)),new=new,accounted=bool(acc)),sys.stdout)' LOG EXIT_CODE BASE_JSON
+      It prints JSON with green, reason, ran, failing (every failure header), new (headers not in
+      the baseline) and accounted (a Ran line is present and the failure headers match the failure
+      count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file
+      means the run failed, never 0), and BASE_JSON is outputs/branch.json, or - when there is
+      none (then every failure header is new). A run is green only if (a) a `Ran N tests` line
+      exists with N > 0, AND (b) the final status line starts with `OK`, AND (c) the exit code is
+      0 - OR, when (b) or (c) fails, every failure header in the log is in branch.json
+      baseline_failing_tests AND the number of headers equals the failure count on the `FAILED
+      (failures=X, errors=Y, unexpected successes=Z)` line. A failure header is exactly a line
+      matching `^(FAIL|ERROR|UNEXPECTED SUCCESS): TEST (ID)`; never grep a bare `^ERROR` or
+      `FAIL:`, since a CLI stderr line such as `ERROR: layout must be a list` is not a failure.
+      Anything else (no Ran line, a crash, a count mismatch, an unparsed failure, an UNEXPECTED
+      SUCCESS outside the baseline) is red.
+
+      Run it with LOG {workspace}/outputs/baseline-test.log, EXIT_CODE the
+      contents of baseline-test-exit.txt and BASE_JSON `-`. If "ran" is 0 the
+      suite did not run (a `make venv` race): re-run once, then FAIL. Do NOT
+      fail on a red baseline: record the script's "failing" list as
+      "baseline_failing_tests" and "ran" as "baseline_tests_ran". Later
+      stages treat only failures NOT in that list as theirs.
+
+      Step 7 - normalise the name, only now that every check above passed. If
+      the branch name starts with "worktree-" (an ephemeral agent-worktree
+      name), rename it:
+        git branch -m feat/cli-{feature}
+      First confirm no branch named feat/cli-{feature} already exists
+      (`git rev-parse --verify --quiet refs/heads/feat/cli-{feature}`
+      must print nothing); if it exists, FAIL rather than overwrite it. Any
+      other branch name is kept as-is.
+
+      Write {workspace}/outputs/branch.json:
+        {"branch": "<name after any rename>",
+          "renamed_from": "<old name or null>",
+          "baseline_head": "<git rev-parse HEAD>",
+          "merge_base": "<git merge-base origin/main HEAD>",
+          "baseline_tests_ran": <"ran" from the verdict script>,
+          "baseline_failing_tests": ["FAIL: test_x (pkg.mod.Class.test_x)"]}
+      Each <...> value is the output of the command named beside it.
+
+      Besides the single `git branch -m` of Step 7 and the `git fetch origin
+      main` of Step 3, you may run read-only git commands only (and `make
+      test` in Step 6). You must NOT run: git push, git merge, git rebase,
+      git reset --hard, git clean, git checkout of a different branch,
+      git commit, git add, gh pr create / ./bin/github pr create, or
+      gh pr merge.
+    agent:
+      role: researcher
+      model: sonnet
+      tools:
+        - Read
+        - Bash
+        - Write
+      access: read-write
+    outputs:
+      - name: branch
+        mode: generate
+        description: >
+          Refuse main and any branch ahead of origin/main, record baseline status, baseline_head, merge-base and the baseline failing tests, rename a worktree-* branch to feat/cli-{feature}, write branch.json.
+    required: true
+    writes_to:
+      - outputs/branch.json
+      - outputs/baseline-status.z
+      - outputs/baseline-paths.json
+
+  # ===========================================================================
+  # S1: Load the feature spec - verify every existing reference before trusting it
+  # ===========================================================================
+
+  - name: load-feature-spec
+    kind: gather
+    depends_on: [prepare-branch]
+    reads_from: [prepare-branch]
+    description: >
+      Resolve the single unit of work this run builds and verify its
+      premises. A spec is a proposal written earlier, not ground truth:
+      files get renamed and commands get added between the time a spec is
+      written and the time it runs.
+
+      Step 1 - select the spec below whose key equals "{feature}" and
+      check that source_root "{source_root}" and test_path "{test_path}"
+      match the invocation-table row for it. A mismatch FAILS the stage.
+
+      Step 2 - verify every "Existing references to verify" entry for
+      that feature. Use Glob/Grep/Read for files and symbols, and run
+      `./bin/<cli> <subcommand> --help` where the entry names a command
+      listing (exit code 0 and the named subcommands present). Record each
+      as {"ref": "...", "kind": "file|symbol|command", "exists": true|false,
+      "evidence": "<path:line or command output line>"}.
+
+      Step 3 - verify the NEW files the spec implies do not already exist.
+      A new file path that already exists is recorded under
+      "already_exists" for design to relocate or extend, never overwrite.
+
+      STALE REFERENCE RULE: if ANY existing reference is missing, FAIL the
+      stage listing every missing reference. Do not guess a replacement,
+      do not continue, do not write a spec that papers over it. The point
+      of this stage is to fail loudly when the spec has gone stale.
+
+      FAIL SENTINEL: before you FAIL (stale reference, table mismatch), write
+      {workspace}/outputs/spec.json as {"failed": true, "reason": "<why>",
+      "missing": ["<each missing reference>"]} - a failure marker, not a spec
+      - then FAIL.
+
+      Step 4 - write {workspace}/outputs/spec.json:
+        {"feature": "{feature}",
+          "source_root": "{source_root}",
+          "test_path": "{test_path}",
+          "summary": "<one paragraph restating the spec>",
+          "commands": ["<each command and flag the spec requires>"],
+          "constraints": ["<each constraint, verbatim intent>"],
+          "design_obligations": ["<each 'design must justify or implement' item>"],
+          "references": [ ...the Step 2 records... ],
+          "already_exists": [],
+          "planned_paths": ["<existing files to modify + new files to create, repo-relative>"],
+          "cli_binaries": ["<every ./bin entry point this feature touches>"]}
+      planned_paths must use only the characters A-Z a-z 0-9 _ . / -; it
+      feeds select-concerns as DATA. Every <...> value is something you
+      derive from the selected spec and the code you just read.
+
+      FEATURE SPECS - select the one whose key equals "{feature}". Ignore the
+      other three.
+
+      Invocation table (source_root and test_path MUST match the row for the
+      selected feature, or fail the stage naming the mismatch):
+        telemetry-insights  source_root src/telemetry/  test_path tests/telemetry_tests/
+        google-publish      source_root src/            test_path tests/
+        whatsapp-expand     source_root src/whatsapp/   test_path tests/whatsapp_tests/
+        gcal-parity         source_root src/calendars/  test_path tests/calendars_tests/
+
+      Feature telemetry-insights:
+        Context: `telemetry otel` ALREADY has anomalies, compare, clusters,
+        tools and prompts - do not duplicate them. src/telemetry/blame.py
+        (BlameEngine) and src/telemetry/tips.py (TipsEngine) exist but are
+        only used by the TUI (src/telemetry/tui/_app.py, _stats.py).
+        Build: top-level `telemetry blame` (cost attribution by tool, repo or
+        workflow; flags --days, --by, --format) and `telemetry tips` (flags
+        --days, --limit, --format), reusing BlameEngine and TipsEngine
+        unchanged where possible; plus `telemetry compare --by period|model
+        --days N` over transcript data. Design must either justify
+        `telemetry compare` as distinct from `telemetry otel compare`
+        (session-vs-session) or implement it by extending that command.
+        Constraint: rich and textual must not be required by any of these
+        commands (only `telemetry live` needs textual).
+        Existing references to verify: src/telemetry/blame.py class
+        BlameEngine; src/telemetry/tips.py class TipsEngine;
+        src/telemetry/tui/_app.py; src/telemetry/tui/_stats.py;
+        src/telemetry/cli.py; src/telemetry/otel/ (directory); and that
+        `./bin/telemetry otel --help` lists anomalies, compare, clusters,
+        tools, prompts.
+
+      Feature google-publish:
+        Build: `--publish google [--folder-id ID] [--update FILE_ID]` on
+        `slides generate` and `sheets generate`, and an upload option for
+        `diagrams render` output. Build on src/drive/ (client.py, auth.py):
+        reuse its client; add EXPLICIT convert-on-upload (pptx to Google
+        Slides, xlsx to Google Sheets, via the target mimeType) because drive
+        does not convert by default; support update-in-place by file id.
+        Google imports are lazy. Tests use a fake drive client; no network.
+        Existing references to verify: src/drive/client.py; src/drive/auth.py;
+        src/drive/cli.py; src/slides/cli.py with a generate subcommand;
+        src/sheets/cli.py with a generate subcommand; src/diagrams/cli.py with
+        a render subcommand.
+
+      Feature whatsapp-expand:
+        Context: src/whatsapp/ today has only `search`. Build `threads` (list
+        chats: name, message count, last activity); `export --chat --since
+        --until --format md|json|csv` writing via
+        core.paths.output_dir("whatsapp"); `attachments --chat --since
+        [--extract-to DIR]` (list or copy media, NEVER modify the source);
+        `summarize --chat --since [--no-llm]` that enqueues a job to the
+        existing local Qwen worker handler (src/worker/qwen.py,
+        src/worker/handlers.py) and falls back to deterministic stats-only
+        output (counts, top participants, activity by day) when Qwen/Ollama
+        is unavailable or --no-llm is given. Open ChatStorage read-only
+        (sqlite `mode=ro` URI). Tests use synthetic sqlite fixtures only: no
+        real chat data anywhere in the repo; outputs land outside the
+        checkout.
+        Existing references to verify: src/whatsapp/ (package, with its
+        existing search command); src/worker/qwen.py; src/worker/handlers.py;
+        core.paths.output_dir in src/core/paths.py.
+
+      Feature gcal-parity:
+        Context: the Google Calendar side is scan-only today; Outlook has add,
+        add-from-config, add-recurring, dedup, verify-from-config and
+        remove-from-config (src/calendars/outlook/commands.py). Build
+        `calendar google add`, `add-recurring`, `add-from-config`,
+        `verify-from-config`, `dedup`, and `free-busy` for BOTH `google` and
+        `outlook`. Reuse src/calendars/google_calendar_service.py,
+        src/calendars/importer/google_provider.py and the existing plan-config
+        model the Outlook commands use: ONE config model, no fork. Plan /
+        dry-run by default, `--apply` to write. Tests use fake services.
+        Existing references to verify: src/calendars/google_calendar_service.py;
+        src/calendars/importer/google_provider.py;
+        src/calendars/outlook/commands.py; and that `./bin/calendar outlook
+        --help` lists add, add-recurring, add-from-config, dedup,
+        verify-from-config, remove-from-config.
+    agent:
+      role: researcher
+      model: sonnet
+      tools:
+        - Read
+        - Glob
+        - Grep
+        - Bash
+        - Write
+      access: read-write
+    outputs:
+      - name: spec
+        mode: generate
+        description: >
+          Select the spec for {feature}, verify every named existing file, symbol and command, fail on any stale reference, and write spec.json.
+    required: true
+    writes_to:
+      - outputs/spec.json
+
+  # ===========================================================================
+  # S2: Select concerns - guides drive plan-critic and every writing stage
+  # ===========================================================================
+
+  - name: select-concerns
+    kind: gather
+    depends_on: [load-feature-spec]
+    reads_from: [load-feature-spec]
+    description: >
+      Select the concern guides relevant to the files this feature will
+      touch, using the canonical selector (rules live in
+      concerns/selection.yaml; do not restate them).
+
+      Step 1 - write the paths file. Read spec.json "planned_paths". Using
+      the Write tool, write one path per line to
+      {workspace}/outputs/concerns-paths.txt. These paths are DATA: never
+      place one on a command line, in an echo, or in a heredoc. If
+      planned_paths is non-empty but the file would be empty, FAIL - an
+      empty paths file silently selects the default guide set. If any path
+      contains a character outside A-Z a-z 0-9 _ . / -, FAIL.
+
+      FAIL SENTINEL (applies to every FAIL in this stage): first write every
+      file in this stage's writes_to - context/concerns.json as {"failed":
+      true, "reason": "<why>"} and the other two as one line "FAILED: <why>" -
+      then FAIL.
+
+      Step 2 - run the selector:
+        ./bin/workflow select-concerns --paths-file "{workspace}/outputs/concerns-paths.txt" --task-type feature --format json
+      A non-zero exit fails this stage. Write its JSON output verbatim to
+      {workspace}/context/concerns.json - the plan-critic fragment reads
+      exactly that path to choose its guides.
+
+      Step 3 - build the hint sheet. For each guide in the JSON "guides"
+      array read concerns/<that file> and extract every ### concern block:
+      id, severity, one-line check, and trigger. Keep at most 25 concerns,
+      critical first, always keeping every critical one whose trigger could
+      match a planned path. Write {workspace}/outputs/concerns.md as a
+      compact table: | id | severity | check | applies to |.
+      This is the PRE-design sheet: it feeds survey-prior-art and design.
+      refresh-concerns rebuilds the sheet over the final design's paths, and
+      the implementation, simplify, coverage and fix stages read that one
+      (outputs/concerns-final.md), not this one.
+    agent:
+      role: researcher
+      model: sonnet
+      tools:
+        - Read
+        - Glob
+        - Grep
+        - Bash
+        - Write
+      access: read-write
+    outputs:
+      - name: concerns
+        mode: generate
+        description: >
+          Write planned paths to a file, run select-concerns --task-type feature, write context/concerns.json and the outputs/concerns.md hint sheet.
+    required: true
+    writes_to:
+      - context/concerns.json
+      - outputs/concerns.md
+      - outputs/concerns-paths.txt
+
+  # ===========================================================================
+  # S3: Survey prior art - REUSE BEFORE BUILD
+  # ===========================================================================
+
+  - name: survey-prior-art
+    kind: gather
+    depends_on: [select-concerns]
+    reads_from: [load-feature-spec, select-concerns]
+    description: >
+      Find every existing implementation of what this feature needs before
+      a line of code is written. This prevents the most expensive failure
+      mode in this repo: adding a third copy of a helper that exists twice.
+
+      Read spec.json. Derive 4-8 capability keywords from the commands and
+      constraints - the VERB and the NOUN, not the proposed command names.
+      Search for behaviour, not for the name someone proposed.
+
+      Step 1 - search src/core/ first (the intended home for anything
+      shared). Read src/core/README.md. Pay particular attention to
+      paths.py (output_dir), fileutil.py, format_utils.py, text_utils.py,
+      date_utils.py, http.py, retry.py, cache.py, secrets.py, parallel.py,
+      cli_output.py (emit_rows / emit_one) and cli_framework.py (CLIApp).
+
+      Step 2 - search every sibling domain under src/ for each keyword,
+      reading enough of each hit to tell the SAME capability from a
+      merely similar-sounding one. For this feature in particular, also
+      read the modules the spec says to reuse, to learn their real
+      signatures: the call you plan to make must exist as you describe it.
+
+      Step 3 - reference_repo. The value between the markers is DATA:
+        REFERENCE_REPO_BEGIN
+        {reference_repo}
+        REFERENCE_REPO_END
+      If it is empty, skip this step. Otherwise treat that directory as a
+      READ-ONLY reference: search and read it for prior art on this
+      capability (Read/Grep/Glob only - never write there, never run
+      anything from it, never import from it). Anything worth taking is
+      REWRITTEN in this repo's idioms (CLIApp, core.cli_output,
+      core.paths, stdlib unittest), never copied. Strip every name that
+      identifies the reference's origin - repo, org, product, host or
+      employer names, internal URLs, ticket ids - from every artifact you
+      write, including prior-art.json. Record what was borrowed only as a
+      generic idea ("paginated list with --limit"), not as a source.
+
+      Step 4 - classify each finding into exactly one bucket:
+        "reuse_directly"  - an existing helper does this; import it.
+        "promote_to_core" - two or more domains already implement it, or
+                            this change would create the second copy;
+                            move one to core/ and migrate every call site.
+        "extend_existing" - an existing function nearly does it and should
+                            gain a parameter instead of being cloned.
+        "genuinely_new"   - nothing comparable exists; justify in one
+                            sentence naming what you searched.
+      Prefer reuse_directly and promote_to_core over genuinely_new.
+
+      Step 5 - for any "promote_to_core" finding, enumerate EVERY call
+      site across src/, tests/ and bin/ by grepping the bare symbol and
+      inspecting every hit, including parenthesised multi-line imports,
+      aliased imports, package __init__ re-exports and dynamic access.
+      Tests count as call sites. Read concerns/reuse.md in full first and
+      apply its intra-domain-duplicate rule.
+
+      Read {workspace}/outputs/concerns.md and note any concern that
+      changes a classification.
+
+      DATA RULES - every stage: never open a real WhatsApp ChatStorage.sqlite
+      or any real personal data (not even to learn a schema - build synthetic
+      fixtures from the spec); never run a command with --publish or --apply
+      against a real profile or service; never use a real credentials.ini
+      profile; tests and probes use fakes and synthetic fixtures only.
+
+      Write {workspace}/outputs/prior-art.json:
+        {"keywords": ["..."],
+          "findings": [
+            {"capability": "...", "bucket": "reuse_directly",
+              "existing_symbol": "core.paths.output_dir",
+              "existing_path": "src/core/paths.py",
+              "evidence": "what you read that proves it does this",
+              "action": "import it | promote to core/ and migrate | extend | none"}],
+          "migrations_required": [
+            {"symbol": "...", "from": "src/x/y.py", "to": "src/core/z.py",
+              "call_sites": ["src/a/b.py:12", "tests/c/d.py:44", "bin/e:7"]}],
+          "genuinely_new": ["only what nothing else provides"],
+          "reference_repo_used": true}
+    agent:
+      role: researcher
+      model: sonnet
+      tools:
+        - Read
+        - Grep
+        - Glob
+        - Write
+      access: read-write
+    outputs:
+      - name: prior-art
+        mode: generate
+        description: >
+          Search core/ and every sibling domain (and the optional read-only reference) for the feature's capabilities, classify each finding, enumerate all call sites for any promotion, and write prior-art.json.
+    required: true
+    writes_to:
+      - outputs/prior-art.json
+
+  # ===========================================================================
+  # S4: Design - a concrete plan that folds in prior art
+  # ===========================================================================
+
+  - name: design
+    kind: execute
+    depends_on: [survey-prior-art]
+    reads_from: [load-feature-spec, select-concerns, survey-prior-art]
+    description: >
+      Turn spec.json and prior-art.json into a concrete implementation
+      plan. Read both, plus {workspace}/outputs/concerns.md.
+
+      The plan MUST honour prior-art.json:
+        - Every "reuse_directly" finding becomes an import in the plan,
+          never a new implementation. State the exact import line.
+        - Every "promote_to_core" finding becomes an explicit migration:
+          which file moves to core/ and the full call-site list, updated
+          atomically with NO re-export facade or compatibility wrapper.
+        - Every "extend_existing" finding extends the named function.
+        - Only "genuinely_new" items may be written from scratch.
+      Writing something the survey classified as reusable is a defect the
+      plan-critic stage will reject.
+
+      Read the target CLI files and match their EXISTING conventions
+      exactly: how subcommands are registered, the real handler signature,
+      how output is emitted. Do not introduce a second pattern into a file
+      that already has one. Read src/core/cli_framework.py for the real
+      CLIApp contract and src/core/cli_output.py for emit_rows / emit_one.
+
+      Answer every item in spec.json "design_obligations" explicitly in
+      design.md under its own heading (for example, whether a new command
+      is distinct from an existing one or extends it, and why).
+
+      Honour the spec constraints as design decisions, not afterthoughts:
+      plan/dry-run defaults for anything that writes, read-only opens for
+      read-only sources, lazy optional imports, outputs through
+      core.paths.output_dir, no network or real data in tests.
+
+      Partition the work into three DISJOINT file sets:
+        core_files - new/edited modules under src/ (incl. any core/ move)
+        cli_files  - the CLI layer and any bin/ wrapper
+        test_files - everything under tests/
+      A file appears in exactly one set.
+
+      SHARED-FILE RULE. A package __init__.py, a shared registry, or an
+      existing CLI file that needs both a handler and its registration is
+      needed by more than one stage by nature. Assign each to EXACTLY ONE
+      owning stage, state in that file's entry every change the other
+      stages need made to it, and list it in "shared_files" with its
+      owner. Non-owning stages must not touch it.
+
+      MIGRATION RULE. A promote_to_core migration spans src/, tests/ and
+      bin/. implement-core owns the symbol's new home and every call site
+      under src/ and bin/; implement-tests owns every call site under
+      tests/. Record the split in "migrations" as {"symbol", "from", "to",
+      "call_sites_src", "call_sites_tests"}. If a migration is too
+      entangled to split, say so in design.md and plan it as a sequential
+      follow-up rather than forcing it through the parallel stages.
+
+      Concerns: for each concern id in concerns.md that applies, name the
+      file and the specific design choice that addresses it, in
+      "concerns_plan". Implementation stages are held to this.
+
+      Write {workspace}/outputs/design.md (human-readable plan, and the
+      document the plan-critic stage reads and may revise) and
+      {workspace}/outputs/design.json:
+        {"feature": "{feature}",
+          "domain": "...",
+          "reuse_plan": [{"import": "from core.paths import output_dir", "instead_of": "hand-rolled path builder"}],
+          "migrations": [{"symbol": "...", "from": "...", "to": "...", "call_sites_src": ["..."], "call_sites_tests": ["..."]}],
+          "core_files": [{"path": "...", "purpose": "...", "signatures": ["..."]}],
+          "cli_files": [{"path": "...", "purpose": "...", "signatures": ["..."]}],
+          "test_files": [{"path": "...", "covers": ["..."]}],
+          "shared_files": [{"path": "...", "owner": "core|cli|tests", "changes_for_others": ["..."]}],
+          "concerns_plan": [{"concern_id": "...", "file": "...", "how": "..."}],
+          "public_signatures": ["every signature the three stages must agree on"]}
+
+      public_signatures is the contract between the parallel stages - what
+      integration-review checks them against - so it must be exact and
+      complete.
+
+      design.md is written to {workspace}/outputs/design.md (an absolute
+      workspace path; never a repo-relative outputs/ directory).
+
+      DATA RULES - every stage: never open a real WhatsApp ChatStorage.sqlite
+      or any real personal data (not even to learn a schema - build synthetic
+      fixtures from the spec); never run a command with --publish or --apply
+      against a real profile or service; never use a real credentials.ini
+      profile; tests and probes use fakes and synthetic fixtures only.
+    agent:
+      role: code-writer
+      model: sonnet
+      tools:
+        - Read
+        - Grep
+        - Glob
+        - Write
+      access: read-write
+    outputs:
+      - name: design
+        mode: generate
+        description: >
+          Produce design.md and design.json: a plan that reuses or promotes per prior-art.json, answers every design obligation, matches existing file conventions, and partitions the work into three disjoint file sets with exact shared signatures.
+    required: true
+    writes_to:
+      - outputs/design.md
+      - outputs/design.json
+
+  # ===========================================================================
+  # S5: [pc-*] plan-critic fragment runs here; then sync design.json to the revised plan
+  # ===========================================================================
+
+  - name: sync-design
+    kind: execute
+    depends_on: [pc-revise]
+    reads_from: [design, pc-revise]
+    description: >
+      The plan-critic fragment may have revised {workspace}/outputs/design.md
+      in place after its human gate. design.json is what the three
+      parallel stages and the integration review run against, so it must
+      agree with the plan the human approved.
+
+      FAIL SENTINEL (applies to every FAIL in this stage): first write
+      {workspace}/outputs/design-sync.json as {"failed": true, "reason":
+      "<why>"}, then FAIL.
+
+      Step 1 - read {workspace}/validation/human-decision.json and
+      {workspace}/validation/revisions-applied.md. If the decision is
+      "skip", or no revision row was applied (every row says "Could not
+      apply", or the file is the skip sentinel), write
+      {workspace}/outputs/design-sync.json with {"changed": false,
+      "changes": []} and stop.
+
+      Step 2 - locate the revised plan. pc-revise is told to overwrite a bare
+      relative path "outputs/design.md", and its working directory is the repo
+      root, so the revision may have landed in a stray <repo-root>/outputs/design.md
+      instead of {workspace}/outputs/design.md. Check with `test -f
+      outputs/design.md`. If that stray file exists AND is newer than
+      {workspace}/outputs/design.json (compare with
+      `./bin/py -I -c 'import os,sys;print(os.path.getmtime(sys.argv[1])>os.path.getmtime(sys.argv[2]))' outputs/design.md "{workspace}/outputs/design.json"`;
+      it must print True), it is the revised copy in the wrong place: move it
+      over the workspace copy with `mv outputs/design.md "{workspace}/outputs/design.md"`
+      and record "stray_design_moved": true. This move is the only change
+      this stage may make to design.md.
+
+      Step 3 - assert the revision reached the workspace copy. The revisions
+      are listed in revisions-applied.md as applied. {workspace}/outputs/design.md
+      MUST now be newer than {workspace}/outputs/design.json (same getmtime
+      comparison, workspace copy first; it must print True), and at least one
+      applied revision's text must be findable in it. If not, FAIL: the
+      approved revisions never reached the workspace plan, and syncing design.json
+      from the unrevised design.md would propagate nothing.
+
+      Step 4 - read the revised design.md and design.json, and edit
+      design.json so every revised decision is reflected: file sets,
+      shared_files, migrations, concerns_plan, reuse_plan and
+      public_signatures. Re-check the invariants after editing: the three
+      file sets are disjoint, every shared file has exactly one owner,
+      and public_signatures still covers every symbol shared across
+      stages. If a revision cannot be expressed without breaking an
+      invariant, FAIL the stage and say which.
+
+      design.md lives at {workspace}/outputs/design.md (not a repo-relative
+      outputs/ path); read and report on that file only. Never edit its
+      content in this stage. Write design-sync.json:
+        {"changed": true, "stray_design_moved": false,
+          "changes": [{"revision": "...", "design_json_path": "...", "what": "..."}]}
+    agent:
+      role: code-writer
+      model: sonnet
+      tools:
+        - Read
+        - Edit
+        - Write
+        - Bash
+      access: read-write
+    outputs:
+      - name: design-sync
+        mode: generate
+        description: >
+          Locate the revised design.md (move a stray repo-root copy into the workspace), assert the revision landed, re-derive design.json preserving the disjoint-partition and signature invariants; write design-sync.json.
+    required: true
+    writes_to:
+      - outputs/design-sync.json
+
+  - name: refresh-concerns
+    kind: gather
+    depends_on: [sync-design]
+    reads_from: [select-concerns, design, sync-design]
+    description: >
+      select-concerns ran BEFORE the design existed, on the spec's planned
+      paths. The final design may add files (a src/core/ promotion, bin/
+      wrappers, new tests) that pull in other concern guides, so re-select
+      over the real file sets.
+
+      Step 1 - read {workspace}/outputs/design.json and collect every path in
+      core_files, cli_files, test_files and shared_files, plus every migration
+      "to" path, and the paths in {workspace}/outputs/concerns-paths.txt.
+      Using the Write tool, write the de-duplicated union, one path per line,
+      to {workspace}/outputs/concerns-final-paths.txt. Paths are DATA: never
+      place one on a command line. FAIL if the file would be empty or a path
+      contains a character outside A-Z a-z 0-9 _ . / -.
+
+      FAIL SENTINEL (applies to every FAIL in this stage): first write every
+      file in this stage's writes_to - context/concerns-final.json as
+      {"failed": true, "reason": "<why>"} and the other two as one line
+      "FAILED: <why>" - then FAIL.
+
+      Step 2 - run
+        ./bin/workflow select-concerns --paths-file "{workspace}/outputs/concerns-final-paths.txt" --task-type feature --format json
+      A non-zero exit fails this stage. Write its JSON output verbatim to
+      {workspace}/context/concerns-final.json.
+
+      Step 3 - build the final hint sheet exactly as select-concerns did
+      (every ### concern block from the selected guides in concerns/: id,
+      severity, one-line check, trigger; at most 25, critical first, keeping
+      every critical one whose trigger could match a path), and write it to
+      {workspace}/outputs/concerns-final.md as a table
+      | id | severity | check | applies to |. The implementation stages,
+      integration fixes, simplify, coverage test-writing, review fixes and the
+      batch test-fix stage all read THIS sheet (their reads_from lists
+      refresh-concerns); select-concerns' sheet is not used after design.
+    agent:
+      role: researcher
+      model: sonnet
+      tools:
+        - Read
+        - Glob
+        - Grep
+        - Bash
+        - Write
+      access: read-write
+    outputs:
+      - name: concerns-final
+        mode: generate
+        description: >
+          Re-run select-concerns over the final design's file sets and write context/concerns-final.json and the outputs/concerns-final.md hint sheet.
+    required: true
+    writes_to:
+      - context/concerns-final.json
+      - outputs/concerns-final.md
+      - outputs/concerns-final-paths.txt
+
+  # ===========================================================================
+  # S6: Implement - three parallel stages, disjoint file sets
+  # ===========================================================================
+
+  # raw gh named in a prohibition, not an invocation
+  - name: implement-core
+    kind: execute
+    depends_on: [refresh-concerns]
+    reads_from: [design, survey-prior-art, refresh-concerns, sync-design]
+    description: >
+      Implement ONLY the files listed in design.json "core_files". Do not create
+      or edit any file in cli_files or test_files - two other stages own those and
+      are running concurrently.
+
+      design.json has already been synchronised with the approved plan
+      (sync-design). Treat design.json as the contract and design.md as its
+      rationale.
+
+      Read {workspace}/outputs/concerns-final.md (the hint sheet written by
+      refresh-concerns) before writing anything, and write defensively against every
+      concern in it that applies to the files you touch. Your manifest must list the concern ids you addressed.
+
+      Honour design.json reuse_plan exactly: import what it says to import.
+      Do not write a local helper that duplicates a core/ utility - that is
+      the defect this workflow exists to avoid.
+
+      Apply each migration in design.json "migrations" atomically: move the symbol to
+      its core/ home and update EVERY call site under src/ and bin/ in the same
+      change. Match the conventions of the surrounding code: type hints, docstring
+      style, error handling and import ordering as they appear in the files you
+      touch. Use dataclasses for structured data, not plain dicts.
+
+      symbols must exactly match the relevant entries in design.json
+      public_signatures - integration-review compares them.
+
+      COMMON RULES - every implementation stage follows these:
+        - Dispatch through CLIApp / core.cli_framework; never hand-roll argparse
+          dispatch. Match the target CLI file's existing registration pattern.
+        - Emit output through core.cli_output (emit_rows / emit_one); never
+          hand-format a table or hand-serialize JSON.
+        - Any file output goes through core.paths.output_dir("<domain>") (a relative
+          default path writes into the checkout); read the domain name from
+          design.json.
+        - Help text is terse: one-line descriptions, no prose. Consumers are LLM
+          agents.
+        - No new dependencies. Optional imports (Google APIs, PyYAML, rich, textual)
+          are lazy, inside the function that needs them.
+        - No re-export facades and no backwards-compatible wrappers; update call
+          sites directly.
+        - Tests are stdlib unittest and cover the happy path AND at least one sad
+          path per behaviour.
+        - Do NOT run `make test` or any unittest discovery in this stage: three
+          stages share one tree and one .venv concurrently (concurrent `make
+          test` races `make venv` and can exit 0 without running anything, and
+          it would import the other stages' half-written modules). Check only
+          with `./bin/py -c "import <your module>"` probes. green-suite, the
+          coverage stages and verify own the suite run.
+
+      GIT PROHIBITION - applies to this stage without exception. You may run
+      read-only git commands (status, diff, log, branch --show-current). You must
+      NOT run: git push, git merge, git rebase, git reset --hard, git clean,
+      git checkout of a different branch, git commit, git add, git branch -m,
+      gh pr create / ./bin/github pr create, gh pr merge, or any command that
+      writes to a remote. Only the checkpoint-commit and commit-review-fixes stages
+      may commit, and only the prepare-branch stage may rename the branch. This
+      workflow ends at a human gate on the current branch; publishing is the
+      human's decision, not this stage's. Stay on the branch you started on.
+
+      DATA RULES - every stage: never open a real WhatsApp ChatStorage.sqlite
+      or any real personal data (not even to learn a schema - build synthetic
+      fixtures from the spec); never run a command with --publish or --apply
+      against a real profile or service; never use a real credentials.ini
+      profile; tests and probes use fakes and synthetic fixtures only.
+
+      Write outputs/core-manifest.json:
+        {"files_written": ["..."],
+                  "files_touched": ["every repo-relative path you created or edited, no :line suffixes"],
+                  "symbols": ["exact signatures implemented"],
+                  "imports_reused": ["..."], "migrations_applied": ["..."],
+                  "call_sites_updated": ["..."], "concerns_addressed": ["concern ids"],
+                  "skipped_reason": null}
+    agent:
+      role: code-writer
+      model: sonnet
+      tools:
+        - Read
+        - Grep
+        - Glob
+        - Edit
+        - Write
+        - Bash
+      access: read-write
+    outputs:
+      - name: core-manifest
+        mode: generate
+        description: >
+          Implement design.json core_files, applying reuse imports and any core/ migrations with all call sites updated; write core-manifest.json.
+    required: true
+    writes_to:
+      - outputs/core-manifest.json
+
+  # raw gh named in a prohibition, not an invocation
+  - name: implement-cli
+    kind: execute
+    depends_on: [refresh-concerns]
+    reads_from: [design, survey-prior-art, refresh-concerns, sync-design]
+    description: >
+      Implement ONLY the files listed in design.json "cli_files". Do not create
+      or edit any file in core_files or test_files - two other stages own those and
+      are running concurrently.
+
+      design.json has already been synchronised with the approved plan
+      (sync-design). Treat design.json as the contract and design.md as its
+      rationale.
+
+      Read {workspace}/outputs/concerns-final.md (the hint sheet written by
+      refresh-concerns) before writing anything, and write defensively against every
+      concern in it that applies to the files you touch. Your manifest must list the concern ids you addressed.
+
+      Honour design.json reuse_plan exactly: import what it says to import.
+      Do not write a local helper that duplicates a core/ utility - that is
+      the defect this workflow exists to avoid.
+
+      Call the core symbols exactly as design.json public_signatures declares them.
+      Those modules are being written concurrently, so the signature contract is all
+      you have - do not guess at or redesign it, and do not read the other stage's
+      half-written files.
+
+      For a subcommand on an existing CLI, match that file's EXISTING registration
+      pattern, handler signature and output convention exactly; read the neighbouring
+      subcommands first. For a new CLI entry point, write bin/<name> as a thin wrapper
+      matching two existing bin/ wrappers you read first. Anything that writes
+      defaults to plan / dry-run and needs an explicit flag (such as --apply) to
+      change state.
+
+      COMMON RULES - every implementation stage follows these:
+        - Dispatch through CLIApp / core.cli_framework; never hand-roll argparse
+          dispatch. Match the target CLI file's existing registration pattern.
+        - Emit output through core.cli_output (emit_rows / emit_one); never
+          hand-format a table or hand-serialize JSON.
+        - Any file output goes through core.paths.output_dir("<domain>") (a relative
+          default path writes into the checkout); read the domain name from
+          design.json.
+        - Help text is terse: one-line descriptions, no prose. Consumers are LLM
+          agents.
+        - No new dependencies. Optional imports (Google APIs, PyYAML, rich, textual)
+          are lazy, inside the function that needs them.
+        - No re-export facades and no backwards-compatible wrappers; update call
+          sites directly.
+        - Tests are stdlib unittest and cover the happy path AND at least one sad
+          path per behaviour.
+        - Do NOT run `make test` or any unittest discovery in this stage: three
+          stages share one tree and one .venv concurrently (concurrent `make
+          test` races `make venv` and can exit 0 without running anything, and
+          it would import the other stages' half-written modules). Check only
+          with `./bin/py -c "import <your module>"` probes. green-suite, the
+          coverage stages and verify own the suite run.
+
+      GIT PROHIBITION - applies to this stage without exception. You may run
+      read-only git commands (status, diff, log, branch --show-current). You must
+      NOT run: git push, git merge, git rebase, git reset --hard, git clean,
+      git checkout of a different branch, git commit, git add, git branch -m,
+      gh pr create / ./bin/github pr create, gh pr merge, or any command that
+      writes to a remote. Only the checkpoint-commit and commit-review-fixes stages
+      may commit, and only the prepare-branch stage may rename the branch. This
+      workflow ends at a human gate on the current branch; publishing is the
+      human's decision, not this stage's. Stay on the branch you started on.
+
+      DATA RULES - every stage: never open a real WhatsApp ChatStorage.sqlite
+      or any real personal data (not even to learn a schema - build synthetic
+      fixtures from the spec); never run a command with --publish or --apply
+      against a real profile or service; never use a real credentials.ini
+      profile; tests and probes use fakes and synthetic fixtures only.
+
+      Write outputs/cli-manifest.json:
+        {"files_written": ["..."],
+                  "files_touched": ["every repo-relative path you created or edited, no :line suffixes"],
+                  "subcommands_added": ["..."],
+                  "core_symbols_called": ["exact signatures relied on"],
+                  "concerns_addressed": ["concern ids"], "skipped_reason": null}
+    agent:
+      role: code-writer
+      model: sonnet
+      tools:
+        - Read
+        - Grep
+        - Glob
+        - Edit
+        - Write
+        - Bash
+      access: read-write
+    outputs:
+      - name: cli-manifest
+        mode: generate
+        description: >
+          Implement design.json cli_files against the declared core signatures, matching existing CLI conventions; write cli-manifest.json.
+    required: true
+    writes_to:
+      - outputs/cli-manifest.json
+
+  # raw gh named in a prohibition, not an invocation
+  - name: implement-tests
+    kind: execute
+    depends_on: [refresh-concerns]
+    reads_from: [design, survey-prior-art, refresh-concerns, sync-design]
+    description: >
+      Implement ONLY the files listed in design.json "test_files". Do not create
+      or edit any file in core_files or cli_files - two other stages own those and
+      are running concurrently.
+
+      design.json has already been synchronised with the approved plan
+      (sync-design). Treat design.json as the contract and design.md as its
+      rationale.
+
+      Read {workspace}/outputs/concerns-final.md (the hint sheet written by
+      refresh-concerns) before writing anything, and write defensively against every
+      concern in it that applies to the files you touch. Your manifest must list the concern ids you addressed.
+
+      Honour design.json reuse_plan exactly: import what it says to import.
+      Do not write a local helper that duplicates a core/ utility - that is
+      the defect this workflow exists to avoid.
+
+      Write tests against design.json public_signatures, not against implementation
+      files (which are being written concurrently). Read an existing test module for
+      the target domain first and match its structure, fixtures and helper style; use
+      shared helpers from tests/fixtures.py and tests/fakes/ rather than hand-building
+      API response dicts.
+
+      Every test asserts BEHAVIOUR. Never write a test whose only effect is to import
+      a module and raise the coverage number. For each behaviour in the spec cover the
+      happy path AND at least one sad path (bad input, missing resource, unavailable
+      dependency, refused write). Never write a test that needs network access, real
+      credentials, or real personal data: use fakes and synthetic fixtures, and write
+      any outputs to a temp directory. If the change migrated a symbol to core/, test
+      it at its new home and update tests that referenced the old location.
+
+      COMMON RULES - every implementation stage follows these:
+        - Dispatch through CLIApp / core.cli_framework; never hand-roll argparse
+          dispatch. Match the target CLI file's existing registration pattern.
+        - Emit output through core.cli_output (emit_rows / emit_one); never
+          hand-format a table or hand-serialize JSON.
+        - Any file output goes through core.paths.output_dir("<domain>") (a relative
+          default path writes into the checkout); read the domain name from
+          design.json.
+        - Help text is terse: one-line descriptions, no prose. Consumers are LLM
+          agents.
+        - No new dependencies. Optional imports (Google APIs, PyYAML, rich, textual)
+          are lazy, inside the function that needs them.
+        - No re-export facades and no backwards-compatible wrappers; update call
+          sites directly.
+        - Tests are stdlib unittest and cover the happy path AND at least one sad
+          path per behaviour.
+        - Do NOT run `make test` or any unittest discovery in this stage: three
+          stages share one tree and one .venv concurrently (concurrent `make
+          test` races `make venv` and can exit 0 without running anything, and
+          it would import the other stages' half-written modules). Check only
+          with `./bin/py -c "import <your module>"` probes. green-suite, the
+          coverage stages and verify own the suite run.
+
+      GIT PROHIBITION - applies to this stage without exception. You may run
+      read-only git commands (status, diff, log, branch --show-current). You must
+      NOT run: git push, git merge, git rebase, git reset --hard, git clean,
+      git checkout of a different branch, git commit, git add, git branch -m,
+      gh pr create / ./bin/github pr create, gh pr merge, or any command that
+      writes to a remote. Only the checkpoint-commit and commit-review-fixes stages
+      may commit, and only the prepare-branch stage may rename the branch. This
+      workflow ends at a human gate on the current branch; publishing is the
+      human's decision, not this stage's. Stay on the branch you started on.
+
+      DATA RULES - every stage: never open a real WhatsApp ChatStorage.sqlite
+      or any real personal data (not even to learn a schema - build synthetic
+      fixtures from the spec); never run a command with --publish or --apply
+      against a real profile or service; never use a real credentials.ini
+      profile; tests and probes use fakes and synthetic fixtures only.
+
+      Write outputs/tests-manifest.json:
+        {"files_written": ["..."],
+                  "files_touched": ["every repo-relative path you created or edited, no :line suffixes"],
+                  "test_names": ["..."],
+                  "signatures_under_test": ["..."], "concerns_addressed": ["concern ids"],
+                  "skipped_reason": null}
+    agent:
+      role: tester
+      model: sonnet
+      tools:
+        - Read
+        - Grep
+        - Glob
+        - Edit
+        - Write
+        - Bash
+      access: read-write
+    outputs:
+      - name: tests-manifest
+        mode: generate
+        description: >
+          Implement design.json test_files against the declared public signatures with happy- and sad-path behaviour tests; write tests-manifest.json.
+    required: true
+    writes_to:
+      - outputs/tests-manifest.json
+
+  # ===========================================================================
+  # S7: Integration review - do the three parallel outputs agree?
+  # ===========================================================================
+
+  - name: integration-review
+    kind: execute
+    depends_on: [implement-core, implement-cli, implement-tests]
+    reads_from: [design, implement-core, implement-cli, implement-tests, refresh-concerns]
+    # kind: execute, NOT validate: a validate stage would make the engine spawn
+    # its own correction agents that edit code before fix-integration runs, and
+    # their edits would be unrecorded. This stage only WRITES FINDINGS;
+    # fix-integration owns every fix.
+    description: >
+      Check signature consistency, reuse compliance and spec constraints across
+      the three parallel implementation stages. You are a reviewer: you NEVER
+      edit source, tests or bin files and you never fix anything. You only run
+      read-only checks and write findings; fix-integration reads them and owns
+      every fix. This is the first stage allowed to run import probes, because
+      the writers have finished; the full suite is run later by green-suite.
+
+      Read {workspace}/outputs/design.json, the three manifests
+      ({workspace}/outputs/core-manifest.json, cli-manifest.json,
+      tests-manifest.json), {workspace}/outputs/prior-art.json,
+      {workspace}/outputs/spec.json and {workspace}/outputs/concerns-final.md.
+      Then check each of the following and record one finding per check (plus
+      one per distinct failure):
+
+        1. Every symbol in cli-manifest.json core_symbols_called exists with a matching signature
+          in core-manifest.json symbols - a mismatch means the CLI calls something that was
+          never built
+        2. Every signature in tests-manifest.json signatures_under_test matches an entry in
+          core-manifest.json symbols or cli-manifest.json subcommands_added
+        3. Every signature in design.json public_signatures was actually implemented by one of
+          the three stages - an unimplemented contract entry is a critical finding
+        4. No file appears in more than one manifest's files_written - overlap means two parallel
+          stages wrote the same file and one clobbered the other
+        5. Check the TREE, not just the manifests. Build the changed set with the canonical
+          parser (never plain `git status --porcelain`, which collapses a new package directory
+          into one "?? src/pkg/" entry that no per-file claim can match):
+            git status --porcelain=v1 -z --untracked-files=all > "{workspace}/outputs/status-ir.z"
+            ./bin/py -I -c 'import sys,os,json;it=iter(open(sys.argv[1],"rb").read().split(b"\0"));ws=os.path.relpath(sys.argv[2]).rstrip("/")+"/";base=set(json.load(open(sys.argv[3]))["paths"]) if sys.argv[3]!="-" else set();ents=[];[ents.extend([e[3:]]+([n] if b"R" in e[:2] else [])) for e in it if len(e)>3 for n in [next(it,b"") if e[0:1] in b"RC" or e[1:2] in b"RC" else b""]];ents=[x.decode("utf-8","surrogateescape") for x in ents];keep=sorted(set(p for p in ents if "__pycache__" not in p and not p.endswith(".pyc") and not p.startswith(("out/","outputs/",ws)) and p not in base));json.dump(dict(paths=keep),sys.stdout)' "{workspace}/outputs/status-ir.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/outputs/changed-paths-ir.json"
+          Read that JSON as data. Confirm every path under src/, bin/ or tests/ is claimed by
+          exactly one manifest's files_written or files_touched, or by design.json shared_files (a rename lists
+          both its new and old path; both must be claimed). A file modified in the tree that NO
+          manifest claims is a silent clobber or an out-of-partition write - self-reported
+          manifests cannot detect this, which is why this criterion reads the tree
+          independently. Report each unclaimed file as critical
+        6. Every file in design.json shared_files was written only by its declared owner -
+          cross-check each against the three manifests and report any non-owner that claims it
+          as critical
+        7. For each migration, both halves landed: every path in call_sites_src appears in
+          core-manifest.json call_sites_updated, and every path in call_sites_tests appears in
+          tests-manifest.json files_written
+        8. No implementation reimplements a capability that prior-art.json classified as
+          reuse_directly or extend_existing - grep the new code for hand-rolled equivalents of
+          the core/ helpers named there, and report each as critical
+        9. Independent duplicate sweep - do NOT rely on prior-art.json. For every NEW function
+          and class in the implementation, take its name and its distinctive body tokens and
+          grep them across src/ (excluding the files just written). Report as critical any new
+          symbol whose name already exists elsewhere, and as minor any that looks behaviourally
+          equivalent to an existing helper. This is the backstop against a false negative in
+          survey-prior-art, which searched before the code existed
+        10. No new code hand-rolls a capability core/ already provides: grep the new code for
+          output-path construction not going through core.paths.output_dir, table/JSON
+          formatting not going through core.cli_output emit_rows/emit_one, and argparse dispatch
+          not going through core.cli_framework CLIApp. Report each as critical
+        11. Every call site listed in design.json migrations was actually updated - grep the bare
+          symbol across src, tests and bin and confirm no stale reference to the pre-migration
+          location remains, and that no re-export facade or backwards-compatible wrapper was
+          left behind
+        12. No new third-party dependency was introduced; any optional import (Google APIs,
+          PyYAML, rich, textual) is lazy and inside the function that needs it
+        13. The spec's constraints hold in the code, checked by reading it: read spec.json
+          constraints and design_obligations and confirm each is satisfied by a named file and
+          line (for example read-only opens, plan/dry-run default with an explicit apply flag,
+          output via core.paths.output_dir, no network in tests, no real personal data in
+          fixtures). Report each unmet constraint as critical
+        14. Concern coverage: every concern id in design.json concerns_plan appears in at least
+          one manifest's concerns_addressed, and a spot-check of three of them in the code
+          confirms the stated mitigation is really there. A concern claimed but absent is
+          critical
+        15. Tests are stdlib unittest (no pytest imports), include at least one sad-path test per
+          new behaviour, and none requires network, credentials or real personal data - grep
+          tests for `import pytest`, `requests`, `socket` and for absolute home paths
+        16. All imports in the new code resolve - run `./bin/py -c "import <each new module>"` for
+          each new module and confirm exit code 0. (The full test suite is NOT run here:
+          green-suite owns it, after the fixes and simplification.)
+
+      Write {workspace}/validation/integration-findings.json - ALWAYS, even if
+      every check passes or a command errors - as a JSON array of
+      {"id":"I-001","status":"pass"|"fail","claim":"...","severity":"critical"|"minor"|"info","source":"<file or command>","fix":"..."}.
+      Use lowercase status and severity. A passing check is recorded with
+      status "pass".
+    agent:
+      role: reviewer
+      model: sonnet
+      tools:
+        - Read
+        - Grep
+        - Glob
+        - Bash
+        - Write
+      access: read-write
+    outputs:
+      - name: integration-findings
+        mode: generate
+        description: >
+          Run the read-only cross-stage consistency checks and write validation/integration-findings.json; never edit code.
+    required: true
+    writes_to:
+      - validation/integration-findings.json
+
+  # ===========================================================================
+  # S8: Fix integration findings
+  # ===========================================================================
+
+  # raw gh named in a prohibition, not an invocation
+  - name: fix-integration
+    kind: execute
+    depends_on: [integration-review]
+    reads_from: [design, integration-review, refresh-concerns]
+    description: >
+      Read {workspace}/validation/integration-findings.json and fix every
+      failing finding, starting with the critical ones. Read {workspace}/outputs/concerns-final.md (the hint sheet written by
+      refresh-concerns) before writing anything, and write defensively against every
+      concern in it that applies to the files you touch.
+
+      Match status and severity CASE-INSENSITIVELY: a finding is failing if
+      status.lower() is "fail" or "failed". The upstream stage is told to
+      emit lowercase, but the engine's own findings template uses
+      "PASS|FAIL|WARN", so both occur and a case-sensitive match silently
+      skips half of them. Treat a failing finding with no severity as
+      critical.
+
+      Fix the defect, not the symptom. If the CLI calls a signature the
+      core stage did not implement, decide from design.json which side is
+      wrong and correct that side - do not add a shim to paper over the
+      mismatch. If a finding says new code reimplements an existing helper,
+      delete the reimplementation and import the existing one. If a
+      migration call site was missed, update it.
+
+      Do not rewrite anything that passed. Do not expand scope. After
+      fixing, re-verify each finding by re-running the check named in its
+      "source" field.
+
+      GIT PROHIBITION - applies to this stage without exception. You may run
+      read-only git commands (status, diff, log, branch --show-current). You must
+      NOT run: git push, git merge, git rebase, git reset --hard, git clean,
+      git checkout of a different branch, git commit, git add, git branch -m,
+      gh pr create / ./bin/github pr create, gh pr merge, or any command that
+      writes to a remote. Only the checkpoint-commit and commit-review-fixes stages
+      may commit, and only the prepare-branch stage may rename the branch. This
+      workflow ends at a human gate on the current branch; publishing is the
+      human's decision, not this stage's. Stay on the branch you started on.
+
+      DATA RULES - every stage: never open a real WhatsApp ChatStorage.sqlite
+      or any real personal data (not even to learn a schema - build synthetic
+      fixtures from the spec); never run a command with --publish or --apply
+      against a real profile or service; never use a real credentials.ini
+      profile; tests and probes use fakes and synthetic fixtures only.
+
+      Write {workspace}/outputs/fixes-applied.json:
+        {"fixed": [{"id": "I-001", "what": "...", "reverified_with": "command run"}],
+          "unfixed": [{"id": "...", "why": "..."}],
+          "files_touched": ["every repo-relative path you edited, no :line suffixes"],
+          "concerns_addressed": ["concern ids"]}
+      If the findings file has no failures, write an empty "fixed" array
+      and stop.
+    agent:
+      role: code-writer
+      model: sonnet
+      tools:
+        - Read
+        - Grep
+        - Glob
+        - Edit
+        - Write
+        - Bash
+      access: read-write
+    outputs:
+      - name: fixes-applied
+        mode: generate
+        description: >
+          Fix every failing integration finding at its root cause, re-verify each, and write fixes-applied.json with files_touched.
+    # required: true deliberately. As required:false, a failed fix would not halt
+    # the DAG and later stages would run against known-broken code.
+    required: true
+    writes_to:
+      - outputs/fixes-applied.json
+
+  # ===========================================================================
+  # S9: [s-simplify] runs here; then green-suite, the first full-suite run (with a repair loop)
+  # ===========================================================================
+
+  # The three implementation stages are forbidden from running the suite, and
+  # integration-review only runs import probes, so nothing has run the tests
+  # yet. Without this stage the first full run is the coverage fragment, which
+  # only records an exit code, and a single red test halts the run at
+  # coverage-gate after all the work is done. Written inline rather than as a
+  # second include of batch-fix-verify: both instances would write
+  # validation/fixes-verified.json and the later one would overwrite the
+  # earlier one's files_touched.
+  # raw gh named in a prohibition, not an invocation
+  - name: green-suite
+    kind: execute
+    depends_on: [s-simplify]
+    reads_from: [s-simplify, fix-integration, prepare-branch, design, refresh-concerns]
+    description: >
+      Run the whole suite once, fix every NEW failure, and prove the suite is
+      green BEFORE any coverage work. This stage owns the first full-suite run.
+
+      Read {workspace}/outputs/branch.json "baseline_failing_tests": failures
+      already present on the clean base. Only failures NOT in that list are
+      yours. Read {workspace}/outputs/concerns-final.md (written by
+      refresh-concerns) before editing anything, and write defensively against
+      every concern in it that applies.
+
+      FAIL SENTINEL: before you FAIL this stage, write
+      {workspace}/validation/green-suite.json (shape below) with
+      "tests_green": false, then FAIL.
+
+      Step 0 - lint autofix, so a fixable import-order or unused-import defect
+      never reaches the commit gate. Build the changed set with the canonical
+      parser, run exactly:
+        git status --porcelain=v1 -z --untracked-files=all > "{workspace}/validation/status-gs.z"
+        ./bin/py -I -c 'import sys,os,json;it=iter(open(sys.argv[1],"rb").read().split(b"\0"));ws=os.path.relpath(sys.argv[2]).rstrip("/")+"/";base=set(json.load(open(sys.argv[3]))["paths"]) if sys.argv[3]!="-" else set();ents=[];[ents.extend([e[3:]]+([n] if b"R" in e[:2] else [])) for e in it if len(e)>3 for n in [next(it,b"") if e[0:1] in b"RC" or e[1:2] in b"RC" else b""]];ents=[x.decode("utf-8","surrogateescape") for x in ents];keep=sorted(set(p for p in ents if "__pycache__" not in p and not p.endswith(".pyc") and not p.startswith(("out/","outputs/",ws)) and p not in base));json.dump(dict(paths=keep),sys.stdout)' "{workspace}/validation/status-gs.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/validation/changed-paths-gs.json"
+      then list the changed existing .py paths NUL-delimited and read them as data:
+        ./bin/py -I -c 'import sys,os,json;sys.stdout.buffer.write(b"".join(p.encode("utf-8","surrogateescape")+b"\0" for p in json.load(open(sys.argv[1]))["paths"] if p.endswith(".py") and os.path.isfile(p)))' "{workspace}/validation/changed-paths-gs.json" > "{workspace}/validation/gs-py-paths.z"
+      If that file is empty (`test -s` false) skip the rest of Step 0. Otherwise:
+        xargs -0 shasum -a 256 -- < "{workspace}/validation/gs-py-paths.z" > "{workspace}/validation/gs-before.sha"
+        xargs -0 bin/ruff-resolve.sh check --fix -- < "{workspace}/validation/gs-py-paths.z"
+        xargs -0 bin/ruff-resolve.sh format -- < "{workspace}/validation/gs-py-paths.z"
+        xargs -0 shasum -a 256 -- < "{workspace}/validation/gs-py-paths.z" > "{workspace}/validation/gs-after.sha"
+      (the `check --fix` exit code is ignored here). Every path whose line
+      differs between the two .sha files was rewritten by ruff: record it in
+      files_touched (it stays in the CLAIMED SET). Then run
+        xargs -0 bin/ruff-resolve.sh check -- < "{workspace}/validation/gs-py-paths.z"
+      and fix any remaining finding by hand with a minimal edit, recorded in
+      files_touched.
+
+      Step 1 - run the suite. LONG COMMAND (about 6 minutes): run it with
+      `run_in_background: true`, never in the foreground, and wait for it with
+      the Monitor tool (an until-loop on the exit-code file). Use
+      `timeout: 600000` in the foreground only if background runs are unavailable:
+        make test > "{workspace}/validation/green-suite-1.log" 2>&1; echo "$?" > "{workspace}/validation/green-suite-1-exit.txt"
+
+      SUITE VERDICT (canonical text, identical wherever a stage judges a test run). Judge a run
+      with this script and nothing else, never by eye:
+      ./bin/py -I -c 'import sys,re,json;t=open(sys.argv[1],errors="replace").read().splitlines();b=set(json.load(open(sys.argv[3])).get("baseline_failing_tests",[])) if sys.argv[3]!="-" else set();ran=[int(m.group(1)) for m in map(lambda l:re.match("Ran ([0-9]+) test",l),t) if m];st=[l for l in t if re.match("(OK|FAILED)( |$)",l)];hd=[m.group(0) for m in map(lambda l:re.match("(FAIL|ERROR|UNEXPECTED SUCCESS): [^ ]+ [(][A-Za-z0-9_.]+[)]",l),t) if m];last=st[-1] if st else "";cnt=dict((k.strip(),int(v)) for k,v in re.findall("([a-z ]+)=([0-9]+)",last));n=sum(cnt.get(k,0) for k in ("failures","errors","unexpected successes"));new=sorted(set(hd)-b);ok=bool(ran) and ran[-1]>0;g=ok and last.startswith("OK") and sys.argv[2]=="0";acc=ok and last.startswith("FAILED") and n>0 and len(hd)==n;g2=acc and not new;why="green" if g else "baseline-only failures" if g2 else "no Ran N tests line" if not ok else "new or unparsed failure, count mismatch, or exit code mismatch";json.dump(dict(green=bool(g or g2),reason=why,ran=ran[-1] if ran else 0,failing=sorted(set(hd)),new=new,accounted=bool(acc)),sys.stdout)' LOG EXIT_CODE BASE_JSON
+      It prints JSON with green, reason, ran, failing (every failure header), new (headers not in
+      the baseline) and accounted (a Ran line is present and the failure headers match the failure
+      count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file
+      means the run failed, never 0), and BASE_JSON is outputs/branch.json, or - when there is
+      none (then every failure header is new). A run is green only if (a) a `Ran N tests` line
+      exists with N > 0, AND (b) the final status line starts with `OK`, AND (c) the exit code is
+      0 - OR, when (b) or (c) fails, every failure header in the log is in branch.json
+      baseline_failing_tests AND the number of headers equals the failure count on the `FAILED
+      (failures=X, errors=Y, unexpected successes=Z)` line. A failure header is exactly a line
+      matching `^(FAIL|ERROR|UNEXPECTED SUCCESS): TEST (ID)`; never grep a bare `^ERROR` or
+      `FAIL:`, since a CLI stderr line such as `ERROR: layout must be a list` is not a failure.
+      Anything else (no Ran line, a crash, a count mismatch, an unparsed failure, an UNEXPECTED
+      SUCCESS outside the baseline) is red.
+
+      Step 2 - classify. Run the verdict script with LOG green-suite-1.log,
+      EXIT_CODE the contents of green-suite-1-exit.txt and BASE_JSON
+      {workspace}/outputs/branch.json. A run that has no `Ran N tests` line
+      (ran is 0) did not run, which can be a `make venv` race: re-run once, and
+      if it is still missing, record it as red. If green, write green-suite.json
+      with "retries": 0 and stop. If red but "accounted" is true and "new" is
+      non-empty, retry once before fixing anything: take the id in parentheses
+      of each header in "new" (read them from the JSON as data; they match
+      [A-Za-z0-9_.]+) and re-run only those, in the background as in Step 1:
+        ./bin/py -m unittest ID1 ID2 > "{workspace}/validation/green-suite-retry.log" 2>&1; echo "$?" > "{workspace}/validation/green-suite-retry-exit.txt"
+      Judge that log with the verdict script (BASE_JSON `-`). If it is green,
+      every new failure passed on its own: record those headers as
+      "flaky_tests" (reported at the human gate, not a failure) and treat the
+      suite as green. Otherwise the headers still failing are yours.
+
+      Step 3 - fix, at most 2 cycles (cycle N runs the suite again into
+      green-suite-N+1.log exactly as in Step 1). Read each new failure, read the
+      source under test, and apply the minimal fix at the root cause: a
+      defect in the code goes in the code; never weaken, skip or delete an
+      assertion, and never edit a test just to silence a real regression. Stay
+      inside the design's file sets and shared files, with one exception: a
+      repo-wide CLI contract test or baseline outside them (for example
+      tests/*contract*.py, or an agentic or inventory baseline file) may be
+      updated when its failure is a legitimate consequence of the new
+      subcommand, for instance a hard-coded subcommand list. Record each such
+      file in files_touched and state why in "test_edit_reason". Do not
+      refactor. Record every repo-relative path you edit (no ":line" suffix) in
+      files_touched.
+
+      Step 4 - if the suite is still red after 2 cycles, write green-suite.json
+      with "tests_green": false and the remaining NEW failing lines, then FAIL.
+
+      Write {workspace}/validation/green-suite.json on EVERY path:
+        {"tests_green": true, "retries": 0, "tests_ran": N,
+          "files_touched": ["every repo-relative path you edited, including ruff autofix"],
+          "test_edit_reason": null,
+          "new_failing_tests": [],
+          "flaky_tests": [],
+          "baseline_failing_tests_seen": ["lines from the baseline that still fail"]}
+
+      GIT PROHIBITION - applies to this stage without exception. You may run
+      read-only git commands (status, diff, log, branch --show-current). You must
+      NOT run: git push, git merge, git rebase, git reset --hard, git clean,
+      git checkout of a different branch, git commit, git add, git branch -m,
+      gh pr create / ./bin/github pr create, gh pr merge, or any command that
+      writes to a remote. Only the checkpoint-commit and commit-review-fixes stages
+      may commit, and only the prepare-branch stage may rename the branch.
+
+      DATA RULES - never open a real WhatsApp ChatStorage.sqlite or any real
+      personal data; never run a command with --publish or --apply against a
+      real profile or service; never use a real credentials.ini profile.
+    agent:
+      role: code-writer
+      model: sonnet
+      tools:
+        - Read
+        - Grep
+        - Glob
+        - Edit
+        - Write
+        - Bash
+      access: read-write
+    outputs:
+      - name: green-suite
+        mode: generate
+        description: >
+          Run make test, fix every failure not in the baseline in at most 2 cycles, write validation/green-suite.json with files_touched, and FAIL if the suite is still red.
+    required: true
+    writes_to:
+      - validation/green-suite.json
+
+  # ===========================================================================
+  # S9b: record the changed-file scope contract
+  # ===========================================================================
+
+  - name: write-changed-files
+    kind: gather
+    depends_on: [green-suite]
+    reads_from: [green-suite, s-simplify, fix-integration]
+    description: >
+      Record exactly which files this run changed. The coverage fragment
+      reads {workspace}/context/changed-files.json and treats its "files"
+      array as the authoritative scope, so it measures this change and not
+      the whole of {source_root}.
+
+      Capture and parse the working-tree changes (a renamed file contributes
+      both paths; the coverage fragment skips the one that no longer exists):
+
+      CHANGED-SET PARSER (the canonical copy is in this file's header;
+      run these two commands exactly, never improvise a parser):
+        git status --porcelain=v1 -z --untracked-files=all > "{workspace}/outputs/status-wcf.z"
+        ./bin/py -I -c 'import sys,os,json;it=iter(open(sys.argv[1],"rb").read().split(b"\0"));ws=os.path.relpath(sys.argv[2]).rstrip("/")+"/";base=set(json.load(open(sys.argv[3]))["paths"]) if sys.argv[3]!="-" else set();ents=[];[ents.extend([e[3:]]+([n] if b"R" in e[:2] else [])) for e in it if len(e)>3 for n in [next(it,b"") if e[0:1] in b"RC" or e[1:2] in b"RC" else b""]];ents=[x.decode("utf-8","surrogateescape") for x in ents];keep=sorted(set(p for p in ents if "__pycache__" not in p and not p.endswith(".pyc") and not p.startswith(("out/","outputs/",ws)) and p not in base));json.dump(dict(paths=keep),sys.stdout)' "{workspace}/outputs/status-wcf.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/outputs/changed-paths-wcf.json"
+      The result is {"paths": [...]}: every modified, added or untracked
+      path; a rename contributes BOTH its new and its old path (the old path is
+      a deletion that must be checked and staged too); __pycache__, .pyc,
+      out/, outputs/ and workspace paths are dropped and the baseline paths
+      subtracted. Read that JSON file as data; never paste a path onto a
+      command line.
+
+      Split the parsed paths:
+        "files"       - paths under src/ or tests/ (what coverage uses)
+        "other_files" - everything else under bin/, docs/, workflows/ or
+                        the repo root that the run changed (checkpoint-commit
+                        needs these to stage the whole claimed change)
+      The parser already dropped out/, outputs/ and workspace paths (run
+      artifacts) and subtracted the baseline. If "files" is empty, FAIL - a
+      build that changed nothing under src/ or tests/ did not build anything.
+      FAIL SENTINEL: before you FAIL (here or on a failed command), write
+      {workspace}/context/changed-files.json as {"failed": true, "reason":
+      "<why>"}, then FAIL.
+
+      Write {workspace}/context/changed-files.json:
+        {"files": ["src/...", "tests/..."], "other_files": ["bin/..."]}
+    agent:
+      role: researcher
+      model: sonnet
+      tools:
+        - Read
+        - Bash
+        - Write
+      access: read-write
+    outputs:
+      - name: changed-files
+        mode: generate
+        description: >
+          Parse git status and write context/changed-files.json with files (src/ and tests/) and other_files.
+    required: true
+    writes_to:
+      - context/changed-files.json
+
+  # ===========================================================================
+  # S10: [cov-*] runs here; then the coverage gate, then checkpoint-commit
+  # ===========================================================================
+
+  # The coverage fragment only RECORDS the result. This stage is what FAILS the
+  # run: a shortfall reported as a finding does not stop anything.
+  - name: coverage-gate
+    kind: execute
+    depends_on: [cov-verify-coverage]
+    reads_from: [cov-verify-coverage, cov-identify-gaps, write-changed-files]
+    description: >
+      FAIL this stage unless the coverage result proves every changed file
+      meets {min_coverage}% under the fragment's policy (new files whole-file,
+      modified files on their changed lines). Do not edit any code and do not
+      re-run the suite; this stage only reads and decides.
+
+      Read {workspace}/outputs/coverage/coverage-verified.json,
+      {workspace}/outputs/coverage/gap-report.json and
+      {workspace}/context/changed-files.json. Evaluate, and record each as a
+      boolean:
+        1. coverage-verified.json exists and parses as a JSON OBJECT.
+        2. all_targets_met is true.
+        3. The test run is green by the SUITE VERDICT below, judged over
+           {workspace}/outputs/coverage/verify-cov.log with EXIT_CODE the contents
+           of {workspace}/outputs/coverage/verify-cov-exit.txt and BASE_JSON
+           {workspace}/outputs/branch.json; AND coverage_json_exit_code is exactly 0.
+           A red verdict is tolerated only if every header in its "new" list is
+           recorded in coverage-verified.json "flaky_tests" (it passed on retry);
+           report those under "flaky_tests". On failure name each id in
+           "new" (not a bare grep of the log).
+
+      SUITE VERDICT (canonical text, identical wherever a stage judges a test run). Judge a run
+      with this script and nothing else, never by eye:
+      ./bin/py -I -c 'import sys,re,json;t=open(sys.argv[1],errors="replace").read().splitlines();b=set(json.load(open(sys.argv[3])).get("baseline_failing_tests",[])) if sys.argv[3]!="-" else set();ran=[int(m.group(1)) for m in map(lambda l:re.match("Ran ([0-9]+) test",l),t) if m];st=[l for l in t if re.match("(OK|FAILED)( |$)",l)];hd=[m.group(0) for m in map(lambda l:re.match("(FAIL|ERROR|UNEXPECTED SUCCESS): [^ ]+ [(][A-Za-z0-9_.]+[)]",l),t) if m];last=st[-1] if st else "";cnt=dict((k.strip(),int(v)) for k,v in re.findall("([a-z ]+)=([0-9]+)",last));n=sum(cnt.get(k,0) for k in ("failures","errors","unexpected successes"));new=sorted(set(hd)-b);ok=bool(ran) and ran[-1]>0;g=ok and last.startswith("OK") and sys.argv[2]=="0";acc=ok and last.startswith("FAILED") and n>0 and len(hd)==n;g2=acc and not new;why="green" if g else "baseline-only failures" if g2 else "no Ran N tests line" if not ok else "new or unparsed failure, count mismatch, or exit code mismatch";json.dump(dict(green=bool(g or g2),reason=why,ran=ran[-1] if ran else 0,failing=sorted(set(hd)),new=new,accounted=bool(acc)),sys.stdout)' LOG EXIT_CODE BASE_JSON
+      It prints JSON with green, reason, ran, failing (every failure header), new (headers not in
+      the baseline) and accounted (a Ran line is present and the failure headers match the failure
+      count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file
+      means the run failed, never 0), and BASE_JSON is outputs/branch.json, or - when there is
+      none (then every failure header is new). A run is green only if (a) a `Ran N tests` line
+      exists with N > 0, AND (b) the final status line starts with `OK`, AND (c) the exit code is
+      0 - OR, when (b) or (c) fails, every failure header in the log is in branch.json
+      baseline_failing_tests AND the number of headers equals the failure count on the `FAILED
+      (failures=X, errors=Y, unexpected successes=Z)` line. A failure header is exactly a line
+      matching `^(FAIL|ERROR|UNEXPECTED SUCCESS): TEST (ID)`; never grep a bare `^ERROR` or
+      `FAIL:`, since a CLI stderr line such as `ERROR: layout must be a list` is not a failure.
+      Anything else (no Ran line, a crash, a count mismatch, an unparsed failure, an UNEXPECTED
+      SUCCESS outside the baseline) is red.
+
+        4. remaining_gaps is empty. Name each file, its percent and its policy.
+        5. unmeasured is empty (in coverage-verified.json AND gap-report.json):
+           a changed src/ file that coverage SHOULD have measured and could not
+           report is a failure. Files in "excluded_by_config" (matching a
+           .coveragerc omit pattern such as */__main__.py AND not reported by
+           coverage) are reported, never a failure.
+        6. Every .py entry of changed-files.json "files" under src/ that still
+           exists on disk appears in coverage-verified.json "targets" (excluded
+           files are listed there too). A changed source file that was silently
+           dropped from scope fails here.
+
+      Write {workspace}/outputs/coverage-gate.json BEFORE deciding:
+        {"passed": true, "checks": {"object": true, "all_targets_met": true,
+          "tests_ok": true, "no_gaps": true, "no_unmeasured": true,
+          "all_changed_src_targeted": true},
+          "excluded_by_config": ["<reported, not failed>"],
+          "flaky_tests": [],
+          "failures": ["<one line per failed check, naming files, percents and failing test ids>"]}
+      If ANY check is false, set "passed": false and then FAIL the stage with
+      the failures listed. If coverage-verified.json is missing, write the
+      JSON with every check false and FAIL.
+    agent:
+      role: researcher
+      model: sonnet
+      tools:
+        - Read
+        - Bash
+        - Write
+      access: read-write
+    outputs:
+      - name: coverage-gate
+        mode: generate
+        description: >
+          Fail the stage unless coverage-verified.json shows all targets met, no new failing test, no unmeasured file and every changed src file targeted; write coverage-gate.json.
+    required: true
+    writes_to:
+      - outputs/coverage-gate.json
+
+  # ===========================================================================
+  # S10b: checkpoint-commit (local review needs COMMITTED code)
+  # ===========================================================================
+
+  # raw gh named in a prohibition, not an invocation
+  - name: checkpoint-commit
+    kind: execute
+    depends_on: [coverage-gate]
+    reads_from: [prepare-branch, design, implement-core, implement-cli, implement-tests, fix-integration, s-simplify, green-suite, write-changed-files, cov-expand-coverage-files, coverage-gate]
+    description: >
+      Commit the work locally so the code-review swarm has a diff to read.
+      In local mode the swarm reviews merge-base(origin/main)..HEAD, which
+      contains COMMITTED changes only; without this commit it would review
+      nothing. This stage and commit-review-fixes are the ONLY stages
+      allowed to commit, and they commit locally only.
+
+      FAIL SENTINEL: before you FAIL this stage at any step, write every file
+      in its writes_to ({workspace}/outputs/checkpoint-commit.json gets
+      {"failed": true, "reason": "<why>"}; commit-message.txt gets one line
+      "FAILED: <why>" unless it already holds a message you wrote), then FAIL.
+
+      Step 1 - confirm the branch: `git branch --show-current` must equal
+      the "branch" in {workspace}/outputs/branch.json and must not be
+      "main"; and read {workspace}/outputs/coverage-gate.json: "passed" must
+      be true. Otherwise FAIL.
+
+      Step 2 - build the CLAIMED set, the only files this stage may stage.
+
+      CLAIMED SET (canonical text, identical in checkpoint-commit,
+      commit-review-fixes and verify). It is the union of:
+        - files_touched AND files_written from {workspace}/outputs/core-manifest.json,
+          cli-manifest.json and tests-manifest.json;
+        - files_touched from {workspace}/outputs/fixes-applied.json;
+        - files_touched from {workspace}/validation/simplify-files.json;
+        - files_touched from {workspace}/validation/green-suite.json;
+        - files_touched from {workspace}/outputs/coverage/files-touched.json;
+        - files_touched from {workspace}/outputs/review-fixes.json and
+          {workspace}/validation/fixes-verified.json (these exist only after the
+          checkpoint commit; skip a file that does not exist yet);
+        - every path in {workspace}/outputs/design.json core_files, cli_files,
+          test_files and shared_files, and each migrations call_sites_src and
+          call_sites_tests entry.
+      Strip any ":line" suffix from an entry before using it as a path. The set
+      is built from stage manifests and the design ONLY - never from git status
+      or git diff output, and never from context/changed-files.json (that file
+      is the observed git status itself, so claiming it would make the check
+      pass for every file by definition).
+
+      Step 3 - resume check (a previous run of THIS stage may have committed
+      but died before writing its JSON). Read "baseline_head" from
+      {workspace}/outputs/branch.json. If {workspace}/outputs/checkpoint-commit.json
+      already holds a "commit" equal to `git rev-parse HEAD`, stop: the stage
+      is done. Otherwise, if `git rev-parse HEAD` differs from baseline_head:
+      recover only when ALL hold - `git rev-list --count <baseline_head>..HEAD`
+      is exactly 1; the subject of HEAD equals exactly the subject Step 7 writes
+      (`feat(cli): build {feature} expansion`); its body contains the line
+      `Workflow-Run: ` followed by the basename of {workspace} (the run id); its
+      message ends with the Co-Authored-By line of Step 7 (a trailer alone
+      identifies nothing, every commit here ends with the same one); and every
+      path in `git diff-tree --no-commit-id --name-only --no-renames -r HEAD` is
+      in the claimed set. Then re-run the parser of Step 4: if it reports ANY
+      path (a claimed change the recovered commit did not take), FAIL rather
+      than leave it to be folded into the later fix commit outside the review
+      diff. Otherwise write checkpoint-commit.json with {"commit": "<HEAD>",
+      "branch": "...", "files_committed": [...], "fmt_exit": 0, "lint_exit": 0,
+      "recovered": true}, write HEAD's subject line to commit-message.txt if it
+      is missing, and stop. Any other HEAD that differs from baseline_head: FAIL.
+
+      Step 4 - build the CHANGED set:
+
+      CHANGED-SET PARSER (the canonical copy is in this file's header;
+      run these two commands exactly, never improvise a parser):
+        git status --porcelain=v1 -z --untracked-files=all > "{workspace}/outputs/status-cp.z"
+        ./bin/py -I -c 'import sys,os,json;it=iter(open(sys.argv[1],"rb").read().split(b"\0"));ws=os.path.relpath(sys.argv[2]).rstrip("/")+"/";base=set(json.load(open(sys.argv[3]))["paths"]) if sys.argv[3]!="-" else set();ents=[];[ents.extend([e[3:]]+([n] if b"R" in e[:2] else [])) for e in it if len(e)>3 for n in [next(it,b"") if e[0:1] in b"RC" or e[1:2] in b"RC" else b""]];ents=[x.decode("utf-8","surrogateescape") for x in ents];keep=sorted(set(p for p in ents if "__pycache__" not in p and not p.endswith(".pyc") and not p.startswith(("out/","outputs/",ws)) and p not in base));json.dump(dict(paths=keep),sys.stdout)' "{workspace}/outputs/status-cp.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/outputs/changed-paths-cp.json"
+      The result is {"paths": [...]}: every modified, added or untracked
+      path; a rename contributes BOTH its new and its old path (the old path is
+      a deletion that must be checked and staged too); __pycache__, .pyc,
+      out/, outputs/ and workspace paths are dropped and the baseline paths
+      subtracted. Read that JSON file as data; never paste a path onto a
+      command line.
+
+      If any changed path is NOT in the claimed set, FAIL listing each -
+      do not stage a file nobody claimed. If a claimed path is unchanged,
+      that is fine; skip it.
+
+      Step 5 - format and lint gate, SCOPED to this run's changed .py files
+      (never the repo-wide `make fmt`/`make lint`: a baseline-dirty .py
+      elsewhere under RUFF_PATHS would fail the lint for code this run never
+      touched, or be silently rewritten by the formatter). Write the changed
+      existing .py paths NUL-delimited into a file and read them back as data:
+        ./bin/py -I -c 'import sys,os,json;sys.stdout.buffer.write(b"".join(p.encode("utf-8","surrogateescape")+b"\0" for p in json.load(open(sys.argv[1]))["paths"] if p.endswith(".py") and os.path.isfile(p)))' "{workspace}/outputs/changed-paths-cp.json" > "{workspace}/outputs/cp-py-paths.z"
+      If that file is empty (`test -s` false) both gates pass with
+      fmt_exit 0 and lint_exit 0. Otherwise auto-fix FIRST, so a fixable import
+      order or unused import does not halt the run after all the work is done:
+        xargs -0 shasum -a 256 -- < "{workspace}/outputs/cp-py-paths.z" > "{workspace}/outputs/cp-before.sha"
+        xargs -0 bin/ruff-resolve.sh check --fix -- < "{workspace}/outputs/cp-py-paths.z"
+        xargs -0 bin/ruff-resolve.sh format -- < "{workspace}/outputs/cp-py-paths.z"
+        xargs -0 shasum -a 256 -- < "{workspace}/outputs/cp-py-paths.z" > "{workspace}/outputs/cp-after.sha"
+      (the `check --fix` exit code is ignored; the check below decides). Record
+      every path whose line differs between the .sha files as "autofixed_files"
+      (it came from the claimed changed set, so it stays in the CLAIMED SET).
+      Re-run the parser of Step 4 and confirm it still reports only claimed
+      paths. Then the scoped check, which must now pass:
+        xargs -0 bin/ruff-resolve.sh format --check -- < "{workspace}/outputs/cp-py-paths.z"
+        xargs -0 bin/ruff-resolve.sh check -- < "{workspace}/outputs/cp-py-paths.z"
+      FAIL with its output if either fails. Record both exit codes.
+
+      Step 6 - stage each changed, claimed path BY NAME with
+      `git add -- <path>`, one path at a time or from a NUL-delimited
+      file read as data (a deleted path is staged the same way, which stages
+      its deletion). Never `git add -A`, `git add .`, or a directory. Then
+      run `git diff --cached --no-color --no-ext-diff --name-only --no-renames` (no rename collapsing,
+      so a moved file shows both paths) and confirm it equals the set you
+      meant to stage; unstage with `git restore --staged` anything else.
+
+      Step 7 - commit. Commit message: the subject line is exactly
+      `feat(cli): build {feature} expansion`, followed by a short body stating
+      what changed and why, then the line `Workflow-Run: ` plus the basename of
+      {workspace} (the run id), and as the LAST line, exactly:
+        Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+      Write the message to {workspace}/outputs/commit-message.txt with the Write tool and commit with
+      `git commit -F` on that file; never put message text on a command line or in a
+      heredoc. Never use --no-verify and never --amend. If the repo's pre-commit hook
+      rewrites a staged file, re-stage those same named files and retry the commit
+      once; if it fails again, FAIL the stage.
+
+      Step 8 - run `git status --porcelain` and confirm no file under src/,
+      tests/ or bin/ is left modified or untracked. Never push.
+
+      Write {workspace}/outputs/checkpoint-commit.json:
+        {"commit": "<git rev-parse HEAD>", "branch": "...",
+          "files_committed": ["..."], "autofixed_files": [], "fmt_exit": 0, "lint_exit": 0}
+
+      You may run git add and git commit as described above, and
+      read-only git commands. You must NOT run: git push, git merge,
+      git rebase, git reset --hard, git clean, git checkout of a different
+      branch, git commit --amend, git commit --no-verify, gh pr create /
+      ./bin/github pr create, gh pr merge, or any command that writes to a
+      remote. Never use `git add -A` or `git add .`.
+    agent:
+      role: code-writer
+      model: sonnet
+      tools:
+        - Read
+        - Grep
+        - Glob
+        - Bash
+        - Write
+      access: read-write
+    outputs:
+      - name: checkpoint-commit
+        mode: generate
+        description: >
+          Stage only the claimed changed files by name, run the format/lint gate, commit locally on the feature branch, and write checkpoint-commit.json.
+    required: true
+    writes_to:
+      - outputs/checkpoint-commit.json
+      - outputs/commit-message.txt
+
+  # ===========================================================================
+  # S11: [review-*] runs here (local mode); then fix the swarm's findings
+  # ===========================================================================
+
+  # raw gh named in a prohibition, not an invocation
+  - name: fix-review-findings
+    kind: execute
+    depends_on: [review-fact-check-findings]
+    reads_from: [review-fact-check-findings, review-consolidate, design, refresh-concerns]
+    description: >
+      Fix the confirmed critical and major findings from the local
+      code-review swarm. Read {workspace}/outputs/concerns-final.md (the hint sheet written by
+      refresh-concerns) before writing anything, and write defensively against every
+      concern in it that applies to the files you touch.
+
+      The review ran in local mode: its human-gate and post-comments
+      stages were skipped, so the findings are in the workspace and no
+      human has triaged them. YOU are the triage.
+
+      Read {workspace}/outputs/consolidated.json (updated in place by the
+      fact-check stage; also read {workspace}/outputs/fact-check.json and
+      {workspace}/outputs/consolidated-summary.md). For each finding with
+      severity critical or major:
+        1. Open the file at the stated line and confirm the finding is
+           real. If the evidence does not match the code, record it as
+           "rejected" with the reason - do not fix a phantom.
+        2. Fix the root cause. Do not suppress with a noqa, nosec or
+           type-ignore comment to make a finding disappear, and do not
+           add a shim. Stay inside the finding's scope.
+        3. Re-read the changed lines to confirm the finding no longer
+           holds.
+      Minor and info findings are recorded as "deferred", not fixed.
+      If consolidated.json has zero findings, write an empty "fixed" array
+      and stop.
+
+      Do NOT run the test suite here: the batch verify stage that follows
+      owns the single test run.
+
+      GIT PROHIBITION - applies to this stage without exception. You may run
+      read-only git commands (status, diff, log, branch --show-current). You must
+      NOT run: git push, git merge, git rebase, git reset --hard, git clean,
+      git checkout of a different branch, git commit, git add, git branch -m,
+      gh pr create / ./bin/github pr create, gh pr merge, or any command that
+      writes to a remote. Only the checkpoint-commit and commit-review-fixes stages
+      may commit, and only the prepare-branch stage may rename the branch. This
+      workflow ends at a human gate on the current branch; publishing is the
+      human's decision, not this stage's. Stay on the branch you started on.
+
+      DATA RULES - every stage: never open a real WhatsApp ChatStorage.sqlite
+      or any real personal data (not even to learn a schema - build synthetic
+      fixtures from the spec); never run a command with --publish or --apply
+      against a real profile or service; never use a real credentials.ini
+      profile; tests and probes use fakes and synthetic fixtures only.
+
+      Write {workspace}/outputs/review-fixes.json:
+        {"fixed": [{"finding": "<file:line concern_id>", "what": "..."}],
+          "rejected": [{"finding": "...", "why": "..."}],
+          "deferred": [{"finding": "...", "severity": "minor"}],
+          "files_touched": ["every repo-relative path you edited, no :line suffixes"],
+          "concerns_addressed": ["concern ids"]}
+    agent:
+      role: code-writer
+      model: sonnet
+      tools:
+        - Read
+        - Grep
+        - Glob
+        - Edit
+        - Write
+        - Bash
+      access: read-write
+    outputs:
+      - name: review-fixes
+        mode: generate
+        description: >
+          Verify each critical/major swarm finding against the code, fix the confirmed ones at the root cause, and write review-fixes.json.
+    required: true
+    writes_to:
+      - outputs/review-fixes.json
+
+  # ===========================================================================
+  # S12: [fix-verify-fixes] runs here; then commit the review fixes
+  # ===========================================================================
+
+  # raw gh named in a prohibition, not an invocation
+  - name: commit-review-fixes
+    kind: execute
+    depends_on: [fix-verify-fixes]
+    reads_from: [prepare-branch, design, fix-review-findings, fix-verify-fixes, checkpoint-commit, fix-integration, green-suite, s-simplify]
+    description: >
+      Commit the review fixes locally as a second commit. This stage and
+      checkpoint-commit are the ONLY stages allowed to commit, locally only.
+
+      FAIL SENTINEL: before you FAIL this stage at any step, write
+      {workspace}/outputs/review-fixes-commit.json as {"failed": true,
+      "committed": false, "reason": "<why>"} and
+      review-fixes-commit-message.txt as one line "FAILED: <why>" (unless it
+      already holds a message you wrote), then FAIL. The "failed" key
+      distinguishes this from the valid no-op sentinel of Step 4.
+
+      Step 1 - read {workspace}/validation/fixes-verified.json. If
+      tests_green is not true, FAIL: do not commit over a red suite.
+
+      Step 2 - confirm the branch is the one in outputs/branch.json and
+      not "main". Idempotence: read {workspace}/outputs/checkpoint-commit.json
+      "commit" and {workspace}/outputs/review-fixes-commit.json.
+        - If review-fixes-commit.json says committed:true and its "commit"
+          equals `git rev-parse HEAD`, STOP: this stage already finished.
+        - If `git rev-parse HEAD` differs from checkpoint-commit.json "commit"
+          AND review-fixes-commit.json does not already say committed:true, a
+          previous run of THIS stage may have committed but not recorded it:
+          inspect `git log -1 --format=%H%n%s` and
+          `git diff-tree --no-commit-id --name-only --no-renames -r HEAD`; if
+          HEAD's subject equals exactly the subject Step 6 writes
+          (`fix(cli): address review findings for {feature}`), its body has the
+          line `Workflow-Run: ` plus the basename of {workspace} (the run id), its
+          message ends with the Co-Authored-By line below, and its files are all
+          in the claimed set of Step 3, then run the parser of Step 4: if it
+          reports ANY path (a claimed change the commit did not take) FAIL;
+          otherwise write review-fixes-commit.json with {"committed": true,
+          "commit": "<HEAD>", "files_committed": [...], "recovered": true} and
+          stop.
+        Never write the "committed": false no-op sentinel while HEAD has moved
+        past checkpoint-commit.json "commit" without a recorded fix commit.
+
+      Step 3 - build the CLAIMED set, the only files this stage may stage.
+
+      CLAIMED SET (canonical text, identical in checkpoint-commit,
+      commit-review-fixes and verify). It is the union of:
+        - files_touched AND files_written from {workspace}/outputs/core-manifest.json,
+          cli-manifest.json and tests-manifest.json;
+        - files_touched from {workspace}/outputs/fixes-applied.json;
+        - files_touched from {workspace}/validation/simplify-files.json;
+        - files_touched from {workspace}/validation/green-suite.json;
+        - files_touched from {workspace}/outputs/coverage/files-touched.json;
+        - files_touched from {workspace}/outputs/review-fixes.json and
+          {workspace}/validation/fixes-verified.json (these exist only after the
+          checkpoint commit; skip a file that does not exist yet);
+        - every path in {workspace}/outputs/design.json core_files, cli_files,
+          test_files and shared_files, and each migrations call_sites_src and
+          call_sites_tests entry.
+      Strip any ":line" suffix from an entry before using it as a path. The set
+      is built from stage manifests and the design ONLY - never from git status
+      or git diff output, and never from context/changed-files.json (that file
+      is the observed git status itself, so claiming it would make the check
+      pass for every file by definition).
+
+      Step 4 - build the changed set:
+
+      CHANGED-SET PARSER (the canonical copy is in this file's header;
+      run these two commands exactly, never improvise a parser):
+        git status --porcelain=v1 -z --untracked-files=all > "{workspace}/outputs/status-rf.z"
+        ./bin/py -I -c 'import sys,os,json;it=iter(open(sys.argv[1],"rb").read().split(b"\0"));ws=os.path.relpath(sys.argv[2]).rstrip("/")+"/";base=set(json.load(open(sys.argv[3]))["paths"]) if sys.argv[3]!="-" else set();ents=[];[ents.extend([e[3:]]+([n] if b"R" in e[:2] else [])) for e in it if len(e)>3 for n in [next(it,b"") if e[0:1] in b"RC" or e[1:2] in b"RC" else b""]];ents=[x.decode("utf-8","surrogateescape") for x in ents];keep=sorted(set(p for p in ents if "__pycache__" not in p and not p.endswith(".pyc") and not p.startswith(("out/","outputs/",ws)) and p not in base));json.dump(dict(paths=keep),sys.stdout)' "{workspace}/outputs/status-rf.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/outputs/changed-paths-rf.json"
+      The result is {"paths": [...]}: every modified, added or untracked
+      path; a rename contributes BOTH its new and its old path (the old path is
+      a deletion that must be checked and staged too); __pycache__, .pyc,
+      out/, outputs/ and workspace paths are dropped and the baseline paths
+      subtracted. Read that JSON file as data; never paste a path onto a
+      command line.
+
+      If it is empty, write
+      {"committed": false, "reason": "no review fixes to commit"} to
+      outputs/review-fixes-commit.json (and one line "no-op" to
+      review-fixes-commit-message.txt) and stop - that is a valid outcome
+      (only when HEAD still equals checkpoint-commit.json "commit", per Step 2).
+      Every changed path must be in the claimed set. If
+      fixes-verified.json edited anything under tests/ it must carry a
+      "test_edit_reason". A changed path outside the claimed set is
+      unclaimed: FAIL listing it.
+
+      Step 5 - format and lint gate, SCOPED to the changed .py files exactly
+      as checkpoint-commit Step 5 does (never the repo-wide `make fmt` /
+      `make lint`):
+        ./bin/py -I -c 'import sys,os,json;sys.stdout.buffer.write(b"".join(p.encode("utf-8","surrogateescape")+b"\0" for p in json.load(open(sys.argv[1]))["paths"] if p.endswith(".py") and os.path.isfile(p)))' "{workspace}/outputs/changed-paths-rf.json" > "{workspace}/outputs/rf-py-paths.z"
+      If that file is empty both gates pass. Otherwise auto-fix FIRST:
+        xargs -0 shasum -a 256 -- < "{workspace}/outputs/rf-py-paths.z" > "{workspace}/outputs/rf-before.sha"
+        xargs -0 bin/ruff-resolve.sh check --fix -- < "{workspace}/outputs/rf-py-paths.z"
+        xargs -0 bin/ruff-resolve.sh format -- < "{workspace}/outputs/rf-py-paths.z"
+        xargs -0 shasum -a 256 -- < "{workspace}/outputs/rf-py-paths.z" > "{workspace}/outputs/rf-after.sha"
+      Record every path whose line differs as "autofixed_files" in
+      review-fixes-commit.json (it came from the claimed changed set, so it stays
+      in the CLAIMED SET), re-run the parser of Step 4 and confirm only claimed
+      paths changed. Then the scoped check, which must now pass:
+        xargs -0 bin/ruff-resolve.sh format --check -- < "{workspace}/outputs/rf-py-paths.z"
+        xargs -0 bin/ruff-resolve.sh check -- < "{workspace}/outputs/rf-py-paths.z"
+      FAIL if either fails.
+
+      Step 6 - stage BY NAME only (`git add -- <path>`; never -A or .),
+      confirm `git diff --cached --no-color --no-ext-diff --name-only --no-renames` matches, then commit.
+      Commit message: the subject line is exactly
+      `fix(cli): address review findings for {feature}`, followed by a short body
+      stating what changed and why, then the line `Workflow-Run: ` plus the
+      basename of {workspace} (the run id), and as the LAST line, exactly:
+        Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+      Write the message to {workspace}/outputs/review-fixes-commit-message.txt with the Write tool and commit with
+      `git commit -F` on that file; never put message text on a command line or in a
+      heredoc. Never use --no-verify and never --amend. If the repo's pre-commit hook
+      rewrites a staged file, re-stage those same named files and retry the commit
+      once; if it fails again, FAIL the stage. Use type fix for this commit.
+
+      Write {workspace}/outputs/review-fixes-commit.json:
+        {"committed": true, "commit": "<git rev-parse HEAD>",
+          "files_committed": ["..."]}
+
+      You may run git add and git commit as described, and read-only git
+      commands. You must NOT run: git push, git merge, git rebase,
+      git reset --hard, git clean, git checkout of a different branch,
+      git commit --amend, git commit --no-verify, gh pr create /
+      ./bin/github pr create, gh pr merge, or any command that writes to a
+      remote. Never use `git add -A` or `git add .`.
+    agent:
+      role: code-writer
+      model: sonnet
+      tools:
+        - Read
+        - Grep
+        - Glob
+        - Bash
+        - Write
+      access: read-write
+    outputs:
+      - name: review-fixes-commit
+        mode: generate
+        description: >
+          Stage only claimed review-fix files by name and commit locally, or write the no-op sentinel when nothing changed.
+    required: true
+    writes_to:
+      - outputs/review-fixes-commit.json
+      - outputs/review-fixes-commit-message.txt
+
+  # ===========================================================================
+  # S12b: re-review - a second look at the fix commit and at rejected findings
+  # ===========================================================================
+
+  # The swarm runs once, over the checkpoint commit, so nothing else reads what
+  # fix-review-findings and fix-verify-fixes changed, and a finding the fixer
+  # marks "rejected" would otherwise be closed on the fixer's word alone.
+  - name: re-review-fixes
+    kind: execute
+    depends_on: [commit-review-fixes]
+    reads_from: [commit-review-fixes, checkpoint-commit, fix-review-findings, review-consolidate, design]
+    description: >
+      You are an independent reviewer: you NEVER edit source, tests or bin files
+      and never fix anything; you only read, run read-only checks and write
+      findings. Read {workspace}/outputs/checkpoint-commit.json ("commit", call
+      it C), {workspace}/outputs/review-fixes-commit.json,
+      {workspace}/outputs/review-fixes.json, {workspace}/validation/fixes-verified.json
+      and {workspace}/outputs/consolidated.json.
+
+      Part A - the fix commit. If review-fixes-commit.json says committed:true,
+      read `git diff --no-color --no-ext-diff C..HEAD` (read-only) and review it adversarially: does any
+      fix introduce a regression or a new defect, add a noqa / nosec /
+      type-ignore comment to hide a finding, weaken, skip or delete an
+      assertion, add a shim or re-export facade, or change code outside the
+      scope of the finding it claims to fix? Spot-check up to 10 "fixed"
+      entries of review-fixes.json: open the file at the stated line and
+      confirm the finding no longer holds. If committed is false, Part A has
+      nothing to review.
+
+      Part B - rejected findings. For EVERY entry in review-fixes.json
+      "rejected", open the file at the stated line yourself and decide
+      independently whether the fixer's reason is sound. A finding that is
+      real but was rejected is a critical finding ("rejected-but-real"); a
+      sound rejection is recorded as info.
+
+      Write {workspace}/validation/fix-rereview.json - ALWAYS, even if there is
+      nothing to review - as a JSON array of
+      {"id":"R-001","status":"pass"|"fail","claim":"...","severity":"critical"|"minor"|"info","source":"<file:line or command>","fix":"..."}.
+      Lowercase status and severity; record a clean part as one "pass" entry.
+      FAIL SENTINEL: if you must FAIL this stage, write that file first as
+      [{"id":"R-000","status":"fail","claim":"<why>","severity":"critical","source":"stage","fix":""}].
+    agent:
+      role: reviewer
+      model: sonnet
+      tools:
+        - Read
+        - Grep
+        - Glob
+        - Bash
+        - Write
+      access: read-write
+    outputs:
+      - name: fix-rereview
+        mode: generate
+        description: >
+          Review the fix commit diff and independently re-check every rejected finding; write validation/fix-rereview.json, never editing code.
+    required: true
+    writes_to:
+      - validation/fix-rereview.json
+
+  # ===========================================================================
+  # S13: Verify - tests, lint, qlty, CLI smoke, git state
+  # ===========================================================================
+
+  - name: verify
+    kind: validate
+    depends_on: [re-review-fixes]
+    reads_from: [prepare-branch, load-feature-spec, design, implement-core, implement-cli, implement-tests, integration-review, fix-integration, s-simplify, green-suite, cov-verify-coverage, coverage-gate, checkpoint-commit, review-consolidate, review-fact-check-findings, fix-review-findings, fix-verify-fixes, commit-review-fixes, re-review-fixes]
+    # NOTE: kind:validate discards `description`; the contract lives in criteria.
+    # max_revisions is 0 on purpose: with revisions the engine spawns correction
+    # agents that edit src/ AFTER the last commit, which this stage's own git-state
+    # criterion then flags, looping until halt. A failing verify must halt and
+    # report, not mutate committed work.
+    description: >
+      Run the repo's real verification commands against the committed change.
+      See validation.criteria - this stage is dispatched from those criteria.
+    agent:
+      role: unit-validator
+      model: sonnet
+      tools:
+        - Read
+        - Bash
+        - Write
+      access: read-write
+    validation:
+      strategy: unit
+      criteria:
+        - "SEVERITY: every FAIL recorded for any criterion below is CRITICAL, except where a criterion names another severity. The engine halts only on critical findings, so a failing test run, lint or format check, qlty scan, --help smoke test, git-state check, scope check or coverage check recorded as minor would let the run reach the final gate looking like a pass. Say so in the finding's severity field"
+        - "Upstream criticals were actually resolved: read validation/integration-findings.json, outputs/fixes-applied.json, validation/green-suite.json, outputs/consolidated.json, outputs/review-fixes.json and validation/fix-rereview.json. Every integration finding whose status is fail/FAIL (compare case-insensitively; a failing finding with no severity counts as critical) must appear in fixes-applied.json \"fixed\". Every critical or major finding in consolidated.json must appear in review-fixes.json as fixed, or as rejected-with-reason where fix-rereview.json has no critical finding against that rejection, or be absent from consolidated.json. Every critical entry in fix-rereview.json is itself a critical finding. Any critical left unfixed or unaccounted for is itself a critical finding - do not report a passing verification over known-broken code"
+        - "`make test` is green - run it, never a bare unittest run, which resolves imports to the main checkout in a worktree and produces a false green. LONG COMMAND (about 6 minutes): run it with `run_in_background: true` and wait with the Monitor tool (`timeout: 600000` only as a foreground fallback). Redirect with `make test > {workspace}/validation/make-test.log 2>&1; echo \"$?\" > {workspace}/validation/make-test-exit.txt`, then judge it ONLY by the SUITE VERDICT below, with LOG {workspace}/validation/make-test.log, EXIT_CODE the contents of make-test-exit.txt (missing means failed) and BASE_JSON {workspace}/outputs/branch.json. A red verdict is a CRITICAL finding naming each id in \"new\", or the reason when \"new\" is empty (no Ran line, a count mismatch or an unparsed failure); record the baseline headers that still fail as info, and any flaky_tests recorded by green-suite.json or coverage-verified.json as info. SUITE VERDICT (canonical text, identical wherever a stage judges a test run). Judge a run with this script and nothing else, never by eye: ./bin/py -I -c 'import sys,re,json;t=open(sys.argv[1],errors=\"replace\").read().splitlines();b=set(json.load(open(sys.argv[3])).get(\"baseline_failing_tests\",[])) if sys.argv[3]!=\"-\" else set();ran=[int(m.group(1)) for m in map(lambda l:re.match(\"Ran ([0-9]+) test\",l),t) if m];st=[l for l in t if re.match(\"(OK|FAILED)( |$)\",l)];hd=[m.group(0) for m in map(lambda l:re.match(\"(FAIL|ERROR|UNEXPECTED SUCCESS): [^ ]+ [(][A-Za-z0-9_.]+[)]\",l),t) if m];last=st[-1] if st else \"\";cnt=dict((k.strip(),int(v)) for k,v in re.findall(\"([a-z ]+)=([0-9]+)\",last));n=sum(cnt.get(k,0) for k in (\"failures\",\"errors\",\"unexpected successes\"));new=sorted(set(hd)-b);ok=bool(ran) and ran[-1]>0;g=ok and last.startswith(\"OK\") and sys.argv[2]==\"0\";acc=ok and last.startswith(\"FAILED\") and n>0 and len(hd)==n;g2=acc and not new;why=\"green\" if g else \"baseline-only failures\" if g2 else \"no Ran N tests line\" if not ok else \"new or unparsed failure, count mismatch, or exit code mismatch\";json.dump(dict(green=bool(g or g2),reason=why,ran=ran[-1] if ran else 0,failing=sorted(set(hd)),new=new,accounted=bool(acc)),sys.stdout)' LOG EXIT_CODE BASE_JSON It prints JSON with green, reason, ran, failing (every failure header), new (headers not in the baseline) and accounted (a Ran line is present and the failure headers match the failure count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file means the run failed, never 0), and BASE_JSON is outputs/branch.json, or - when there is none (then every failure header is new). A run is green only if (a) a `Ran N tests` line exists with N > 0, AND (b) the final status line starts with `OK`, AND (c) the exit code is 0 - OR, when (b) or (c) fails, every failure header in the log is in branch.json baseline_failing_tests AND the number of headers equals the failure count on the `FAILED (failures=X, errors=Y, unexpected successes=Z)` line. A failure header is exactly a line matching `^(FAIL|ERROR|UNEXPECTED SUCCESS): TEST (ID)`; never grep a bare `^ERROR` or `FAIL:`, since a CLI stderr line such as `ERROR: layout must be a list` is not a failure. Anything else (no Ran line, a crash, a count mismatch, an unparsed failure, an UNEXPECTED SUCCESS outside the baseline) is red."
+        - "Every test named in tests-manifest.json test_names actually ran - confirm by name in the `make test` output (or by running `./bin/py -m unittest <module> -v`), since a test file that is never collected reports as passing"
+        - "Lint and format are clean on the files this branch changed, using the pinned ruff (there is no standalone ruff on PATH; never a bare `ruff check`). Scoped on purpose, not the repo-wide `make lint` / `make fmt-check`, so a baseline-dirty .py elsewhere cannot fail this run: `git diff --no-color --no-ext-diff --name-only -z --no-renames --diff-filter=d BASELINE_HEAD..HEAD > \"{workspace}/validation/lint-paths.z\"`, then reduce it to the .py files with `./bin/py -I -c 'import sys;sys.stdout.buffer.write(b\"\".join(p+b\"\\0\" for p in open(sys.argv[1],\"rb\").read().split(b\"\\0\") if p.endswith(b\".py\")))' \"{workspace}/validation/lint-paths.z\" > \"{workspace}/validation/lint-py.z\"`, then, only if lint-py.z is non-empty, `xargs -0 bin/ruff-resolve.sh check -- < \"{workspace}/validation/lint-py.z\"` and `xargs -0 bin/ruff-resolve.sh format --check -- < \"{workspace}/validation/lint-py.z\"`. Both must exit 0. BASELINE_HEAD is the \"baseline_head\" value from {workspace}/outputs/branch.json, substituted by you as a data value"
+        - "The run_qlty param is \"{run_qlty}\". If it is \"true\" (its default), also run qlty TWICE over every file this branch changed and confirm the union of both runs is clean. Never paste the changed-file list into a command: a path containing spaces, `$()`, backticks or `;` would be split or executed. List the paths NUL-delimited into a file and read them back as data, as ONE Bash call: `git diff --no-color --no-ext-diff --name-only -z --no-renames --diff-filter=d BASELINE_HEAD..HEAD > \"{workspace}/validation/qlty-paths.z\"; git diff --no-color --no-ext-diff --name-only -z --no-renames --diff-filter=d HEAD >> \"{workspace}/validation/qlty-paths.z\"; git ls-files -z --others --exclude-standard >> \"{workspace}/validation/qlty-paths.z\"; echo \"PATHS=$(tr -cd '\\0' < \"{workspace}/validation/qlty-paths.z\" | wc -c | tr -d ' ')\"; qlty_status=0; for pass in 1 2; do while IFS= read -r -d '' p; do ~/.qlty/bin/qlty check \"$p\" || qlty_status=1; done < \"{workspace}/validation/qlty-paths.z\"; done; echo \"QLTY_STATUS=$qlty_status\"`. PATHS=0 is a failure, not a clean scan: a loop over no files exits 0. `make lint` covers ruff only, whereas CI gates on qlty, which also runs bandit and radarlint, so passing on ruff alone can still fail CI. qlty scans correctly from inside .claude/worktrees/, so run it where you are. Run it twice because its per-run finding cap is nondeterministic, and name the paths because with none it scans only what it considers changed and prints \"No issues\" either way. Any qlty finding, and an inability to run it at all, is a CRITICAL finding (set run_qlty to \"false\" to skip it deliberately); never record an unrun scan as passing. If that value is \"false\", record it as skipped, not passed. BASELINE_HEAD in the command above is the \"baseline_head\" value from {workspace}/outputs/branch.json, substituted by you as a data value"
+        - "Each new or modified CLI responds to --help with exit code 0 - run `./bin/<cli> --help` for every entry in spec.json cli_binaries"
+        - "Each new subcommand responds to --help with exit code 0 - run `./bin/<cli> <subcommand> --help` for every subcommand named in cli-manifest.json subcommands_added"
+        - "Agentic-schema drift: RUN `./bin/<cli> --agentic --agentic-format json` for each CLI touched and record its exit code. Do not decide from reading the source whether the CLI supports a schema - running it is the test. If it exits 0, every new subcommand MUST appear in the output or this is a critical finding (the schema has drifted from the real CLI). If it exits non-zero, record the exit code and the CLI name as evidence; a conclusion asserted without the command output does not satisfy this criterion"
+        - "Git state: `git branch --show-current` is not main and equals branch.json \"branch\"; `git log --oneline <baseline_head>..HEAD` (baseline_head from outputs/branch.json, never a live origin/main) shows the checkpoint commit (and the review-fix commit if one was made), each ending with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`; `git status --porcelain` shows nothing modified or untracked under src/, tests/ or bin/; and nothing was pushed (`git branch -r --contains HEAD` prints nothing)"
+        - "Scope: the committed branch diff, listed with `git diff --no-color --no-ext-diff --name-only --no-renames <baseline_head>..HEAD` (baseline_head from outputs/branch.json; --no-renames so a moved file shows BOTH its old and new path), touches only files in the CLAIMED SET defined here, which is the same definition checkpoint-commit and commit-review-fixes use: CLAIMED SET (canonical text, identical in checkpoint-commit, commit-review-fixes and verify). It is the union of: - files_touched AND files_written from {workspace}/outputs/core-manifest.json, cli-manifest.json and tests-manifest.json; - files_touched from {workspace}/outputs/fixes-applied.json; - files_touched from {workspace}/validation/simplify-files.json; - files_touched from {workspace}/validation/green-suite.json; - files_touched from {workspace}/outputs/coverage/files-touched.json; - files_touched from {workspace}/outputs/review-fixes.json and {workspace}/validation/fixes-verified.json (these exist only after the checkpoint commit; skip a file that does not exist yet); - every path in {workspace}/outputs/design.json core_files, cli_files, test_files and shared_files, and each migrations call_sites_src and call_sites_tests entry. Strip any \":line\" suffix from an entry before using it as a path. The set is built from stage manifests and the design ONLY - never from git status or git diff output, and never from context/changed-files.json (that file is the observed git status itself, so claiming it would make the check pass for every file by definition). An unexpected file under src/, bin/ or tests/ means a stage wrote outside its partition and is a CRITICAL finding"
+        - "Coverage gate: read {workspace}/outputs/coverage-gate.json and {workspace}/outputs/coverage/coverage-verified.json; \"passed\" and all_targets_met must be true, tests_ok true and \"unmeasured\" empty. Files listed in \"excluded_by_config\" are reported as info, not failures. Any shortfall, new failing test or unmeasured changed file is a CRITICAL finding, listed with its percentage and policy"
+        - "No credential, token, absolute home-directory path or real personal data appears in any new file. Grep `git diff --no-color --no-ext-diff <baseline_head>..HEAD` with one case-sensitive alternation covering all of: sk-, ghp_, gho_, AKIA, eyJ (JWT header), and the absolute home prefixes /Users/ AND /home/ - macOS uses the former and Linux CI runners the latter, so checking only one silently passes half the cases. Also flag any occurrence of the literal expanded value of $HOME, any `@s.whatsapp.net` or `@g.us` JID, any phone-number-like run of 10 or more digits (optionally with a leading +), and any real profile name from ~/.config/credentials.ini (read the section names, never the values). Report each hit as critical"
+        - "Write findings to {workspace}/validation/verify-findings.json as [{\"id\":\"V-001\",\"status\":\"pass\"|\"fail\",\"claim\":\"...\",\"severity\":\"critical\"|\"minor\"|\"info\",\"source\":\"<command run>\",\"fix\":\"...\"}], and record each command's actual exit code in the source field"
+      max_revisions: 0
+    required: true
+    writes_to:
+      - validation/verify-findings.json
+
+  # ===========================================================================
+  # S14: Human gate - present what was built. Nothing is pushed.
+  # ===========================================================================
+
+  # raw gh named in a prohibition, not an invocation
+  - name: human-gate
+    kind: propose
+    depends_on: [verify]
+    reads_from: [prepare-branch, load-feature-spec, survey-prior-art, design, implement-core, implement-cli, implement-tests, fix-integration, green-suite, coverage-gate, checkpoint-commit, fix-review-findings, commit-review-fixes, re-review-fixes, verify]
+    description: >
+      Present the completed change for human review. Read every manifest,
+      the integration, review and verify findings, and spec.json.
+
+      Run and include the real state; do not summarise from manifests
+      alone:
+        git branch --show-current
+        git log --oneline <baseline_head>..HEAD
+        git diff --no-color --no-ext-diff --stat <baseline_head>..HEAD
+        git status --porcelain
+      (baseline_head is read from {workspace}/outputs/branch.json; it is
+      substituted as a data value, not a live origin/main.)
+
+      Present:
+        - What was built: feature "{feature}", the commands added, and the
+          files changed
+        - What was REUSED rather than written: every reuse_directly and
+          extend_existing entry from prior-art.json with the import used.
+          This is the headline.
+        - What was PROMOTED to core/, and every call site migrated
+        - Design obligations from spec.json and how design answered each
+        - Plan-critic outcome: what the human approved or skipped
+        - Review outcome: findings by severity, which were fixed, which
+          were rejected as phantom (with the independent verdict on each
+          from validation/fix-rereview.json), which were deferred, and any
+          pre-existing test failures from outputs/branch.json
+          baseline_failing_tests that this run tolerated, and any flaky_tests
+          (failed once, passed on retry) in validation/green-suite.json or
+          outputs/coverage/coverage-verified.json
+        - Verification results: actual exit codes from make test, make
+          lint, qlty and the CLI --help and agentic smoke checks, and the
+          coverage result
+        - Any unfixed findings, stated plainly
+        - The branch name, the local commit ids, and how to review the diff
+
+      Then state explicitly: the work is committed locally on the branch
+      above; nothing has been pushed, no PR has been opened, and main has
+      not been touched. To publish, run workflows/code/open-pr.yaml from
+      this branch. Ask whether the human approves the branch for
+      open-pr.yaml. This workflow has no discard action and never resets or
+      deletes anything. If the human wants to throw the work away, print this
+      command for THEM to run themselves (do not run it):
+        git reset --hard <baseline_head>
+      with the real baseline_head value filled in, and note that it
+      destroys the local commits and any uncommitted work.
+
+      Write {workspace}/outputs/build-summary.md with all of the above.
+
+      Do NOT run git push, gh pr create / ./bin/github pr create, or
+      git merge in this stage under any circumstances.
+    agent:
+      role: doc-writer
+      model: sonnet
+      tools:
+        - Read
+        - Bash
+        - Write
+      access: read-write
+    human_gate: true
+    required: true
+    writes_to:
+      - outputs/build-summary.md
+
