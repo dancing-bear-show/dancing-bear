@@ -201,14 +201,14 @@ stages:
               Schema: {"vendor": str, "date": str|null, "total": float,
                         "patient": str|null, "invoice_id": str|null}
 
-          INTERPRETER FOR SMOKE CHECKS -- "${PY:-python3}", not .venv.
-            The import smoke checks in the implementation stages are
-            dependency-free: they import from src/ with PYTHONPATH set and
-            touch no optional package.  Requiring .venv/bin/python there
-            would fail on a clean worktree, because only the fixture and
-            verify stages bootstrap the venv -- and those run later.
-            Stages that genuinely need fitz (fixtures, verify, and the whole
-            claims migration) bootstrap .venv first and use it explicitly.
+          INTERPRETER FOR SMOKE CHECKS -- ./bin/py.
+            The import smoke checks in the implementation stages run
+            through ./bin/py, which pins imports to this checkout's src/
+            and builds .venv via `make venv` on first use.  They work on a
+            clean worktree: the first one pays the one-time venv build and
+            later stages reuse it.
+            Stages that need fitz (fixtures, verify, and the whole claims
+            migration) install the [pdf] extra explicitly.
 
           AMOUNT LABEL MATCHING -- shared by every parser below.
             A raw substring search is WRONG.  "Subtotal" contains "Total", so
@@ -691,7 +691,7 @@ stages:
           - Type hints: PEP 585/604 style.  No bare except: pass.
 
       Step 3 -- import smoke check:
-        PYTHONPATH="$(pwd)/src" "${PY:-python3}" -c \
+        ./bin/py -c \
           "from core.pdf_read import PdfDocument, PdfParser; print('ok')" 2>&1
         If fail, fix and retry.
 
@@ -805,7 +805,7 @@ stages:
         Does NOT raise on a missing sidecar file -- that is the normal case.
 
       Step 5 -- import smoke check:
-        PYTHONPATH="$(pwd)/src" "${PY:-python3}" -c \
+        ./bin/py -c \
           "from receipts.models import Receipt, LineItem; \
            from receipts.sidecar import load_sidecar; print('ok')" 2>&1
 
@@ -901,7 +901,7 @@ stages:
         Store line_items=[] (Jane receipts have no itemised table; total suffices).
 
       Step 3 -- import smoke check:
-        PYTHONPATH="$(pwd)/src" "${PY:-python3}" -c \
+        ./bin/py -c \
           "from receipts.parsers.jane import JaneParser; print('ok')" 2>&1
 
       Step 4 -- write {workspace}/outputs/parser-jane-manifest.json:
@@ -974,7 +974,7 @@ stages:
         This prevents a hard crash when Tesseract is absent.
 
       Step 3 -- import smoke check:
-        PYTHONPATH="$(pwd)/src" "${PY:-python3}" -c \
+        ./bin/py -c \
           "from receipts.parsers.costco import CostcoParser; print('ok')" 2>&1
 
       Step 4 -- write {workspace}/outputs/parser-costco-manifest.json:
@@ -1026,7 +1026,7 @@ stages:
             # Unknown fields -> None.
 
       Step 3 -- import smoke check:
-        PYTHONPATH="$(pwd)/src" "${PY:-python3}" -c \
+        ./bin/py -c \
           "from receipts.parsers.generic import GenericParser; print('ok')" 2>&1
 
       Step 4 -- write {workspace}/outputs/parser-generic-manifest.json:
@@ -1165,7 +1165,7 @@ stages:
         Verify: ls -la bin/receipts
 
       Step 6 -- import smoke check:
-        PYTHONPATH="$(pwd)/src" "${PY:-python3}" -c \
+        ./bin/py -c \
           "from receipts.extract import extract; print('ok')" 2>&1
 
       Step 7 -- write {workspace}/outputs/receipts-dispatch-manifest.json:
@@ -1384,7 +1384,7 @@ stages:
         Remove any abstract methods beyond matches() and parse().
 
       Step 6 -- re-run import smoke checks after fixes:
-        PYTHONPATH="$(pwd)/src" "${PY:-python3}" -c \
+        ./bin/py -c \
           "from core.pdf_read import PdfDocument, PdfParser; \
            from receipts.models import Receipt, LineItem; \
            from receipts.sidecar import load_sidecar; \
