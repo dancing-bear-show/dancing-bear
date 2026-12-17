@@ -63,7 +63,11 @@ installs, no network. Never flatten a PDF.
 
 ## Method
 
-1. Run `./bin/forms inspect <template>` and read the widget list.
+1. Run `./bin/forms inspect <template>` and read the widget list. For a draft,
+   `./bin/forms inspect <template> --starter-spec` prints the spec to stdout;
+   save it with a shell redirect (`> <spec path>`) to the caller-given path
+   outside the checkout (or `--out-dir <dir>`, which writes `<form>.yaml` there).
+   This is the one redirect allowed; the repo-path ban above still holds.
 2. Group fields by page and by numeric/name pattern to find tables: slot counts,
    `{n}` / `{i}` / `{part}` / `{f}` patterns with their width forms, and stride.
 3. Detect date triples, comb fields, split fields, and choice groups. For choice
