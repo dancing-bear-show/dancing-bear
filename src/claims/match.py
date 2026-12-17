@@ -29,7 +29,7 @@ from collections.abc import Callable
 from enum import StrEnum
 
 from .config import OTHER_GROUP, ClaimsConfig
-from .receipts import Receipt
+from .receipts import Receipt, mark_paid_copies
 from .statements import StatementLine
 
 AMOUNT_TOLERANCE = 0.01
@@ -204,7 +204,11 @@ def _amount_differs_pass(
 def match(
     ours: list[Receipt], lines: list[StatementLine], cfg: ClaimsConfig
 ) -> dict[int, StatementLine]:
-    """Match receipts in place; return the statement lines left unmatched, by id."""
+    """Match receipts in place; return the statement lines left unmatched, by id.
+
+    Afterwards, an unmatched copy of an invoice whose other copy matched is
+    marked ``paid_via`` that copy's round.
+    """
     free = {ln.id: ln for ln in lines}
     for o in ours:
         o.lines, o.kind, o.how = None, "", ""
@@ -212,4 +216,5 @@ def match(
     _grouped_pass(ours, free)
     _split_pass(ours, free)
     _amount_differs_pass(ours, free, cfg)
+    mark_paid_copies(ours)
     return free

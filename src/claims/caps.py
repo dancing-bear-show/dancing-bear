@@ -5,10 +5,12 @@ paid so far  statement-line paid since max(coverage_start, Jan 1), direct-billed
 expected     coverage x amount of mailed receipts not yet on a statement
              (MISSING receipts excluded: they will be resubmitted; a copy
              superseded by a later round's resubmission is counted once,
-             through that later copy)
+             through that later copy; a copy whose other copy was paid is
+             counted once, through that line)
 left         cap - paid - expected
 headroom     max(left, 0) / coverage — receipt dollars that still fit
-waiting      coverage x (MISSING + not-yet-mailed) receipt amounts
+waiting      coverage x (MISSING + not-yet-mailed) receipt amounts, paid
+             copies excluded
 """
 
 from __future__ import annotations
@@ -78,6 +80,8 @@ def _cap_row(
         mailed = cfg.rounds[oc.receipt.round].mailed is not None
         is_missing = oc.status.status.startswith(MISSING)
         superseded = oc.receipt.resub_in is not None
+        if oc.receipt.paid_via is not None:
+            continue  # its invoice is already in paid, through the matched copy
         if not oc.receipt.lines and mailed and not is_missing and not superseded:
             expected += oc.receipt.amount * cover
         if is_missing or not mailed:

@@ -18,6 +18,7 @@ NOT_MAILED = "Not mailed yet"
 MISSING = "MISSING - resubmit"
 AWAITING = "Awaiting statement"
 RESUBMITTED = "Resubmitted in s{n}"
+PAID_VIA = "Paid via s{n}"
 NOT_ON_STATEMENT = "not on any statement"
 # A paid figure this far under the expected share counts as reduced.
 REDUCED_SLACK = 0.5
@@ -81,6 +82,12 @@ def _matched_status(o: Receipt, lines: list[StatementLine], cfg: ClaimsConfig) -
 def status_of(o: Receipt, cfg: ClaimsConfig, today: date) -> ReceiptStatus:
     if o.lines:
         return _matched_status(o, o.lines, cfg)
+    if o.paid_via is not None:
+        # Before the mailed check: an unmailed copy of a paid invoice must not
+        # be mailed again.
+        return ReceiptStatus(
+            PAID_VIA.format(n=o.paid_via), reason=f"paid on the s{o.paid_via} copy"
+        )
     rnd = cfg.rounds[o.round]
     if not rnd.mailed:
         return ReceiptStatus(NOT_MAILED)

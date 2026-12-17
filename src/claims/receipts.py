@@ -32,6 +32,9 @@ class Receipt:
     amount: float
     group: str = OTHER_GROUP
     resub_in: int | None = None
+    # Set after matching: the round whose copy of this invoice reached a
+    # statement, when this copy did not (see mark_paid_copies).
+    paid_via: int | None = None
     # Filled by matching: the statement lines, the pass that matched (a
     # match.MatchKind value), and the human-readable explanation.
     lines: list[StatementLine] | None = None
@@ -219,7 +222,7 @@ def _resub_key(r: Receipt) -> tuple[str, str, float]:
     return r.invoice, r.person, round(r.amount, 2)
 
 
-def _mark_resubmissions(rows: list[Receipt]) -> None:
+def mark_resubmissions(rows: list[Receipt]) -> None:
     """Flag a receipt whose invoice+person+amount appears again in a later round."""
     rounds_of: dict[tuple[str, str, float], list[int]] = defaultdict(list)
     for r in rows:
@@ -231,6 +234,27 @@ def _mark_resubmissions(rows: list[Receipt]) -> None:
             r.resub_in = latest if latest > r.round else None
 
 
+def mark_paid_copies(rows: list[Receipt]) -> None:
+    """After matching, point each unmatched copy of a paid invoice at the paid round.
+
+    Matching walks receipts in round order, so when the insurer pays an
+    original late, the original takes the statement line and its later
+    resubmission is left unmatched. Without this mark that copy would be
+    expected against the cap a second time and, once the resubmit window
+    passes, reported missing. A copy already superseded by a later round
+    (``resub_in``) keeps that status.
+    """
+    paid_rounds: dict[tuple[str, str, float], list[int]] = defaultdict(list)
+    for r in rows:
+        r.paid_via = None
+        if r.invoice and r.lines:
+            paid_rounds[_resub_key(r)].append(r.round)
+    for r in rows:
+        if r.invoice and not r.lines and r.resub_in is None:
+            paid = paid_rounds.get(_resub_key(r))
+            r.paid_via = min(paid) if paid else None
+
+
 def load_receipts(cfg: ClaimsConfig) -> ReceiptSet:
     result = ReceiptSet()
     for rnd in cfg.rounds.values():
@@ -240,5 +264,5 @@ def load_receipts(cfg: ClaimsConfig) -> ReceiptSet:
         result.receipts.extend(rows)
     for r in result.receipts:
         r.group = receipt_group(r.category, r.provider, cfg)
-    _mark_resubmissions(result.receipts)
+    mark_resubmissions(result.receipts)
     return result

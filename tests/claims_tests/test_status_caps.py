@@ -7,6 +7,8 @@ from datetime import date
 
 from claims.caps import NEAR_CAP, OVER_CAP, compute_caps
 from claims.match import match
+from claims.receipts import Receipt, mark_resubmissions
+from claims.report import ACTION_RESUBMIT, followups
 from claims.status import (
     AWAITING,
     MISSING,
@@ -17,7 +19,19 @@ from claims.status import (
     Outcome,
     status_of,
 )
-from tests.claims_tests.fixtures import TODAY, ClaimsEnv, line, receipt
+from tests.claims_tests.fixtures import ROUNDS, TODAY, ClaimsEnv, line, receipt
+
+COPY_DATE = "2026-10-10"
+
+
+def copies(*rounds: int, dates: tuple[str, ...] = ()) -> list[Receipt]:
+    """One $100 receipt (invoice A1) submitted in each of ``rounds``, resubmissions marked."""
+    rows = [
+        receipt(rnd=n, amount=100.0, invoice="A1", when=dates[i] if dates else COPY_DATE)
+        for i, n in enumerate(rounds)
+    ]
+    mark_resubmissions(rows)
+    return rows
 
 
 class StatusCase(unittest.TestCase):
@@ -152,6 +166,87 @@ class TestCaps(StatusCase):
         again = receipt(rnd=2, amount=100.0, invoice="INV-1", when="2026-10-10")
         c = self.cap(compute_caps(self.cfg, [], self.outcomes([first, again], []), 2026))
         self.assertEqual(c.expected, 90.0)
+
+    def test_late_paid_original_covers_its_resubmitted_copy(self) -> None:
+        # Round 1 mailed 2026-10-01, round 2 (the resubmission) 2026-11-20; the
+        # insurer then pays the round-1 original.
+        first, again = copies(1, 2)
+        lines = [line(0, when=COPY_DATE, claimed=100.0, paid=90.0)]
+        late = date(2027, 3, 1)
+        match([first, again], lines, self.cfg)
+        self.assertEqual(status_of(first, self.cfg, late).status, PAID)
+        for today in (TODAY, late):
+            self.assertEqual(status_of(again, self.cfg, today).status, "Paid via s1")
+        outcomes = [Outcome(o, status_of(o, self.cfg, late)) for o in (first, again)]
+        self.assertEqual(
+            [f.action for f in followups(outcomes, lines, self.cfg)], [], "no Resubmit follow-up"
+        )
+        c = self.cap(compute_caps(self.cfg, lines, outcomes, 2026))
+        self.assertEqual((c.paid, c.expected, c.waiting), (90.0, 0.0, 0.0))
+
+    def test_paid_resubmission_supersedes_unmatched_original(self) -> None:
+        # The resubmission corrected the date, so only the round-2 copy matches.
+        first, again = copies(1, 2, dates=("2026-10-11", COPY_DATE))
+        lines = [line(0, when=COPY_DATE, claimed=100.0, paid=90.0)]
+        outcomes = self.outcomes([first, again], lines)
+        self.assertIsNone(first.lines)
+        self.assertEqual([oc.status.status for oc in outcomes], ["Resubmitted in s2", PAID])
+        c = self.cap(compute_caps(self.cfg, lines, outcomes, 2026))
+        self.assertEqual((c.paid, c.expected), (90.0, 0.0))
+
+    def test_partly_paid_original_covers_its_copy_at_the_paid_figure(self) -> None:
+        first, again = copies(1, 2)
+        lines = [line(0, when=COPY_DATE, claimed=100.0, paid=50.0)]
+        outcomes = self.outcomes([first, again], lines)
+        self.assertEqual([oc.status.status for oc in outcomes], [REDUCED, "Paid via s1"])
+        self.assertEqual(outcomes[1].status.short, 0.0)
+        c = self.cap(compute_caps(self.cfg, lines, outcomes, 2026))
+        self.assertEqual((c.paid, c.expected), (50.0, 0.0))
+        self.assertNotIn(ACTION_RESUBMIT, [f.action for f in followups(outcomes, lines, self.cfg)])
+
+    def test_three_copies_with_the_first_paid(self) -> None:
+        cfg = self.three_mailed_rounds()
+        rows = copies(1, 2, 3)
+        lines = [line(0, when=COPY_DATE, claimed=100.0, paid=90.0)]
+        match(rows, lines, cfg)
+        late = date(2027, 6, 1)
+        got = [status_of(o, cfg, late).status for o in rows]
+        self.assertEqual(got, [PAID, "Resubmitted in s3", "Paid via s1"])
+        outcomes = [Outcome(o, status_of(o, cfg, late)) for o in rows]
+        c = self.cap(compute_caps(cfg, lines, outcomes, 2026))
+        self.assertEqual((c.paid, c.expected), (90.0, 0.0))
+        self.assertEqual(followups(outcomes, lines, cfg), [])
+
+    def test_three_copies_with_the_middle_paid(self) -> None:
+        cfg = self.three_mailed_rounds()
+        rows = copies(1, 2, 3, dates=("2026-10-11", COPY_DATE, COPY_DATE))
+        lines = [line(0, when=COPY_DATE, claimed=100.0, paid=90.0)]
+        match(rows, lines, cfg)
+        got = [status_of(o, cfg, TODAY).status for o in rows]
+        self.assertEqual(got, ["Resubmitted in s3", PAID, "Paid via s2"])
+        outcomes = [Outcome(o, status_of(o, cfg, TODAY)) for o in rows]
+        c = self.cap(compute_caps(cfg, lines, outcomes, 2026))
+        self.assertEqual((c.paid, c.expected), (90.0, 0.0))
+
+    def test_unmailed_copy_of_a_paid_receipt_is_not_waiting(self) -> None:
+        first, again = copies(1, 3)  # round 3 is not mailed
+        lines = [line(0, when=COPY_DATE, claimed=100.0, paid=90.0)]
+        outcomes = self.outcomes([first, again], lines)
+        self.assertEqual(outcomes[1].status.status, "Paid via s1")
+        c = self.cap(compute_caps(self.cfg, lines, outcomes, 2026))
+        self.assertEqual((c.paid, c.expected, c.waiting), (90.0, 0.0, 0.0))
+
+    def test_unmatched_copies_without_a_paid_copy_are_unchanged(self) -> None:
+        first, again = copies(1, 2)
+        outcomes = self.outcomes([first, again], [])
+        self.assertEqual([oc.status.status for oc in outcomes], ["Resubmitted in s2", AWAITING])
+        self.assertEqual(self.cap(compute_caps(self.cfg, [], outcomes, 2026)).expected, 90.0)
+
+    def three_mailed_rounds(self):
+        rounds = {**ROUNDS, 3: {"dir": "round-3", "mailed": "2026-12-01"}}
+        env = ClaimsEnv(rounds=rounds)
+        self.addCleanup(env.cleanup)
+        return env.config()
 
     def test_coverage_start_window(self) -> None:
         env = ClaimsEnv(
