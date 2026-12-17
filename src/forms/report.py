@@ -26,7 +26,7 @@ MESSAGES: dict[str, str] = {
     "E_NO_WIDGETS": "template has 0 AcroForm widgets; use an inject: section (phase 2); see forms spec docs",
     "E_UNRESOLVED": "pdf name {pdf} does not resolve to exactly one widget ({reason})",
     "E_KIND_MISMATCH": "kind {kind} does not fit widget type {widget_type}",
-    "E_OVERFLOW": "worst-case value does not fit the widget ({width} pt wide at font {font})",
+    "E_OVERFLOW": "worst-case value does not fit the widget ({width} pt wide at font {font}); largest max_len that fits: {fit}",
     "W_UNMAPPED": "template field {pdf} is neither mapped nor ignored",
     "W_NO_LABEL": "no label set; cannot verify the widget by proximity",
     "E_LABEL_NOT_FOUND": "no printed word near a candidate widget equals label {label}",

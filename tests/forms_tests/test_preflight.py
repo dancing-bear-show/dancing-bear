@@ -198,6 +198,33 @@ class TestOverflow(PreflightCase):
         self.assertIn("E_OVERFLOW", self.codes(report, "error"))
 
 
+class TestOverflowFit(PreflightCase):
+    def overflow(self, max_len: int):
+        report = self.run_pre(
+            edit=lambda t: swap(
+                t, "required: true, max_len: 30", f"required: true, max_len: {max_len}"
+            )
+        )
+        return [f for f in report.findings if f.code == "E_OVERFLOW"]
+
+    def test_message_names_the_largest_fitting_max_len(self):
+        (finding,) = self.overflow(60)
+        fit = dict(finding.params)["fit"]
+        self.assertIsInstance(fit, int)
+        self.assertIn(f"largest max_len that fits: {fit}", finding.message)
+
+    def test_reported_length_is_the_maximum(self):
+        (finding,) = self.overflow(60)
+        fit = dict(finding.params)["fit"]
+        self.assertEqual(self.overflow(fit), [])
+        self.assertEqual(len(self.overflow(fit + 1)), 1)
+
+    def test_message_carries_the_length_never_the_worst_case_value(self):
+        (finding,) = self.overflow(60)
+        self.assertNotIn("W" * 5, finding.message)
+        self.assertNotIn("W", finding.message.replace("worst-case", ""))
+
+
 class TestWarnings(PreflightCase):
     def test_no_max_len_warns_only_for_unbounded_text(self):
         report = self.run_pre(

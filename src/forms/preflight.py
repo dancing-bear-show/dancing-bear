@@ -7,6 +7,8 @@ E_TEMPLATE_HASH, I_LABEL_MAP, W_XFA. Findings carry names only.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .formats import worst_case
 from .inspect import FieldInfo, has_xfa, list_fields_doc, open_pdf, sha256_file
 from .labels import bind_choices
@@ -85,6 +87,30 @@ def _check_kinds(report: Report, resolution: Resolution) -> set[str]:
     return retyped
 
 
+def _line_fits(text: str, width: float, font: float) -> bool:
+    """True when ``text`` fits one padded single-line widget ``width`` pt wide."""
+    return text_width(text, font) <= width - 2 * PADDING
+
+
+def max_fitting_len(field: FieldSpec, width: float) -> int:
+    """Largest max_len whose worst-case text fits a ``width`` pt widget at ``field.font``.
+
+    Uses the same worst-case text and fit test as the E_OVERFLOW check; 0 when
+    even one character does not fit.
+    """
+
+    def fits_n(n: int) -> bool:
+        text = worst_case(replace(field, max_len=n))[0][1]
+        return _line_fits(text, width, field.font)
+
+    n = max(1, int((width - 2 * PADDING) / max(text_width("W", field.font), 1e-6)))
+    while n > 0 and not fits_n(n):
+        n -= 1
+    while fits_n(n + 1):
+        n += 1
+    return n
+
+
 def _worst_fits(item: Resolved, worst: list[tuple[str | None, str]]) -> bool:
     """True when the worst-case text for ``item``'s part fits its widget."""
     field = item.expanded.field
@@ -93,7 +119,7 @@ def _worst_fits(item: Resolved, worst: list[tuple[str | None, str]]) -> bool:
     if field.kind == "comb":
         cell = item.info.width / (field.length or 1)
         return all(text_width(ch, field.font) <= cell for ch in set(text or "W"))
-    return text_width(text, field.font) <= item.info.width - 2 * PADDING
+    return _line_fits(text, item.info.width, field.font)
 
 
 def _check_overflow(report: Report, resolution: Resolution) -> None:
@@ -110,6 +136,9 @@ def _check_overflow(report: Report, resolution: Resolution) -> None:
                 no_max_len.add(spec_key)
                 report.add("warn", "W_NO_MAX_LEN", spec_key)
         elif not _worst_fits(item, worst):
+            extra = {}
+            if field.kind == "text":
+                extra["fit"] = max_fitting_len(field, item.info.width)
             report.add(
                 "error",
                 "E_OVERFLOW",
@@ -117,6 +146,7 @@ def _check_overflow(report: Report, resolution: Resolution) -> None:
                 pdf=item.info.name,
                 width=round(item.info.width, 1),
                 font=field.font,
+                **extra,
             )
 
 
