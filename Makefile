@@ -44,11 +44,13 @@ venv-build:
 # Dev tools the lint/type gates run. Install only when missing, and never
 # through a symlinked .venv: pip install -e would re-point the owning checkout's
 # editable install at this one (and a pip run there mutates a shared venv).
-DEV_CHECK := import vulture, mypy
+# The importable parts of [dev]: its own tools plus the bs4 extra it pulls in, so
+# mypy sees what CI sees. rumps ([menubar]) is darwin-only and left out.
+DEV_CHECK := import vulture, mypy, pytest, bs4
 dev-deps: venv
 	@if $(PY) -c '$(DEV_CHECK)' >/dev/null 2>&1; then :; \
 	elif [ -L $(VENV) ]; then \
-		echo "ERROR: $(VENV) is a symlink and lacks dev tools (vulture, mypy); install them from the checkout that owns the venv (run 'make dev-venv' there)" >&2; \
+		echo "ERROR: $(VENV) is a symlink and lacks dev tools (vulture, mypy, pytest, bs4); install them from the checkout that owns the venv (run 'make dev-venv' there)" >&2; \
 		exit 1; \
 	else \
 		$(PIP) install -q -e ".[dev]"; \
