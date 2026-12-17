@@ -197,8 +197,9 @@ stages:
       categories == ["unassigned"]), non_test_methods_skipped,
       inherited_entries_not_in_file_ast, and `reconciliation` (inventoried
       methods without a classification, shard entries not in the inventory,
-      batch files without a shard). Entries not in the inventory (methods
-      inherited from a mixin) feed the gap matrix and totals.methods but not
+      batch files without a shard, bad_shards, malformed_entries,
+      invalid_category_entries, inventory_parse_errors). Entries not in the
+      inventory (methods inherited from a mixin) feed the gap matrix and totals.methods but not
       the per-category totals.
 
       Artifact B, {workspace}/outputs/sad-path-gaps.json: "items" (gap symbols
@@ -247,10 +248,17 @@ stages:
       "passed". If "passed" is false, HALT the run and show the FAIL checks.
       Checks: 1 gap_count == len(items); 2 item fields valid (dotted module,
       test_file exists and is a test_*.py file, happy_test_count >= 1,
-      suggestions); 3 no slug collisions; 4 totals consistent with by_file;
+      suggestions; FAIL on a non-object item); 3 no slug collisions;
+      4 totals consistent with by_file, FAIL on any invalid_category_entries
+      (categories empty or outside happy/sad/unassigned);
       5 source_sha equals HEAD (WARN, not FAIL, if the tree moved);
-      6 reconciliation (FAIL if any inventoried method has no classification or
-      any batch file has no shard; extras are info).
+      6 reconciliation, FAIL on any of: an inventoried method with no
+      classification, a batch file with no shard, bad_shards (unreadable or
+      malformed shard files), malformed_entries (non-list targets, targets
+      missing module/symbol, non-string cls), inventory_parse_errors (test
+      files that did not parse); extras are info.
+      Check 0 FAILs alone when test-methods.json, batch-list.json,
+      classification.json or sad-path-gaps.json cannot be read at all.
 
       It writes {workspace}/outputs/gate-summary.md (checks, reconciliation,
       totals, gap matrix, top 15 gaps, full unassigned list). Present that file
