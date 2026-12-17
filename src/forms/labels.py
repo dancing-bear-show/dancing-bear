@@ -132,7 +132,7 @@ def label_for(page: pymupdf.Page, info: FieldInfo, *, size: int = 1) -> str | No
 
 
 def _label_hits(
-    doc: pymupdf.Document, cands: list[FieldInfo], tokens: list[str], norm: str
+    doc: pymupdf.Document, cands: list[FieldInfo], tokens: tuple[str, ...], norm: str
 ) -> list[FieldInfo]:
     """Candidates whose nearest printed run equals the label."""
     if not tokens:

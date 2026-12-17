@@ -905,7 +905,7 @@ stages:
         ./bin/workflow lint workflows/forms/<file>.yaml
         ./bin/workflow lint --check-commands workflows/forms/<file>.yaml
         ./bin/workflow compile workflows/forms/<file>.yaml
-      Also: grep -n '/Users/\|/opt/homebrew/' workflows/forms/*.yaml (none).
+      Also: grep -n '/Users[/]\|/opt/homebrew[/]' workflows/forms/*.yaml (none).
       Do not edit anything outside workflows/forms/. Commit by name (no
       git add -A), then write {workspace}/outputs/usage-workflows.json:
         {"files": [...], "lint": "PASS|FAIL", "compile": "PASS|FAIL",

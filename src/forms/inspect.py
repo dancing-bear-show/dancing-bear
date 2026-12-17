@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from .spec import FieldSpec, FormSpec, OptionSpec
+from .spec import FieldSpec, FormSpec, MatchMode, OptionSpec
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     import pymupdf
@@ -211,7 +211,7 @@ def starter_spec(
     fields: list[FieldInfo], template_path: str, template_sha256: str, form_id: str
 ) -> FormSpec:
     """Draft FormSpec skeleton; each widget's pdf is its shortest unique suffix."""
-    match = "short" if any("[0]" in f.name for f in fields) else "full"
+    match: MatchMode = "short" if any("[0]" in f.name for f in fields) else "full"
     groups: dict[str, list[FieldInfo]] = {}
     for info in fields:
         groups.setdefault(info.name, []).append(info)

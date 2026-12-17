@@ -92,7 +92,7 @@ if __name__ == "__main__":
     doc = pymupdf.open(OUT)
     widgets = [w for pno in range(doc.page_count) for w in (doc[pno].widgets() or [])]
     filled = [w.field_name for w in widgets if (w.field_value or "").strip()]
-    text = " ".join(p.get_text() for p in doc)
+    text = " ".join(doc[i].get_text() for i in range(doc.page_count))
     doc.close()
     print(
         f"  {OUT.name}: {len(widgets)} widgets, {len(filled)} filled, "

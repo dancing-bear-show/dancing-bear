@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from forms.report import MESSAGES, STRICT_EXEMPT, Finding, Report
+from forms.report import MESSAGES, STRICT_EXEMPT, Finding, Level, Report
 
 ALL_CODES = {
     "E_SPEC",
@@ -56,8 +56,9 @@ def _paramless(code: str) -> Report:
     return report
 
 
-def _level(code: str) -> str:
-    return {"E": "error", "W": "warn", "I": "info"}[code[0]]
+def _level(code: str) -> Level:
+    levels: dict[str, Level] = {"E": "error", "W": "warn", "I": "info"}
+    return levels[code[0]]
 
 
 class TestRegistry(unittest.TestCase):

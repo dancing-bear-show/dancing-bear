@@ -553,7 +553,8 @@ class TestWriteFailures(BuildCase):
 
     def replace_failing_on(self, targets: dict[str, int]):
         """os.replace that raises for ``dst`` from its Nth call on (1 = every call)."""
-        real, calls = os.replace, {}
+        real = os.replace
+        calls: dict[str, int] = {}
 
         def fake(src, dst, *a, **kw):
             key = os.path.realpath(str(dst))

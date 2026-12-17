@@ -14,11 +14,11 @@ from forms.formats import (
     parse_money,
     worst_case,
 )
-from forms.spec import FieldSpec, OptionSpec
+from forms.spec import FieldKind, FieldSpec, OptionSpec
 from tests.forms_tests.fixtures import sentinel
 
 
-def field(kind: str, **kw) -> FieldSpec:
+def field(kind: FieldKind, **kw) -> FieldSpec:
     return FieldSpec(name="x", pdf="x", kind=kind, **kw)
 
 

@@ -28,7 +28,7 @@ class TestApplyOps(FormsCase):
     def saved(self, ops: list[WriteOp]) -> pymupdf.Document:
         doc = pymupdf.open(str(self.fx.pdf))
         # fetch live widgets first: a writer that calls widget.update() on them would clobber its own writes
-        _ = [w for page in doc for w in page.widgets()]
+        _ = [w for i in range(doc.page_count) for w in doc[i].widgets()]
         self.assertEqual(apply_ops(doc, ops), len(ops))
         out = self.fx.root / "written.pdf"
         doc.save(str(out), garbage=0)

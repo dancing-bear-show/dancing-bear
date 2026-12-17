@@ -43,9 +43,11 @@ and by CI's ``tests`` job (.github/workflows/ci.yml).
 
 from __future__ import annotations
 
+import importlib
 import pathlib
 import tempfile
 import unittest
+from typing import Any
 
 from core.pdf_forms import (
     FALLBACK_FONT_SIZE,
@@ -57,10 +59,11 @@ from core.pdf_forms import (
     set_text_xref,
 )
 
+pymupdf: Any = None
 try:
-    import pymupdf
+    pymupdf = importlib.import_module("pymupdf")
 except ImportError:  # pragma: no cover - the assertion below reports this
-    pymupdf = None
+    pass
 
 # Synthetic per-field size table: callers own sizes now. One narrow-cell
 # prefix (7pt); everything else falls back to the 9pt default.

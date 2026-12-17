@@ -7,6 +7,7 @@ no expression strings. Messages name fields and rules, never values.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from decimal import Decimal, localcontext
 from typing import Any
 
@@ -89,7 +90,7 @@ def _check_value(
 
 
 def _check_unknown(
-    report: Report, keys: list[str], known: dict[str, object] | tuple[str, ...], prefix: str = ""
+    report: Report, keys: list[str], known: Mapping[str, object] | tuple[str, ...], prefix: str = ""
 ) -> None:
     names = list(known)
     for key in keys:
