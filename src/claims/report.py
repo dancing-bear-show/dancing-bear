@@ -12,7 +12,13 @@ from .caps import CapRow, compute_caps
 from .config import ClaimsConfig
 from .match import match
 from .receipts import Receipt, load_receipts
-from .statements import SkippedStatement, StatementLine, StatementSet, load_statements
+from .statements import (
+    PaidDiffers,
+    SkippedStatement,
+    StatementLine,
+    StatementSet,
+    load_statements,
+)
 from .status import (
     MISSING,
     NOT_ON_STATEMENT,
@@ -175,11 +181,32 @@ def _line_followups(lines: list[StatementLine], cfg: ClaimsConfig) -> list[Follo
     ]
 
 
+def _statement_followups(paid_differs: list[PaidDiffers]) -> list[FollowUp]:
+    # The kept copy's figures are the ones reconciled; a re-issue with other
+    # paid amounts may be an adjustment, so it must reach the Follow-ups sheet.
+    return [
+        FollowUp(
+            ACTION_CHECK,
+            d.stmt_date,
+            d.people,
+            d.file,
+            f"duplicate of {d.kept}",
+            d.paid_change,
+            "same statement, paid amounts differ: check for an adjustment",
+        )
+        for d in paid_differs
+    ]
+
+
 def followups(
-    outcomes: list[Outcome], lines: list[StatementLine], cfg: ClaimsConfig
+    outcomes: list[Outcome],
+    lines: list[StatementLine],
+    cfg: ClaimsConfig,
+    paid_differs: list[PaidDiffers],
 ) -> list[FollowUp]:
     todo = [f for oc in outcomes if (f := _receipt_followup(oc.receipt, oc.status, cfg))]
     todo += _line_followups(lines, cfg)
+    todo += _statement_followups(paid_differs)
     return list(dict.fromkeys(todo))
 
 
@@ -252,7 +279,7 @@ def build_reconciliation(
         receipt_count=len(receipts),
         empty_rounds=empty_rounds,
         summary=round_summaries(outcomes, cfg),
-        followups=followups(outcomes, stmts.lines, cfg),
+        followups=followups(outcomes, stmts.lines, cfg, stmts.paid_differs),
         receipts=[_receipt_row(oc, cfg) for oc in outcomes],
         caps=compute_caps(cfg, stmts.lines, outcomes, today.year),
         unmatched=_unmatched(free, cfg),

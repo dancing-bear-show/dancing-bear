@@ -179,7 +179,9 @@ class TestCaps(StatusCase):
             self.assertEqual(status_of(again, self.cfg, today).status, "Paid via s1")
         outcomes = [Outcome(o, status_of(o, self.cfg, late)) for o in (first, again)]
         self.assertEqual(
-            [f.action for f in followups(outcomes, lines, self.cfg)], [], "no Resubmit follow-up"
+            [f.action for f in followups(outcomes, lines, self.cfg, [])],
+            [],
+            "no Resubmit follow-up",
         )
         c = self.cap(compute_caps(self.cfg, lines, outcomes, 2026))
         self.assertEqual((c.paid, c.expected, c.waiting), (90.0, 0.0, 0.0))
@@ -202,7 +204,9 @@ class TestCaps(StatusCase):
         self.assertEqual(outcomes[1].status.short, 0.0)
         c = self.cap(compute_caps(self.cfg, lines, outcomes, 2026))
         self.assertEqual((c.paid, c.expected), (50.0, 0.0))
-        self.assertNotIn(ACTION_RESUBMIT, [f.action for f in followups(outcomes, lines, self.cfg)])
+        self.assertNotIn(
+            ACTION_RESUBMIT, [f.action for f in followups(outcomes, lines, self.cfg, [])]
+        )
 
     def test_three_copies_with_the_first_paid(self) -> None:
         cfg = self.three_mailed_rounds()
@@ -215,7 +219,7 @@ class TestCaps(StatusCase):
         outcomes = [Outcome(o, status_of(o, cfg, late)) for o in rows]
         c = self.cap(compute_caps(cfg, lines, outcomes, 2026))
         self.assertEqual((c.paid, c.expected), (90.0, 0.0))
-        self.assertEqual(followups(outcomes, lines, cfg), [])
+        self.assertEqual(followups(outcomes, lines, cfg, []), [])
 
     def test_three_copies_with_the_middle_paid(self) -> None:
         cfg = self.three_mailed_rounds()

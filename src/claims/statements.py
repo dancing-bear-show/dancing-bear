@@ -82,11 +82,23 @@ class SkippedStatement:
 
 
 @dataclass
+class PaidDiffers:
+    """A skipped duplicate whose paid figures differ from the copy kept."""
+
+    file: str
+    kept: str
+    stmt_date: str
+    people: str
+    paid_change: float  # this file's paid total minus the kept copy's
+
+
+@dataclass
 class StatementSet:
     lines: list[StatementLine] = field(default_factory=list)
     notes: dict[str, str] = field(default_factory=dict)
     files: list[str] = field(default_factory=list)
     skipped: list[SkippedStatement] = field(default_factory=list)
+    paid_differs: list[PaidDiffers] = field(default_factory=list)
 
 
 def num(s: str) -> float:
@@ -334,8 +346,14 @@ def add_statement(
         # Identity ignores paid amounts; an adjusted re-issue would look the
         # same, so say so instead of dropping it silently.
         why = "duplicate of an earlier statement"
-        if earlier.paid != _paid_signature(rows):
+        paid = _paid_signature(rows)
+        if earlier.paid != paid:
             why = f"{why} ({earlier.file}) but PAID AMOUNTS DIFFER - check for an adjustment"
+            change = sum(p for *_, p in paid) - sum(p for *_, p in earlier.paid)
+            people = ", ".join(sorted({r.person for r in rows}))
+            result.paid_differs.append(
+                PaidDiffers(fname, earlier.file, rows[0].stmt_date, people, round(change, 2))
+            )
         result.skipped.append(SkippedStatement(fname, why))
         return
     seen[key] = _Seen(fname, _paid_signature(rows))

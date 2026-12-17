@@ -7,6 +7,7 @@ import unittest
 import unittest.mock as mock
 from pathlib import Path
 
+from claims.report import ACTION_CHECK, FollowUp, build_reconciliation
 from claims.statements import (
     StatementIntegrityError,
     StatementReadError,
@@ -17,6 +18,7 @@ from claims.statements import (
 )
 from core.cli_errors import ConfigError
 from tests.claims_tests.fixtures import (
+    TODAY,
     Claim,
     ClaimsEnv,
     Item,
@@ -279,6 +281,36 @@ class TestLoadAndSkip(EnvCase):
         self.assertEqual(result.files, ["one.txt"])
         self.assertIn("PAID AMOUNTS DIFFER", result.skipped[0].reason)
         self.assertIn("one.txt", result.skipped[0].reason)
+
+    def test_different_paid_duplicate_becomes_a_check_followup(self) -> None:
+        self.env.add_statement(
+            "one.txt", simple_statement(("PAT EXAMPLE", OCT3, "Chiropractor", 80.0, 72.0))
+        )
+        self.env.add_statement(
+            "two.txt", simple_statement(("PAT EXAMPLE", OCT3, "Chiropractor", 80.0, 60.0))
+        )
+        rec = build_reconciliation(self.cfg, load_statements(self.cfg), [], [], TODAY)
+        self.assertEqual(
+            rec.followups,
+            [
+                FollowUp(
+                    ACTION_CHECK,
+                    "2026-11-20",
+                    "Pat",
+                    "two.txt",
+                    "duplicate of one.txt",
+                    -12.0,
+                    "same statement, paid amounts differ: check for an adjustment",
+                )
+            ],
+        )
+
+    def test_identical_duplicate_adds_no_followup(self) -> None:
+        stmt = simple_statement(("PAT EXAMPLE", OCT3, "Chiropractor", 80.0, 72.0))
+        self.env.add_statement("one.txt", stmt)
+        self.env.add_statement("two.txt", stmt)
+        rec = build_reconciliation(self.cfg, load_statements(self.cfg), [], [], TODAY)
+        self.assertEqual(rec.followups, [])
 
     def test_same_date_different_claims_are_not_deduped(self) -> None:
         self.env.add_statement(
