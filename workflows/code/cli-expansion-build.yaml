@@ -53,9 +53,9 @@
 #     -> write-changed-files        (context/changed-files.json: the scope contract)
 #     -> [cov-*]                    (expand-coverage fragment, min_coverage;
 #                                    new files whole-file, modified files on
-#                                    their changed lines)
-#     -> coverage-gate              (FAILS on a shortfall, a new test failure
-#                                    or an unmeasured changed file)
+#                                    their changed lines; its final stage
+#                                    cov-coverage-gate FAILS on a shortfall, a
+#                                    new test failure or an unmeasured file)
 #     -> checkpoint-commit          (LOCAL commit; local review diffs committed code)
 #     -> [review-*]                 (code-review-swarm fragment, local mode)
 #     -> fix-review-findings
@@ -75,7 +75,7 @@
 #    test stage treats only NEW failures as failures. A baseline run with no
 #    `Ran N tests` line fails prepare-branch.
 #  - Suite verdict: ONE rule, below, judges every test run (prepare-branch,
-#    green-suite, both coverage runs, coverage-gate, verify, batch-fix-verify).
+#    green-suite, both coverage runs, cov-coverage-gate, verify, batch-fix-verify).
 #    A new failure is re-run once on its own ids; a pass on retry is reported as
 #    flaky at the human gate instead of failing the run.
 #  - Coverage: NEW files must meet {min_coverage}% whole-file; MODIFIED files must
@@ -117,23 +117,22 @@
 # stray file (the changed-set parser drops repo-root outputs/ so it is never
 # committed).
 #
-# CHANGED-SET PARSER (canonical copy). write-changed-files, green-suite,
-# checkpoint-commit and commit-review-fixes each embed this EXACT inline script
-# and run it as
+# CHANGED-SET PARSER (workflows/shared/scripts/changed_set.py). prepare-branch,
+# integration-review, green-suite, write-changed-files, checkpoint-commit and
+# commit-review-fixes each run it as
 #   git status --porcelain=v1 -z --untracked-files=all > STATUS.z
-#   ./bin/py -I -c '<script>' STATUS.z WORKSPACE BASELINE_PATHS_JSON_OR_DASH > OUT.json
-# so rename handling and baseline subtraction are identical in all stages.
-# prepare-branch (baseline argument "-") and integration-review embed it too. The
-# script:
-#   import sys,os,json;it=iter(open(sys.argv[1],"rb").read().split(b"\0"));ws=os.path.relpath(sys.argv[2]).rstrip("/")+"/";base=set(json.load(open(sys.argv[3]))["paths"]) if sys.argv[3]!="-" else set();ents=[];[ents.extend([e[3:]]+([n] if b"R" in e[:2] else [])) for e in it if len(e)>3 for n in [next(it,b"") if e[0:1] in b"RC" or e[1:2] in b"RC" else b""]];ents=[x.decode("utf-8","surrogateescape") for x in ents];keep=sorted(set(p for p in ents if "__pycache__" not in p and not p.endswith(".pyc") and not p.startswith(("out/","outputs/",ws)) and p not in base));json.dump(dict(paths=keep),sys.stdout)
-# A test pins that all six stage copies and this header copy stay byte-identical.
+#   ./bin/py -I workflows/shared/scripts/changed_set.py STATUS.z WORKSPACE BASELINE_PATHS_JSON_OR_DASH > OUT.json
+# so rename handling and baseline subtraction are identical in all stages
+# (prepare-branch and integration-review pass baseline "-" / the baseline file).
+# One module, unit-tested directly by tests/workflow_tests/test_workflow_shared_scripts.py.
 #
-# SUITE VERDICT (canonical copy; the stage copies are byte-identical, pinned by a
-# test). Stages run this script over the log instead of eyeballing it:
+# SUITE VERDICT (workflows/shared/scripts/suite_verdict.py). Stages run it over
+# the log instead of eyeballing it; the same module serves expand-coverage and
+# batch-fix-verify:
 #
-# SUITE VERDICT (canonical text, identical wherever a stage judges a test run). Judge a run
+# SUITE VERDICT (workflows/shared/scripts/suite_verdict.py). Judge a run
 # with this script and nothing else, never by eye:
-# ./bin/py -I -c 'import sys,re,json;t=open(sys.argv[1],errors="replace").read().splitlines();b=set(json.load(open(sys.argv[3])).get("baseline_failing_tests",[])) if sys.argv[3]!="-" else set();ran=[int(m.group(1)) for m in map(lambda l:re.match("Ran ([0-9]+) test",l),t) if m];st=[l for l in t if re.match("(OK|FAILED)( |$)",l)];hd=[m.group(0) for m in map(lambda l:re.match("(FAIL|ERROR|UNEXPECTED SUCCESS): [^ ]+ [(][A-Za-z0-9_.]+[)]",l),t) if m];last=st[-1] if st else "";cnt=dict((k.strip(),int(v)) for k,v in re.findall("([a-z ]+)=([0-9]+)",last));n=sum(cnt.get(k,0) for k in ("failures","errors","unexpected successes"));new=sorted(set(hd)-b);ok=bool(ran) and ran[-1]>0;g=ok and last.startswith("OK") and sys.argv[2]=="0";acc=ok and last.startswith("FAILED") and n>0 and len(hd)==n;g2=acc and not new;why="green" if g else "baseline-only failures" if g2 else "no Ran N tests line" if not ok else "new or unparsed failure, count mismatch, or exit code mismatch";json.dump(dict(green=bool(g or g2),reason=why,ran=ran[-1] if ran else 0,failing=sorted(set(hd)),new=new,accounted=bool(acc)),sys.stdout)' LOG EXIT_CODE BASE_JSON
+# ./bin/py -I workflows/shared/scripts/suite_verdict.py LOG EXIT_CODE BASE_JSON
 # It prints JSON with green, reason, ran, failing (every failure header), new (headers not in
 # the baseline) and accounted (a Ran line is present and the failure headers match the failure
 # count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file
@@ -257,6 +256,7 @@ include:
   # outputs/branch.json (baseline_head, baseline_failing_tests) and
   # outputs/concerns-final.md from the workspace.
   # Injects: cov-identify-gaps -> cov-expand-coverage-files -> cov-verify-coverage
+  #   -> cov-coverage-gate (fails the run on any shortfall)
   - path: workflows/shared/expand-coverage.yaml
     prefix: cov
     depends_on: [write-changed-files]
@@ -305,10 +305,10 @@ stages:
 
       Step 2 - baseline paths. Record the raw status and its parsed paths:
 
-      CHANGED-SET PARSER (the canonical copy is in this file's header;
+      CHANGED-SET PARSER (workflows/shared/scripts/changed_set.py;
       run these two commands exactly, never improvise a parser):
         git status --porcelain=v1 -z --untracked-files=all > "{workspace}/outputs/status-base.z"
-        ./bin/py -I -c 'import sys,os,json;it=iter(open(sys.argv[1],"rb").read().split(b"\0"));ws=os.path.relpath(sys.argv[2]).rstrip("/")+"/";base=set(json.load(open(sys.argv[3]))["paths"]) if sys.argv[3]!="-" else set();ents=[];[ents.extend([e[3:]]+([n] if b"R" in e[:2] else [])) for e in it if len(e)>3 for n in [next(it,b"") if e[0:1] in b"RC" or e[1:2] in b"RC" else b""]];ents=[x.decode("utf-8","surrogateescape") for x in ents];keep=sorted(set(p for p in ents if "__pycache__" not in p and not p.endswith(".pyc") and not p.startswith(("out/","outputs/",ws)) and p not in base));json.dump(dict(paths=keep),sys.stdout)' "{workspace}/outputs/status-base.z" "{workspace}" "-" > "{workspace}/outputs/changed-paths-base.json"
+        ./bin/py -I workflows/shared/scripts/changed_set.py "{workspace}/outputs/status-base.z" "{workspace}" "-" > "{workspace}/outputs/changed-paths-base.json"
       The result is {"paths": [...]}: every modified, added or untracked
       path; a rename contributes BOTH its new and its old path (the old path is
       a deletion that must be checked and staged too); __pycache__, .pyc,
@@ -354,9 +354,9 @@ stages:
         make test > "{workspace}/outputs/baseline-test.log" 2>&1; echo "$?" > "{workspace}/outputs/baseline-test-exit.txt"
       Then judge it:
 
-      SUITE VERDICT (canonical text, identical wherever a stage judges a test run). Judge a run
+      SUITE VERDICT (workflows/shared/scripts/suite_verdict.py). Judge a run
       with this script and nothing else, never by eye:
-      ./bin/py -I -c 'import sys,re,json;t=open(sys.argv[1],errors="replace").read().splitlines();b=set(json.load(open(sys.argv[3])).get("baseline_failing_tests",[])) if sys.argv[3]!="-" else set();ran=[int(m.group(1)) for m in map(lambda l:re.match("Ran ([0-9]+) test",l),t) if m];st=[l for l in t if re.match("(OK|FAILED)( |$)",l)];hd=[m.group(0) for m in map(lambda l:re.match("(FAIL|ERROR|UNEXPECTED SUCCESS): [^ ]+ [(][A-Za-z0-9_.]+[)]",l),t) if m];last=st[-1] if st else "";cnt=dict((k.strip(),int(v)) for k,v in re.findall("([a-z ]+)=([0-9]+)",last));n=sum(cnt.get(k,0) for k in ("failures","errors","unexpected successes"));new=sorted(set(hd)-b);ok=bool(ran) and ran[-1]>0;g=ok and last.startswith("OK") and sys.argv[2]=="0";acc=ok and last.startswith("FAILED") and n>0 and len(hd)==n;g2=acc and not new;why="green" if g else "baseline-only failures" if g2 else "no Ran N tests line" if not ok else "new or unparsed failure, count mismatch, or exit code mismatch";json.dump(dict(green=bool(g or g2),reason=why,ran=ran[-1] if ran else 0,failing=sorted(set(hd)),new=new,accounted=bool(acc)),sys.stdout)' LOG EXIT_CODE BASE_JSON
+      ./bin/py -I workflows/shared/scripts/suite_verdict.py LOG EXIT_CODE BASE_JSON
       It prints JSON with green, reason, ran, failing (every failure header), new (headers not in
       the baseline) and accounted (a Ran line is present and the failure headers match the failure
       count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file
@@ -1321,7 +1321,7 @@ stages:
           parser (never plain `git status --porcelain`, which collapses a new package directory
           into one "?? src/pkg/" entry that no per-file claim can match):
             git status --porcelain=v1 -z --untracked-files=all > "{workspace}/outputs/status-ir.z"
-            ./bin/py -I -c 'import sys,os,json;it=iter(open(sys.argv[1],"rb").read().split(b"\0"));ws=os.path.relpath(sys.argv[2]).rstrip("/")+"/";base=set(json.load(open(sys.argv[3]))["paths"]) if sys.argv[3]!="-" else set();ents=[];[ents.extend([e[3:]]+([n] if b"R" in e[:2] else [])) for e in it if len(e)>3 for n in [next(it,b"") if e[0:1] in b"RC" or e[1:2] in b"RC" else b""]];ents=[x.decode("utf-8","surrogateescape") for x in ents];keep=sorted(set(p for p in ents if "__pycache__" not in p and not p.endswith(".pyc") and not p.startswith(("out/","outputs/",ws)) and p not in base));json.dump(dict(paths=keep),sys.stdout)' "{workspace}/outputs/status-ir.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/outputs/changed-paths-ir.json"
+            ./bin/py -I workflows/shared/scripts/changed_set.py "{workspace}/outputs/status-ir.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/outputs/changed-paths-ir.json"
           Read that JSON as data. Confirm every path under src/, bin/ or tests/ is claimed by
           exactly one manifest's files_written or files_touched, or by design.json shared_files (a rename lists
           both its new and old path; both must be claimed). A file modified in the tree that NO
@@ -1479,7 +1479,7 @@ stages:
   # integration-review only runs import probes, so nothing has run the tests
   # yet. Without this stage the first full run is the coverage fragment, which
   # only records an exit code, and a single red test halts the run at
-  # coverage-gate after all the work is done. Written inline rather than as a
+  # cov-coverage-gate after all the work is done. Written inline rather than as a
   # second include of batch-fix-verify: both instances would write
   # validation/fixes-verified.json and the later one would overwrite the
   # earlier one's files_touched.
@@ -1506,7 +1506,7 @@ stages:
       never reaches the commit gate. Build the changed set with the canonical
       parser, run exactly:
         git status --porcelain=v1 -z --untracked-files=all > "{workspace}/validation/status-gs.z"
-        ./bin/py -I -c 'import sys,os,json;it=iter(open(sys.argv[1],"rb").read().split(b"\0"));ws=os.path.relpath(sys.argv[2]).rstrip("/")+"/";base=set(json.load(open(sys.argv[3]))["paths"]) if sys.argv[3]!="-" else set();ents=[];[ents.extend([e[3:]]+([n] if b"R" in e[:2] else [])) for e in it if len(e)>3 for n in [next(it,b"") if e[0:1] in b"RC" or e[1:2] in b"RC" else b""]];ents=[x.decode("utf-8","surrogateescape") for x in ents];keep=sorted(set(p for p in ents if "__pycache__" not in p and not p.endswith(".pyc") and not p.startswith(("out/","outputs/",ws)) and p not in base));json.dump(dict(paths=keep),sys.stdout)' "{workspace}/validation/status-gs.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/validation/changed-paths-gs.json"
+        ./bin/py -I workflows/shared/scripts/changed_set.py "{workspace}/validation/status-gs.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/validation/changed-paths-gs.json"
       then list the changed existing .py paths NUL-delimited and read them as data:
         ./bin/py -I -c 'import sys,os,json;sys.stdout.buffer.write(b"".join(p.encode("utf-8","surrogateescape")+b"\0" for p in json.load(open(sys.argv[1]))["paths"] if p.endswith(".py") and os.path.isfile(p)))' "{workspace}/validation/changed-paths-gs.json" > "{workspace}/validation/gs-py-paths.z"
       If that file is empty (`test -s` false) skip the rest of Step 0. Otherwise:
@@ -1527,9 +1527,9 @@ stages:
       `timeout: 600000` in the foreground only if background runs are unavailable:
         make test > "{workspace}/validation/green-suite-1.log" 2>&1; echo "$?" > "{workspace}/validation/green-suite-1-exit.txt"
 
-      SUITE VERDICT (canonical text, identical wherever a stage judges a test run). Judge a run
+      SUITE VERDICT (workflows/shared/scripts/suite_verdict.py). Judge a run
       with this script and nothing else, never by eye:
-      ./bin/py -I -c 'import sys,re,json;t=open(sys.argv[1],errors="replace").read().splitlines();b=set(json.load(open(sys.argv[3])).get("baseline_failing_tests",[])) if sys.argv[3]!="-" else set();ran=[int(m.group(1)) for m in map(lambda l:re.match("Ran ([0-9]+) test",l),t) if m];st=[l for l in t if re.match("(OK|FAILED)( |$)",l)];hd=[m.group(0) for m in map(lambda l:re.match("(FAIL|ERROR|UNEXPECTED SUCCESS): [^ ]+ [(][A-Za-z0-9_.]+[)]",l),t) if m];last=st[-1] if st else "";cnt=dict((k.strip(),int(v)) for k,v in re.findall("([a-z ]+)=([0-9]+)",last));n=sum(cnt.get(k,0) for k in ("failures","errors","unexpected successes"));new=sorted(set(hd)-b);ok=bool(ran) and ran[-1]>0;g=ok and last.startswith("OK") and sys.argv[2]=="0";acc=ok and last.startswith("FAILED") and n>0 and len(hd)==n;g2=acc and not new;why="green" if g else "baseline-only failures" if g2 else "no Ran N tests line" if not ok else "new or unparsed failure, count mismatch, or exit code mismatch";json.dump(dict(green=bool(g or g2),reason=why,ran=ran[-1] if ran else 0,failing=sorted(set(hd)),new=new,accounted=bool(acc)),sys.stdout)' LOG EXIT_CODE BASE_JSON
+      ./bin/py -I workflows/shared/scripts/suite_verdict.py LOG EXIT_CODE BASE_JSON
       It prints JSON with green, reason, ran, failing (every failure header), new (headers not in
       the baseline) and accounted (a Ran line is present and the failure headers match the failure
       count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file
@@ -1632,10 +1632,10 @@ stages:
       Capture and parse the working-tree changes (a renamed file contributes
       both paths; the coverage fragment skips the one that no longer exists):
 
-      CHANGED-SET PARSER (the canonical copy is in this file's header;
+      CHANGED-SET PARSER (workflows/shared/scripts/changed_set.py;
       run these two commands exactly, never improvise a parser):
         git status --porcelain=v1 -z --untracked-files=all > "{workspace}/outputs/status-wcf.z"
-        ./bin/py -I -c 'import sys,os,json;it=iter(open(sys.argv[1],"rb").read().split(b"\0"));ws=os.path.relpath(sys.argv[2]).rstrip("/")+"/";base=set(json.load(open(sys.argv[3]))["paths"]) if sys.argv[3]!="-" else set();ents=[];[ents.extend([e[3:]]+([n] if b"R" in e[:2] else [])) for e in it if len(e)>3 for n in [next(it,b"") if e[0:1] in b"RC" or e[1:2] in b"RC" else b""]];ents=[x.decode("utf-8","surrogateescape") for x in ents];keep=sorted(set(p for p in ents if "__pycache__" not in p and not p.endswith(".pyc") and not p.startswith(("out/","outputs/",ws)) and p not in base));json.dump(dict(paths=keep),sys.stdout)' "{workspace}/outputs/status-wcf.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/outputs/changed-paths-wcf.json"
+        ./bin/py -I workflows/shared/scripts/changed_set.py "{workspace}/outputs/status-wcf.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/outputs/changed-paths-wcf.json"
       The result is {"paths": [...]}: every modified, added or untracked
       path; a rename contributes BOTH its new and its old path (the old path is
       a deletion that must be checked and staged too); __pycache__, .pyc,
@@ -1675,90 +1675,9 @@ stages:
       - context/changed-files.json
 
   # ===========================================================================
-  # S10: [cov-*] runs here; then the coverage gate, then checkpoint-commit
+  # S10: [cov-*] runs here, ending in cov-coverage-gate (the fragment's own
+  # FAILING gate), then checkpoint-commit
   # ===========================================================================
-
-  # The coverage fragment only RECORDS the result. This stage is what FAILS the
-  # run: a shortfall reported as a finding does not stop anything.
-  - name: coverage-gate
-    kind: execute
-    depends_on: [cov-verify-coverage]
-    reads_from: [cov-verify-coverage, cov-identify-gaps, write-changed-files]
-    description: >
-      FAIL this stage unless the coverage result proves every changed file
-      meets {min_coverage}% under the fragment's policy (new files whole-file,
-      modified files on their changed lines). Do not edit any code and do not
-      re-run the suite; this stage only reads and decides.
-
-      Read {workspace}/outputs/coverage/coverage-verified.json,
-      {workspace}/outputs/coverage/gap-report.json and
-      {workspace}/context/changed-files.json. Evaluate, and record each as a
-      boolean:
-        1. coverage-verified.json exists and parses as a JSON OBJECT.
-        2. all_targets_met is true.
-        3. The test run is green by the SUITE VERDICT below, judged over
-           {workspace}/outputs/coverage/verify-cov.log with EXIT_CODE the contents
-           of {workspace}/outputs/coverage/verify-cov-exit.txt and BASE_JSON
-           {workspace}/outputs/branch.json; AND coverage_json_exit_code is exactly 0.
-           A red verdict is tolerated only if every header in its "new" list is
-           recorded in coverage-verified.json "flaky_tests" (it passed on retry);
-           report those under "flaky_tests". On failure name each id in
-           "new" (not a bare grep of the log).
-
-      SUITE VERDICT (canonical text, identical wherever a stage judges a test run). Judge a run
-      with this script and nothing else, never by eye:
-      ./bin/py -I -c 'import sys,re,json;t=open(sys.argv[1],errors="replace").read().splitlines();b=set(json.load(open(sys.argv[3])).get("baseline_failing_tests",[])) if sys.argv[3]!="-" else set();ran=[int(m.group(1)) for m in map(lambda l:re.match("Ran ([0-9]+) test",l),t) if m];st=[l for l in t if re.match("(OK|FAILED)( |$)",l)];hd=[m.group(0) for m in map(lambda l:re.match("(FAIL|ERROR|UNEXPECTED SUCCESS): [^ ]+ [(][A-Za-z0-9_.]+[)]",l),t) if m];last=st[-1] if st else "";cnt=dict((k.strip(),int(v)) for k,v in re.findall("([a-z ]+)=([0-9]+)",last));n=sum(cnt.get(k,0) for k in ("failures","errors","unexpected successes"));new=sorted(set(hd)-b);ok=bool(ran) and ran[-1]>0;g=ok and last.startswith("OK") and sys.argv[2]=="0";acc=ok and last.startswith("FAILED") and n>0 and len(hd)==n;g2=acc and not new;why="green" if g else "baseline-only failures" if g2 else "no Ran N tests line" if not ok else "new or unparsed failure, count mismatch, or exit code mismatch";json.dump(dict(green=bool(g or g2),reason=why,ran=ran[-1] if ran else 0,failing=sorted(set(hd)),new=new,accounted=bool(acc)),sys.stdout)' LOG EXIT_CODE BASE_JSON
-      It prints JSON with green, reason, ran, failing (every failure header), new (headers not in
-      the baseline) and accounted (a Ran line is present and the failure headers match the failure
-      count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file
-      means the run failed, never 0), and BASE_JSON is outputs/branch.json, or - when there is
-      none (then every failure header is new). A run is green only if (a) a `Ran N tests` line
-      exists with N > 0, AND (b) the final status line starts with `OK`, AND (c) the exit code is
-      0 - OR, when (b) or (c) fails, every failure header in the log is in branch.json
-      baseline_failing_tests AND the number of headers equals the failure count on the `FAILED
-      (failures=X, errors=Y, unexpected successes=Z)` line. A failure header is exactly a line
-      matching `^(FAIL|ERROR|UNEXPECTED SUCCESS): TEST (ID)`; never grep a bare `^ERROR` or
-      `FAIL:`, since a CLI stderr line such as `ERROR: layout must be a list` is not a failure.
-      Anything else (no Ran line, a crash, a count mismatch, an unparsed failure, an UNEXPECTED
-      SUCCESS outside the baseline) is red.
-
-        4. remaining_gaps is empty. Name each file, its percent and its policy.
-        5. unmeasured is empty (in coverage-verified.json AND gap-report.json):
-           a changed src/ file that coverage SHOULD have measured and could not
-           report is a failure. Files in "excluded_by_config" (matching a
-           .coveragerc omit pattern such as */__main__.py AND not reported by
-           coverage) are reported, never a failure.
-        6. Every .py entry of changed-files.json "files" under src/ that still
-           exists on disk appears in coverage-verified.json "targets" (excluded
-           files are listed there too). A changed source file that was silently
-           dropped from scope fails here.
-
-      Write {workspace}/outputs/coverage-gate.json BEFORE deciding:
-        {"passed": true, "checks": {"object": true, "all_targets_met": true,
-          "tests_ok": true, "no_gaps": true, "no_unmeasured": true,
-          "all_changed_src_targeted": true},
-          "excluded_by_config": ["<reported, not failed>"],
-          "flaky_tests": [],
-          "failures": ["<one line per failed check, naming files, percents and failing test ids>"]}
-      If ANY check is false, set "passed": false and then FAIL the stage with
-      the failures listed. If coverage-verified.json is missing, write the
-      JSON with every check false and FAIL.
-    agent:
-      role: researcher
-      model: sonnet
-      tools:
-        - Read
-        - Bash
-        - Write
-      access: read-write
-    outputs:
-      - name: coverage-gate
-        mode: generate
-        description: >
-          Fail the stage unless coverage-verified.json shows all targets met, no new failing test, no unmeasured file and every changed src file targeted; write coverage-gate.json.
-    required: true
-    writes_to:
-      - outputs/coverage-gate.json
 
   # ===========================================================================
   # S10b: checkpoint-commit (local review needs COMMITTED code)
@@ -1767,8 +1686,8 @@ stages:
   # raw gh named in a prohibition, not an invocation
   - name: checkpoint-commit
     kind: execute
-    depends_on: [coverage-gate]
-    reads_from: [prepare-branch, design, implement-core, implement-cli, implement-tests, fix-integration, s-simplify, green-suite, write-changed-files, cov-expand-coverage-files, coverage-gate]
+    depends_on: [cov-coverage-gate]
+    reads_from: [prepare-branch, design, implement-core, implement-cli, implement-tests, fix-integration, s-simplify, green-suite, write-changed-files, cov-expand-coverage-files, cov-coverage-gate]
     description: >
       Commit the work locally so the code-review swarm has a diff to read.
       In local mode the swarm reviews merge-base(origin/main)..HEAD, which
@@ -1783,7 +1702,7 @@ stages:
 
       Step 1 - confirm the branch: `git branch --show-current` must equal
       the "branch" in {workspace}/outputs/branch.json and must not be
-      "main"; and read {workspace}/outputs/coverage-gate.json: "passed" must
+      "main"; and read {workspace}/outputs/coverage/coverage-gate.json: "passed" must
       be true. Otherwise FAIL.
 
       Step 2 - build the CLAIMED set, the only files this stage may stage.
@@ -1830,10 +1749,10 @@ stages:
 
       Step 4 - build the CHANGED set:
 
-      CHANGED-SET PARSER (the canonical copy is in this file's header;
+      CHANGED-SET PARSER (workflows/shared/scripts/changed_set.py;
       run these two commands exactly, never improvise a parser):
         git status --porcelain=v1 -z --untracked-files=all > "{workspace}/outputs/status-cp.z"
-        ./bin/py -I -c 'import sys,os,json;it=iter(open(sys.argv[1],"rb").read().split(b"\0"));ws=os.path.relpath(sys.argv[2]).rstrip("/")+"/";base=set(json.load(open(sys.argv[3]))["paths"]) if sys.argv[3]!="-" else set();ents=[];[ents.extend([e[3:]]+([n] if b"R" in e[:2] else [])) for e in it if len(e)>3 for n in [next(it,b"") if e[0:1] in b"RC" or e[1:2] in b"RC" else b""]];ents=[x.decode("utf-8","surrogateescape") for x in ents];keep=sorted(set(p for p in ents if "__pycache__" not in p and not p.endswith(".pyc") and not p.startswith(("out/","outputs/",ws)) and p not in base));json.dump(dict(paths=keep),sys.stdout)' "{workspace}/outputs/status-cp.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/outputs/changed-paths-cp.json"
+        ./bin/py -I workflows/shared/scripts/changed_set.py "{workspace}/outputs/status-cp.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/outputs/changed-paths-cp.json"
       The result is {"paths": [...]}: every modified, added or untracked
       path; a rename contributes BOTH its new and its old path (the old path is
       a deletion that must be checked and staged too); __pycache__, .pyc,
@@ -2068,10 +1987,10 @@ stages:
 
       Step 4 - build the changed set:
 
-      CHANGED-SET PARSER (the canonical copy is in this file's header;
+      CHANGED-SET PARSER (workflows/shared/scripts/changed_set.py;
       run these two commands exactly, never improvise a parser):
         git status --porcelain=v1 -z --untracked-files=all > "{workspace}/outputs/status-rf.z"
-        ./bin/py -I -c 'import sys,os,json;it=iter(open(sys.argv[1],"rb").read().split(b"\0"));ws=os.path.relpath(sys.argv[2]).rstrip("/")+"/";base=set(json.load(open(sys.argv[3]))["paths"]) if sys.argv[3]!="-" else set();ents=[];[ents.extend([e[3:]]+([n] if b"R" in e[:2] else [])) for e in it if len(e)>3 for n in [next(it,b"") if e[0:1] in b"RC" or e[1:2] in b"RC" else b""]];ents=[x.decode("utf-8","surrogateescape") for x in ents];keep=sorted(set(p for p in ents if "__pycache__" not in p and not p.endswith(".pyc") and not p.startswith(("out/","outputs/",ws)) and p not in base));json.dump(dict(paths=keep),sys.stdout)' "{workspace}/outputs/status-rf.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/outputs/changed-paths-rf.json"
+        ./bin/py -I workflows/shared/scripts/changed_set.py "{workspace}/outputs/status-rf.z" "{workspace}" "{workspace}/outputs/baseline-paths.json" > "{workspace}/outputs/changed-paths-rf.json"
       The result is {"paths": [...]}: every modified, added or untracked
       path; a rename contributes BOTH its new and its old path (the old path is
       a deletion that must be checked and staged too); __pycache__, .pyc,
@@ -2216,7 +2135,7 @@ stages:
   - name: verify
     kind: validate
     depends_on: [re-review-fixes]
-    reads_from: [prepare-branch, load-feature-spec, design, implement-core, implement-cli, implement-tests, integration-review, fix-integration, s-simplify, green-suite, cov-verify-coverage, coverage-gate, checkpoint-commit, review-consolidate, review-fact-check-findings, fix-review-findings, fix-verify-fixes, commit-review-fixes, re-review-fixes]
+    reads_from: [prepare-branch, load-feature-spec, design, implement-core, implement-cli, implement-tests, integration-review, fix-integration, s-simplify, green-suite, cov-verify-coverage, cov-coverage-gate, checkpoint-commit, review-consolidate, review-fact-check-findings, fix-review-findings, fix-verify-fixes, commit-review-fixes, re-review-fixes]
     # NOTE: kind:validate discards `description`; the contract lives in criteria.
     # max_revisions is 0 on purpose: with revisions the engine spawns correction
     # agents that edit src/ AFTER the last commit, which this stage's own git-state
@@ -2238,7 +2157,7 @@ stages:
       criteria:
         - "SEVERITY: every FAIL recorded for any criterion below is CRITICAL, except where a criterion names another severity. The engine halts only on critical findings, so a failing test run, lint or format check, qlty scan, --help smoke test, git-state check, scope check or coverage check recorded as minor would let the run reach the final gate looking like a pass. Say so in the finding's severity field"
         - "Upstream criticals were actually resolved: read validation/integration-findings.json, outputs/fixes-applied.json, validation/green-suite.json, outputs/consolidated.json, outputs/review-fixes.json and validation/fix-rereview.json. Every integration finding whose status is fail/FAIL (compare case-insensitively; a failing finding with no severity counts as critical) must appear in fixes-applied.json \"fixed\". Every critical or major finding in consolidated.json must appear in review-fixes.json as fixed, or as rejected-with-reason where fix-rereview.json has no critical finding against that rejection, or be absent from consolidated.json. Every critical entry in fix-rereview.json is itself a critical finding. Any critical left unfixed or unaccounted for is itself a critical finding - do not report a passing verification over known-broken code"
-        - "`make test` is green - run it, never a bare unittest run, which resolves imports to the main checkout in a worktree and produces a false green. LONG COMMAND (about 6 minutes): run it with `run_in_background: true` and wait with the Monitor tool (`timeout: 600000` only as a foreground fallback). Redirect with `make test > {workspace}/validation/make-test.log 2>&1; echo \"$?\" > {workspace}/validation/make-test-exit.txt`, then judge it ONLY by the SUITE VERDICT below, with LOG {workspace}/validation/make-test.log, EXIT_CODE the contents of make-test-exit.txt (missing means failed) and BASE_JSON {workspace}/outputs/branch.json. A red verdict is a CRITICAL finding naming each id in \"new\", or the reason when \"new\" is empty (no Ran line, a count mismatch or an unparsed failure); record the baseline headers that still fail as info, and any flaky_tests recorded by green-suite.json or coverage-verified.json as info. SUITE VERDICT (canonical text, identical wherever a stage judges a test run). Judge a run with this script and nothing else, never by eye: ./bin/py -I -c 'import sys,re,json;t=open(sys.argv[1],errors=\"replace\").read().splitlines();b=set(json.load(open(sys.argv[3])).get(\"baseline_failing_tests\",[])) if sys.argv[3]!=\"-\" else set();ran=[int(m.group(1)) for m in map(lambda l:re.match(\"Ran ([0-9]+) test\",l),t) if m];st=[l for l in t if re.match(\"(OK|FAILED)( |$)\",l)];hd=[m.group(0) for m in map(lambda l:re.match(\"(FAIL|ERROR|UNEXPECTED SUCCESS): [^ ]+ [(][A-Za-z0-9_.]+[)]\",l),t) if m];last=st[-1] if st else \"\";cnt=dict((k.strip(),int(v)) for k,v in re.findall(\"([a-z ]+)=([0-9]+)\",last));n=sum(cnt.get(k,0) for k in (\"failures\",\"errors\",\"unexpected successes\"));new=sorted(set(hd)-b);ok=bool(ran) and ran[-1]>0;g=ok and last.startswith(\"OK\") and sys.argv[2]==\"0\";acc=ok and last.startswith(\"FAILED\") and n>0 and len(hd)==n;g2=acc and not new;why=\"green\" if g else \"baseline-only failures\" if g2 else \"no Ran N tests line\" if not ok else \"new or unparsed failure, count mismatch, or exit code mismatch\";json.dump(dict(green=bool(g or g2),reason=why,ran=ran[-1] if ran else 0,failing=sorted(set(hd)),new=new,accounted=bool(acc)),sys.stdout)' LOG EXIT_CODE BASE_JSON It prints JSON with green, reason, ran, failing (every failure header), new (headers not in the baseline) and accounted (a Ran line is present and the failure headers match the failure count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file means the run failed, never 0), and BASE_JSON is outputs/branch.json, or - when there is none (then every failure header is new). A run is green only if (a) a `Ran N tests` line exists with N > 0, AND (b) the final status line starts with `OK`, AND (c) the exit code is 0 - OR, when (b) or (c) fails, every failure header in the log is in branch.json baseline_failing_tests AND the number of headers equals the failure count on the `FAILED (failures=X, errors=Y, unexpected successes=Z)` line. A failure header is exactly a line matching `^(FAIL|ERROR|UNEXPECTED SUCCESS): TEST (ID)`; never grep a bare `^ERROR` or `FAIL:`, since a CLI stderr line such as `ERROR: layout must be a list` is not a failure. Anything else (no Ran line, a crash, a count mismatch, an unparsed failure, an UNEXPECTED SUCCESS outside the baseline) is red."
+        - "`make test` is green - run it, never a bare unittest run, which resolves imports to the main checkout in a worktree and produces a false green. LONG COMMAND (about 6 minutes): run it with `run_in_background: true` and wait with the Monitor tool (`timeout: 600000` only as a foreground fallback). Redirect with `make test > {workspace}/validation/make-test.log 2>&1; echo \"$?\" > {workspace}/validation/make-test-exit.txt`, then judge it ONLY by the SUITE VERDICT below, with LOG {workspace}/validation/make-test.log, EXIT_CODE the contents of make-test-exit.txt (missing means failed) and BASE_JSON {workspace}/outputs/branch.json. A red verdict is a CRITICAL finding naming each id in \"new\", or the reason when \"new\" is empty (no Ran line, a count mismatch or an unparsed failure); record the baseline headers that still fail as info, and any flaky_tests recorded by green-suite.json or coverage-verified.json as info. SUITE VERDICT (workflows/shared/scripts/suite_verdict.py). Judge a run with this script and nothing else, never by eye: ./bin/py -I workflows/shared/scripts/suite_verdict.py LOG EXIT_CODE BASE_JSON It prints JSON with green, reason, ran, failing (every failure header), new (headers not in the baseline) and accounted (a Ran line is present and the failure headers match the failure count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file means the run failed, never 0), and BASE_JSON is outputs/branch.json, or - when there is none (then every failure header is new). A run is green only if (a) a `Ran N tests` line exists with N > 0, AND (b) the final status line starts with `OK`, AND (c) the exit code is 0 - OR, when (b) or (c) fails, every failure header in the log is in branch.json baseline_failing_tests AND the number of headers equals the failure count on the `FAILED (failures=X, errors=Y, unexpected successes=Z)` line. A failure header is exactly a line matching `^(FAIL|ERROR|UNEXPECTED SUCCESS): TEST (ID)`; never grep a bare `^ERROR` or `FAIL:`, since a CLI stderr line such as `ERROR: layout must be a list` is not a failure. Anything else (no Ran line, a crash, a count mismatch, an unparsed failure, an UNEXPECTED SUCCESS outside the baseline) is red."
         - "Every test named in tests-manifest.json test_names actually ran - confirm by name in the `make test` output (or by running `./bin/py -m unittest <module> -v`), since a test file that is never collected reports as passing"
         - "Lint and format are clean on the files this branch changed, using the pinned ruff (there is no standalone ruff on PATH; never a bare `ruff check`). Scoped on purpose, not the repo-wide `make lint` / `make fmt-check`, so a baseline-dirty .py elsewhere cannot fail this run: `git diff --no-color --no-ext-diff --name-only -z --no-renames --diff-filter=d BASELINE_HEAD..HEAD > \"{workspace}/validation/lint-paths.z\"`, then reduce it to the .py files with `./bin/py -I -c 'import sys;sys.stdout.buffer.write(b\"\".join(p+b\"\\0\" for p in open(sys.argv[1],\"rb\").read().split(b\"\\0\") if p.endswith(b\".py\")))' \"{workspace}/validation/lint-paths.z\" > \"{workspace}/validation/lint-py.z\"`, then, only if lint-py.z is non-empty, `xargs -0 bin/ruff-resolve.sh check -- < \"{workspace}/validation/lint-py.z\"` and `xargs -0 bin/ruff-resolve.sh format --check -- < \"{workspace}/validation/lint-py.z\"`. Both must exit 0. BASELINE_HEAD is the \"baseline_head\" value from {workspace}/outputs/branch.json, substituted by you as a data value"
         - "The run_qlty param is \"{run_qlty}\". If it is \"true\" (its default), also run qlty TWICE over every file this branch changed and confirm the union of both runs is clean. Never paste the changed-file list into a command: a path containing spaces, `$()`, backticks or `;` would be split or executed. List the paths NUL-delimited into a file and read them back as data, as ONE Bash call: `git diff --no-color --no-ext-diff --name-only -z --no-renames --diff-filter=d BASELINE_HEAD..HEAD > \"{workspace}/validation/qlty-paths.z\"; git diff --no-color --no-ext-diff --name-only -z --no-renames --diff-filter=d HEAD >> \"{workspace}/validation/qlty-paths.z\"; git ls-files -z --others --exclude-standard >> \"{workspace}/validation/qlty-paths.z\"; echo \"PATHS=$(tr -cd '\\0' < \"{workspace}/validation/qlty-paths.z\" | wc -c | tr -d ' ')\"; qlty_status=0; for pass in 1 2; do while IFS= read -r -d '' p; do ~/.qlty/bin/qlty check \"$p\" || qlty_status=1; done < \"{workspace}/validation/qlty-paths.z\"; done; echo \"QLTY_STATUS=$qlty_status\"`. PATHS=0 is a failure, not a clean scan: a loop over no files exits 0. `make lint` covers ruff only, whereas CI gates on qlty, which also runs bandit and radarlint, so passing on ruff alone can still fail CI. qlty scans correctly from inside .claude/worktrees/, so run it where you are. Run it twice because its per-run finding cap is nondeterministic, and name the paths because with none it scans only what it considers changed and prints \"No issues\" either way. Any qlty finding, and an inability to run it at all, is a CRITICAL finding (set run_qlty to \"false\" to skip it deliberately); never record an unrun scan as passing. If that value is \"false\", record it as skipped, not passed. BASELINE_HEAD in the command above is the \"baseline_head\" value from {workspace}/outputs/branch.json, substituted by you as a data value"
@@ -2247,7 +2166,7 @@ stages:
         - "Agentic-schema drift: RUN `./bin/<cli> --agentic --agentic-format json` for each CLI touched and record its exit code. Do not decide from reading the source whether the CLI supports a schema - running it is the test. If it exits 0, every new subcommand MUST appear in the output or this is a critical finding (the schema has drifted from the real CLI). If it exits non-zero, record the exit code and the CLI name as evidence; a conclusion asserted without the command output does not satisfy this criterion"
         - "Git state: `git branch --show-current` is not main and equals branch.json \"branch\"; `git log --oneline <baseline_head>..HEAD` (baseline_head from outputs/branch.json, never a live origin/main) shows the checkpoint commit (and the review-fix commit if one was made), each ending with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`; `git status --porcelain` shows nothing modified or untracked under src/, tests/ or bin/; and nothing was pushed (`git branch -r --contains HEAD` prints nothing)"
         - "Scope: the committed branch diff, listed with `git diff --no-color --no-ext-diff --name-only --no-renames <baseline_head>..HEAD` (baseline_head from outputs/branch.json; --no-renames so a moved file shows BOTH its old and new path), touches only files in the CLAIMED SET defined here, which is the same definition checkpoint-commit and commit-review-fixes use: CLAIMED SET (canonical text, identical in checkpoint-commit, commit-review-fixes and verify). It is the union of: - files_touched AND files_written from {workspace}/outputs/core-manifest.json, cli-manifest.json and tests-manifest.json; - files_touched from {workspace}/outputs/fixes-applied.json; - files_touched from {workspace}/validation/simplify-files.json; - files_touched from {workspace}/validation/green-suite.json; - files_touched from {workspace}/outputs/coverage/files-touched.json; - files_touched from {workspace}/outputs/review-fixes.json and {workspace}/validation/fixes-verified.json (these exist only after the checkpoint commit; skip a file that does not exist yet); - every path in {workspace}/outputs/design.json core_files, cli_files, test_files and shared_files, and each migrations call_sites_src and call_sites_tests entry. Strip any \":line\" suffix from an entry before using it as a path. The set is built from stage manifests and the design ONLY - never from git status or git diff output, and never from context/changed-files.json (that file is the observed git status itself, so claiming it would make the check pass for every file by definition). An unexpected file under src/, bin/ or tests/ means a stage wrote outside its partition and is a CRITICAL finding"
-        - "Coverage gate: read {workspace}/outputs/coverage-gate.json and {workspace}/outputs/coverage/coverage-verified.json; \"passed\" and all_targets_met must be true, tests_ok true and \"unmeasured\" empty. Files listed in \"excluded_by_config\" are reported as info, not failures. Any shortfall, new failing test or unmeasured changed file is a CRITICAL finding, listed with its percentage and policy"
+        - "Coverage gate: read {workspace}/outputs/coverage/coverage-gate.json and {workspace}/outputs/coverage/coverage-verified.json; \"passed\" and all_targets_met must be true, tests_ok true and \"unmeasured\" empty. Files listed in \"excluded_by_config\" are reported as info, not failures. Any shortfall, new failing test or unmeasured changed file is a CRITICAL finding, listed with its percentage and policy"
         - "No credential, token, absolute home-directory path or real personal data appears in any new file. Grep `git diff --no-color --no-ext-diff <baseline_head>..HEAD` with one case-sensitive alternation covering all of: sk-, ghp_, gho_, AKIA, eyJ (JWT header), and the absolute home prefixes /Users/ AND /home/ - macOS uses the former and Linux CI runners the latter, so checking only one silently passes half the cases. Also flag any occurrence of the literal expanded value of $HOME, any `@s.whatsapp.net` or `@g.us` JID, any phone-number-like run of 10 or more digits (optionally with a leading +), and any real profile name from ~/.config/credentials.ini (read the section names, never the values). Report each hit as critical"
         - "Write findings to {workspace}/validation/verify-findings.json as [{\"id\":\"V-001\",\"status\":\"pass\"|\"fail\",\"claim\":\"...\",\"severity\":\"critical\"|\"minor\"|\"info\",\"source\":\"<command run>\",\"fix\":\"...\"}], and record each command's actual exit code in the source field"
       max_revisions: 0
@@ -2263,7 +2182,7 @@ stages:
   - name: human-gate
     kind: propose
     depends_on: [verify]
-    reads_from: [prepare-branch, load-feature-spec, survey-prior-art, design, implement-core, implement-cli, implement-tests, fix-integration, green-suite, coverage-gate, checkpoint-commit, fix-review-findings, commit-review-fixes, re-review-fixes, verify]
+    reads_from: [prepare-branch, load-feature-spec, survey-prior-art, design, implement-core, implement-cli, implement-tests, fix-integration, green-suite, cov-coverage-gate, checkpoint-commit, fix-review-findings, commit-review-fixes, re-review-fixes, verify]
     description: >
       Present the completed change for human review. Read every manifest,
       the integration, review and verify findings, and spec.json.

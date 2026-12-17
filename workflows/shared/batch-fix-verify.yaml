@@ -63,9 +63,9 @@ stages:
       {workspace}/outputs/branch.json if it exists and has
       "baseline_failing_tests", else `-`):
 
-      SUITE VERDICT (canonical text, identical wherever a stage judges a test run). Judge a run
+      SUITE VERDICT (workflows/shared/scripts/suite_verdict.py). Judge a run
       with this script and nothing else, never by eye:
-      ./bin/py -I -c 'import sys,re,json;t=open(sys.argv[1],errors="replace").read().splitlines();b=set(json.load(open(sys.argv[3])).get("baseline_failing_tests",[])) if sys.argv[3]!="-" else set();ran=[int(m.group(1)) for m in map(lambda l:re.match("Ran ([0-9]+) test",l),t) if m];st=[l for l in t if re.match("(OK|FAILED)( |$)",l)];hd=[m.group(0) for m in map(lambda l:re.match("(FAIL|ERROR|UNEXPECTED SUCCESS): [^ ]+ [(][A-Za-z0-9_.]+[)]",l),t) if m];last=st[-1] if st else "";cnt=dict((k.strip(),int(v)) for k,v in re.findall("([a-z ]+)=([0-9]+)",last));n=sum(cnt.get(k,0) for k in ("failures","errors","unexpected successes"));new=sorted(set(hd)-b);ok=bool(ran) and ran[-1]>0;g=ok and last.startswith("OK") and sys.argv[2]=="0";acc=ok and last.startswith("FAILED") and n>0 and len(hd)==n;g2=acc and not new;why="green" if g else "baseline-only failures" if g2 else "no Ran N tests line" if not ok else "new or unparsed failure, count mismatch, or exit code mismatch";json.dump(dict(green=bool(g or g2),reason=why,ran=ran[-1] if ran else 0,failing=sorted(set(hd)),new=new,accounted=bool(acc)),sys.stdout)' LOG EXIT_CODE BASE_JSON
+      ./bin/py -I workflows/shared/scripts/suite_verdict.py LOG EXIT_CODE BASE_JSON
       It prints JSON with green, reason, ran, failing (every failure header), new (headers not in
       the baseline) and accounted (a Ran line is present and the failure headers match the failure
       count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file

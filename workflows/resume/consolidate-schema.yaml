@@ -82,7 +82,7 @@
 #     |
 #   write-changed-files         (gather — context/changed-files.json scope)
 #     |
-#   cov-* [fragment]            (expand-coverage — close gaps to {min_coverage})
+#   cov-* [fragment]            (expand-coverage — close gaps to {min_coverage}; cov-coverage-gate fails on a shortfall)
 #     |
 #   cr-validate-code [fragment] (review against concerns/ guides)
 #     |
@@ -168,6 +168,7 @@ include:
   # Coverage expansion on the schema half — closes gaps rather than only
   # asserting them. Runs after the e2e test lands so it sees the true picture.
   # Injects: cov-identify-gaps -> cov-expand-coverage-files -> cov-verify-coverage
+  #   -> cov-coverage-gate (fails on a shortfall; no branch.json here, so whole-file)
   # This workflow has no outputs/branch.json, so the fragment falls back to its
   # whole-file threshold policy and applies no baseline-failure tolerance.
   # Depends on write-changed-files (which follows merge-worktrees), NOT
@@ -185,7 +186,7 @@ include:
   # Injects: cr-validate-code
   - path: workflows/shared/validate-code.yaml
     prefix: cr
-    depends_on: [cov-verify-coverage]
+    depends_on: [cov-coverage-gate]
     reads_from: [migrate-callsites, impl-schema, test-schema, test-e2e-data]
 
 stages:
@@ -950,7 +951,7 @@ stages:
   - name: verify-schema
     kind: validate
     depends_on: [cr-validate-code]
-    reads_from: [init, test-schema, test-e2e-data, cov-verify-coverage, cr-validate-code]
+    reads_from: [init, test-schema, test-e2e-data, cov-verify-coverage, cov-coverage-gate, cr-validate-code]
     description: >
       Verify the schema half before any PDF work begins. Report measured
       numbers, never impressions.
