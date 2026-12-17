@@ -103,6 +103,39 @@ class TestSum(unittest.TestCase):
         self.assertEqual(findings[0].level, "error")
 
 
+class TestExactArithmetic(unittest.TestCase):
+    """Sums run in a local context wide enough that bounded operands never round."""
+
+    SPEC = HEAD.replace("kind: money}", "kind: money, decimals: 20}")
+
+    def total(self, a: str, b: str):
+        from forms.rules import _total
+
+        spec = parse_spec(f"{self.SPEC}rules:\n  - sum: {{of: [a, b], equals: total}}\n")
+        fill = parse_fill(f"form: rules\nvalues:\n  a: '{a}'\n  b: '{b}'\n")
+        return _total(spec, fill, ("a", "b"))
+
+    def test_sum_past_28_digits_is_exact(self):
+        from decimal import Decimal
+
+        # 10 integer digits + 20 fractional digits = 30 significant digits
+        got = self.total("1234567890.12345678901234", "0.00000000000000000001")
+        self.assertEqual(got, Decimal("1234567890.12345678901234000001"))
+
+    def test_sum_context_is_local_and_does_not_leak(self):
+        import decimal
+
+        before = decimal.getcontext().prec
+        self.total("1.5", "2.5")
+        self.assertEqual(decimal.getcontext().prec, before)
+
+    def test_rule_fails_on_a_one_unit_difference_in_the_last_place(self):
+        a, b = "1234567890.12345678901234", "0.00000000000000000001"
+        spec = parse_spec(f"{self.SPEC}rules:\n  - sum: {{of: [a, b], equals: total}}\n")
+        fill = parse_fill(f"form: rules\nvalues:\n  a: '{a}'\n  b: '{b}'\n  total: '{a}'\n")
+        self.assertEqual([f.code for f in check_rules(spec, fill)], ["E_RULE"])
+
+
 class TestDifference(unittest.TestCase):
     def test_a_minus_list_pass_and_fail(self):
         rule = "difference: {a: total, minus: [a], equals: b}"

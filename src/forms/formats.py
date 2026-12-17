@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Context, Decimal, InvalidOperation, localcontext
 
 from .spec import FieldSpec
 
@@ -18,6 +18,12 @@ _DATE_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 _TRUE = frozenset({"true", "yes"})
 _FALSE = frozenset({"false", "no"})
 _MAX_NUMBER_CHARS = 40
+# Money is bounded to 24 digits in total (integer plus fractional): far past any
+# claim amount, and small enough that every Decimal operation below is exact.
+_MAX_MONEY_DIGITS = 24
+# Sums and differences of bounded operands carry at most 24 integer + 24
+# fractional digits plus a few for the row count; 64 never rounds them.
+_SUM_PRECISION = 64
 _WIDE = "W"
 
 
@@ -70,6 +76,8 @@ def parse_money(raw: str, spec_field: FieldSpec) -> Decimal:
         raise FormatError("format")
     if len(m.group(2) or "") > spec_field.decimals:
         raise FormatError("decimals")
+    if len(m.group(1)) + len(m.group(2) or "") > _MAX_MONEY_DIGITS:
+        raise FormatError("format")
     try:
         value = Decimal(text)
     except InvalidOperation:
@@ -77,6 +85,11 @@ def parse_money(raw: str, spec_field: FieldSpec) -> Decimal:
     if value < 0 and not spec_field.allow_negative:
         raise FormatError("negative")
     return value.copy_abs() if value == 0 else value
+
+
+def exact_context() -> Context:
+    """Decimal context wide enough that sums of parsed money never round."""
+    return Context(prec=_SUM_PRECISION)
 
 
 # ------------------------------------------------------------------ renderers
@@ -89,7 +102,10 @@ def _group(digits: str, sep: str) -> str:
 def _money_parts(value: Decimal, f: FieldSpec) -> tuple[str, str, bool]:
     """(integer digits, fractional digits, negative) of a parsed amount."""
     quant = Decimal(1).scaleb(-f.decimals)
-    q = abs(value).quantize(quant)
+    # quantize raises InvalidOperation when the result needs more digits than the
+    # context holds; size it from the bounded input and the spec's decimals.
+    with localcontext(Context(prec=_MAX_MONEY_DIGITS + f.decimals + 2)):
+        q = abs(value).quantize(quant)
     int_part, _, frac = f"{q:f}".partition(".")
     return int_part, frac, value < 0
 

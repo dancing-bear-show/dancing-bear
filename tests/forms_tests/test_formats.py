@@ -100,6 +100,21 @@ class TestMoney(unittest.TestCase):
             Decimal("0.30"),
         )
 
+    def test_money_digit_bound_is_a_format_error_for_parse_and_render(self):
+        at_bound = "1" * 22 + ".11"  # 24 digits in total
+        self.assertEqual(render(field("money"), at_bound), [(None, at_bound)])
+        for raw in ("1" * 25, "1" * 23 + ".11", "-" + "1" * 30):
+            with self.subTest(raw=len(raw)):
+                with self.assertRaises(FormatError) as ctx:
+                    parse_money(raw, field("money", allow_negative=True))
+                self.assertEqual(ctx.exception.reason, "format")
+                with self.assertRaises(FormatError):
+                    render(field("money", allow_negative=True), raw)
+
+    def test_wide_decimals_render_without_leaving_the_decimal_context(self):
+        wide = field("money", decimals=40)
+        self.assertEqual(render(wide, "1" * 20)[0][1], "1" * 20 + "." + "0" * 40)
+
     def test_error_text_never_contains_the_value(self):
         bad = sentinel(5)
         with self.assertRaises(FormatError) as ctx:

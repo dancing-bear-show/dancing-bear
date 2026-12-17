@@ -103,6 +103,24 @@ class TestBadValue(PreCase):
                 report = self.pre(self.fixture("flat"), **{name: bad})
                 self.assertIn(name, [f.field for f in self.only(report, "E_BAD_VALUE")])
 
+    def test_oversized_money_is_a_bad_value_naming_the_field_not_an_internal_error(self):
+        # 29+ digits used to escape as decimal.InvalidOperation (E_INTERNAL, no field)
+        fx = self.fixture("flat")
+        for name in ("total", "refund", "balance"):
+            with self.subTest(field=name):
+                report = self.pre(fx, **{name: "1" * 30})
+                bad = self.only(report, "E_BAD_VALUE")
+                self.assertIn(name, [f.field for f in bad])
+                self.assertNotIn("1" * 8, " ".join(f.message for f in bad))
+
+    def test_oversized_money_through_the_cli_exits_one_not_three(self):
+        fx = self.fixture("flat")
+        fx.fill.write_text(dump_fill(fill_data("flat", total="1" * 30)), encoding="utf-8")
+        result = self.validate(fx, "--format", "json")
+        self.assertEqual(result.rc, 1, result.out)
+        self.assertIn("total", [f["field"] for f in result.find("E_BAD_VALUE")])
+        self.assertNotIn("E_INTERNAL", result.codes())
+
     def test_boundary_values_are_accepted(self):
         report = self.pre(
             self.fixture("flat"), member_name="x" * 30, member_id="AB12345", signed_on="2028-02-29"
