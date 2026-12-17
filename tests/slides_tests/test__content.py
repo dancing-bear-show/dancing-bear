@@ -630,7 +630,7 @@ class TestSadPathMissingTitleShape(unittest.TestCase):
         self.assertEqual(original_paragraph.text, original_text)
         textbox.text_frame.add_paragraph.assert_not_called()
 
-    def test__populate_title_slide_no_title_shape_still_renders_subtitle(self) -> None:
+    def test__populate_title_slide_no_title_shape_still_calls_subtitle_helper(self) -> None:
         slide = _make_slide()
         content = SlideContent(title="Deck", bullets=["only line"])
 

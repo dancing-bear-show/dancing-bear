@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from resume.render_config import HeaderLineConfig
 from resume.schema import Resume
@@ -334,12 +335,15 @@ class TestHeaderRenderer(unittest.TestCase):
     def test_add_header_line_invalid_meta_pt_is_ignored(self):
         """A non-numeric ``meta_pt`` neither raises nor sets a run size."""
         renderer, doc = self._get_renderer()
-        renderer.add_header_line(
-            HeaderLineConfig(title_text="Engineer", loc_text="Paris"),
-            sec={"meta_pt": "not-a-number"},
-        )
+        with patch.object(renderer.styles, "apply_run_size") as mock_size:
+            renderer.add_header_line(
+                HeaderLineConfig(title_text="Engineer", loc_text="Paris"),
+                sec={"meta_pt": "not-a-number"},
+            )
         texts = [r.text for r in doc.paragraphs[0].runs]
         self.assertIn("Paris", texts)
+        loc_run = next(r for r in doc.paragraphs[0].runs if r.text == "Paris")
+        mock_size.assert_called_once_with(loc_run, None)
 
 
 @mock_docx_modules

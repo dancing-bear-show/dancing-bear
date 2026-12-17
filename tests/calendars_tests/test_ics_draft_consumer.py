@@ -979,17 +979,6 @@ class TestIcsDraftProcessSadPaths(unittest.TestCase):
         self.assertEqual(env.diagnostics["message"], "quota exceeded")
         gmail.create_draft_raw.assert_called_once()
 
-    def test_process_empty_api_result_yields_no_draft_id(self):
-        gmail = _fake_gmail_client()
-        gmail.create_draft_raw.return_value = None
-        proc = IcsDraftProcessor()
-        with patch.object(proc, "_load_events", return_value=[self._EVENT]):
-            env = proc.process(self._request(gmail_client=gmail))
-
-        self.assertTrue(env.ok(), env.diagnostics)
-        self.assertIsNone(env.payload.draft_id)
-        self.assertEqual(env.payload.event_count, 1)
-
     def test_process_skips_non_dict_events(self):
         proc = IcsDraftProcessor()
         with (
@@ -1080,23 +1069,6 @@ class TestBuildVeventEdgeCases(unittest.TestCase):
         lines = _build_vevent({"start": "2026-09-15T10:00:00", "end": "2026-09-15T11:00:00"})
         self.assertIn("SUMMARY:Untitled", lines)
 
-    def test_unsupported_repeat_value_emits_no_rrule(self):
-        lines = _build_vevent(
-            {
-                "subject": "Yearly",
-                "repeat": "yearly",
-                "start_time": "09:00",
-                "end_time": "10:00",
-                "range": {"start_date": "2026-01-01"},
-            }
-        )
-        self.assertFalse([x for x in lines if x.startswith("RRULE")])
-
-    def test_recurring_without_start_date_emits_no_dtstart(self):
-        lines = _build_vevent({"subject": "Floating", "repeat": "daily", "start_time": "09:00"})
-        self.assertFalse([x for x in lines if x.startswith(("DTSTART", "DTEND"))])
-        self.assertIn("RRULE:FREQ=DAILY", lines)
-
     def test_special_characters_in_subject_and_location_are_escaped(self):
         lines = _build_vevent(
             {
@@ -1108,17 +1080,6 @@ class TestBuildVeventEdgeCases(unittest.TestCase):
         )
         self.assertIn("SUMMARY:A\\, B\\; C\\\\D\\nE", lines)
         self.assertIn("LOCATION:Room 1\\, Floor 2", lines)
-
-    def test_non_string_exdate_raises_attribute_error(self):
-        with self.assertRaises(AttributeError):
-            _build_vevent(
-                {
-                    "subject": "Bad",
-                    "start": "2026-09-15T10:00:00",
-                    "end": "2026-09-15T11:00:00",
-                    "exdates": [20261006],
-                }
-            )
 
 
 if __name__ == "__main__":

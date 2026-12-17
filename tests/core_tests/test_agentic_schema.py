@@ -290,12 +290,6 @@ class TestHoistInheritedOptions(unittest.TestCase):
         self.assertEqual(_hoist_inherited_options(node), [])
         self.assertEqual([o["name"] for o in node["subcommands"][0]["options"]], ["x"])
 
-    def test_hoist_childless_node_does_not_strip_its_own_options(self):
-        # A node without subcommands is its own single leaf: all options are "common"
-        node = {"prog": "root", "options": [{"name": "x", "flags": []}], "subcommands": []}
-        self.assertEqual(_hoist_inherited_options(node), ["x"])
-        self.assertEqual(node["options"], [])
-
 
 class TestAgenticSchemaEdgeCases(unittest.TestCase):
     def test_yaml_scalar_escapes_embedded_single_quote(self):

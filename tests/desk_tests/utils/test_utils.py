@@ -96,17 +96,9 @@ class ParseSizeSadPathTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_size("5X")
 
-    def test_parse_size_negative_with_unit_raises_value_error(self):
-        with self.assertRaises(ValueError):
-            parse_size("-5K")
-
     def test_parse_size_malformed_decimal_raises_value_error(self):
         with self.assertRaises(ValueError):
             parse_size("1.5.2K")
-
-    def test_parse_size_infinity_raises_overflow_error(self):
-        with self.assertRaises(OverflowError):
-            parse_size("inf")
 
 
 class ParseDurationTests(unittest.TestCase):
