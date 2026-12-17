@@ -2,11 +2,11 @@
 
 ## Project Context
 
-This is a Python 3.11 monorepo containing personal assistant CLIs. It ships **23
+This is a Python 3.11 monorepo containing personal assistant CLIs. It ships **24
 packages** under `src/` — `agent_helpers`, `apple_music`, `calendars`, `charts`, `core`,
-`desk`, `diagrams`, `github_assistant`, `mail`, `maker`, `memory`, `monitor_poll`,
+`desk`, `diagrams`, `drive`, `github_assistant`, `mail`, `maker`, `memory`, `monitor_poll`,
 `phone`, `qlty`, `resume`, `schedule`, `sheets`, `slides`, `telemetry`, `whatsapp`,
-`wifi`, `worker`, `workflow` — of which **22 are agentic-schema apps** (`core` is the
+`wifi`, `worker`, `workflow` — of which **23 are agentic-schema apps** (`core` is the
 shared library). The codebase follows a
 pipeline architecture with Consumer/Processor/Producer patterns.
 
