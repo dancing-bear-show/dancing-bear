@@ -62,7 +62,6 @@
     "workflows/shared/complexity-reduce.yaml::recheck",
     "workflows/shared/complexity-reduce.yaml::validate-callsites",
     "workflows/shared/complexity-reduce.yaml::verify-tests",
-    "workflows/shared/expand-coverage.yaml::verify-coverage",
     "workflows/shared/multi-parallel-scans.yaml::scan-complexity",
     "workflows/shared/multi-parallel-scans.yaml::scan-coverage",
     "workflows/shared/multi-parallel-scans.yaml::scan-reuse",
@@ -84,6 +83,9 @@
     "workflows/resume/consolidate-schema.yaml::test-pdf"
   ],
   "reads_from_upstream_without_writes_to": [
+    "workflows/code/cli-expansion-build.yaml::review-concern-sweep-merge->review-concern-sweep",
+    "workflows/code/cli-expansion-build.yaml::review-consolidate->review-validate-concerns",
+    "workflows/code/cli-expansion-build.yaml::review-validate-concerns->review-concern-sweep",
     "workflows/code/code-review.yaml::concern-sweep-merge->concern-sweep",
     "workflows/code/code-review.yaml::consolidate->validate-concerns",
     "workflows/code/code-review.yaml::validate-concerns->concern-sweep",

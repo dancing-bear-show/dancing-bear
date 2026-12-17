@@ -7,15 +7,57 @@
 #       reads_from: [prior-stage]
 #
 # Stages injected (prefixed): cov-identify-gaps → cov-expand-coverage-files → cov-verify-coverage
+#   → cov-coverage-gate (FAILS unless every target meets the threshold; downstream
+#   stages depend on cov-coverage-gate, not cov-verify-coverage)
+# Helper scripts: workflows/shared/scripts/{suite_verdict,coverage_classify}.py
 #
 # Caller must set trigger.params: source_root, test_path, min_coverage (default "80")
+#
+# SCOPE CONTRACT: when {workspace}/context/changed-files.json exists, its
+# "files" array is authoritative: gaps are identified and verified for EVERY
+# changed .py file under src/ (entries under tests/ describe tests, not
+# targets), measured with `--source=src` over the whole suite
+# (`-s tests`) so tests outside {test_path} count. A changed src/ .py file that
+# coverage should have measured but did not goes in an "unmeasured" list, which
+# is a failure. {source_root}/{test_path} are the FALLBACK scope only: without
+# that file, scope is every .py file under {source_root}, measured with the tests
+# under {test_path}. Same wording as multi-parallel-scans.
+#
+# THRESHOLD POLICY. A target that is NEW since the baseline must meet
+# {min_coverage}% whole-file. A MODIFIED pre-existing target must meet it on its
+# CHANGED lines only (git diff --no-color --no-ext-diff -U0 <baseline_head> hunks, intersected with the
+# executable lines in the coverage json), so a one-line call-site rewrite does
+# not force tests for unrelated legacy code. <baseline_head> is read from
+# {workspace}/outputs/branch.json; when that file is absent (an includer with no
+# branch bookkeeping, e.g. consolidate-schema) every target falls back to
+# whole-file. A target whose path matches a .coveragerc [run] omit pattern
+# (for example */__main__.py) AND that coverage did not report can never be
+# measured by design: it is reported under "excluded_by_config" and is not a
+# failure. A file coverage did report is measured normally even if a pattern
+# (fnmatch lets `*` span `/`, coverage does not) appears to match it. "unmeasured" is only for a
+# file coverage should have measured and did not.
+#
+# BASELINE FAILURES. If {workspace}/outputs/branch.json has
+# "baseline_failing_tests" (the failure headers of the suite on the clean base,
+# recorded by the includer), a non-zero test exit is tolerated only under the
+# SUITE VERDICT rule embedded in the stages below; "tests_ok", "new_failing_tests"
+# and "flaky_tests" record the outcome. Both suite and coverage runs are LONG
+# (a coverage run is about 8 minutes): run them with run_in_background and
+# raise the orchestrator's completion wait for these stages to 6-9 minutes.
+#
+# KNOWN LIMITATION: a `git mv` of a legacy file is classified as a NEW file and
+# held to whole-file coverage.
+#
+# All outputs live under {workspace}/outputs/coverage/ (the engine resolves
+# writes_to `outputs/coverage/...` there); every stage writes its result file on
+# every code path, including failure.
 fragment: true
 name: expand-coverage
-version: "1.0"
+version: "1.3.1"
 description: >
   Shared coverage expansion fragment. Identifies files below the coverage threshold
-  in a given source root, spawns tester agents to write missing tests, then
-  verifies all targets meet the threshold.
+  in the changed-file set (or a given source root), spawns tester agents to write
+  missing tests, then verifies all targets meet the threshold.
 
   Used by workflows that need targeted coverage improvement on a specific domain
   or set of files as part of a larger pipeline.
@@ -33,51 +75,133 @@ stages:
     depends_on: []      # overridden by include.depends_on
     reads_from: []      # overridden by include.reads_from
     description: >
-      Find files in {source_root} that are below the {min_coverage}% threshold.
+      Find files below the {min_coverage}% threshold.
 
-      Step 1 — gaps on changed files (fastest path when diff context is available):
-         --only-changed --format table
+      Step 0 — preflight. coverage is not installed by `make venv`; `make cov`
+      installs it. Run `./bin/py -m coverage --version`. If it fails and
+      `test -L .venv` is false, run `.venv/bin/python -I -m pip install coverage`
+      (what `make cov` does) and re-run the version check. Never install
+      through a symlinked .venv (it is shared with another checkout). If the
+      check still fails, write gap-report.json (Step 4 shape, "gaps": [],
+      "measure_failed": true, "error": "<the error output>") and fail this
+      stage with that error.
 
-        If the command returns no results (no diff context, or all changed files
-        already have tests), fall back to Step 2.
+      Step 1 — resolve scope. If {workspace}/context/changed-files.json exists,
+      read it: scope is "changed-files" - its "files" array is authoritative
+      and every changed .py file under src/ is measured against the whole
+      suite. Targets are the entries of its "files" array that are Python
+      files under src/; entries under tests/ are not targets. Ignore, but
+      record under "skipped" with a reason, entries that are not .py files or
+      no longer exist on disk. If no targets remain, write an empty gaps list
+      and stop. If the file does not exist, scope is "source-root": every .py
+      file under {source_root}. Write the target list to
+      {workspace}/outputs/coverage/targets.json as {"targets": ["src/..."]}
+      (create the directory first).
 
-      Step 2 — full gap analysis for {source_root}:
-         --format table
+      Step 2 — measure. LONG COMMAND (a coverage run takes about 8 minutes):
+      run the command below with `run_in_background: true`, never in the
+      foreground, and wait for it with the Monitor tool (an until-loop on the
+      exit-code file); a missing exit-code file means FAILED, never 0. Use
+      `timeout: 600000` in the foreground only if background runs are
+      unavailable. Run the suite under coverage and record its exit code
+      rather than discarding it. Keep the data file in the workspace so no
+      .coverage file lands in the checkout:
+      scope "changed-files":
+        ./bin/py -m coverage run --data-file={workspace}/outputs/coverage/gap.coverage --source=src -m unittest discover -s tests -t . -q > {workspace}/outputs/coverage/gap-run.log 2>&1; echo "$?" > {workspace}/outputs/coverage/gap-run-exit.txt
+      scope "source-root":
+        ./bin/py -m coverage run --data-file={workspace}/outputs/coverage/gap.coverage --source={source_root} -m unittest discover -s {test_path} -t . -q > {workspace}/outputs/coverage/gap-run.log 2>&1; echo "$?" > {workspace}/outputs/coverage/gap-run-exit.txt
+      then, in both cases:
+        ./bin/py -m coverage json --data-file={workspace}/outputs/coverage/gap.coverage -o {workspace}/outputs/coverage/gap-coverage.json
+      A non-zero test exit does not stop the measurement — coverage data is
+      still written — but it MUST be carried into the report as
+      "test_exit_code". Also record "tests_ok" and "new_failing_tests",
+      judged by the verdict script below with LOG gap-run.log, EXIT_CODE the
+      contents of gap-run-exit.txt and BASE_JSON {workspace}/outputs/branch.json
+      when that file has "baseline_failing_tests", else `-`:
 
-        Filter output to files under {source_root}.
+      SUITE VERDICT (workflows/shared/scripts/suite_verdict.py). Judge a run
+      with this script and nothing else, never by eye:
+      ./bin/py -I workflows/shared/scripts/suite_verdict.py LOG EXIT_CODE BASE_JSON
+      It prints JSON with green, reason, ran, failing (every failure header), new (headers not in
+      the baseline) and accounted (a Ran line is present and the failure headers match the failure
+      count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file
+      means the run failed, never 0), and BASE_JSON is outputs/branch.json, or - when there is
+      none (then every failure header is new). A run is green only if (a) a `Ran N tests` line
+      exists with N > 0, AND (b) the final status line starts with `OK`, AND (c) the exit code is
+      0 - OR, when (b) or (c) fails, every failure header in the log is in branch.json
+      baseline_failing_tests AND the number of headers equals the failure count on the `FAILED
+      (failures=X, errors=Y, unexpected successes=Z)` line. A failure header is exactly a line
+      matching `^(FAIL|ERROR|UNEXPECTED SUCCESS): TEST (ID)`; never grep a bare `^ERROR` or
+      `FAIL:`, since a CLI stderr line such as `ERROR: layout must be a list` is not a failure.
+      Anything else (no Ran line, a crash, a count mismatch, an unparsed failure, an UNEXPECTED
+      SUCCESS outside the baseline) is red.
 
-      Step 3 — per-file coverage from coverage.py:
-        coverage run -m unittest discover -s {test_path} -t . -q 2>/dev/null || true
-        coverage report --include="{source_root}*" --format=json > /tmp/cov-report.json
+      "new_failing_tests" is the verdict's "new" list (every header when
+      there is no baseline list); "tests_ok" is the verdict's "green". If
+      coverage json itself fails, still write the report (with "gaps": [],
+      "measure_failed": true and the error) and then fail this stage.
 
-        Filter results to files under {source_root}. Identify all files with
-        coverage < {min_coverage}%.
+      Step 3 — classify and measure. Threshold policy: a NEW file (absent at
+      baseline_head) must meet {min_coverage}% whole-file; a MODIFIED existing
+      file must meet it on its CHANGED lines only. Classification is done by
+      this exact script, never by hand. BASE is "baseline_head" from
+      {workspace}/outputs/branch.json, or "-" when that file or key is absent:
+        ./bin/py -I workflows/shared/scripts/coverage_classify.py {workspace}/outputs/coverage/gap-coverage.json BASE {workspace}/outputs/coverage/targets.json > {workspace}/outputs/coverage/gap-classified.json
+      Read gap-classified.json: one row per target with excluded_by_config,
+      measured, new, whole_pct, changed_executable, changed_missing and
+      changed_pct. Then:
+        - excluded_by_config true: list under "excluded_by_config" (reported,
+          not a failure, never a gap).
+        - otherwise measured false: list under "unmeasured" (a failure; it is
+          NOT counted as 0%).
+        - otherwise the measure is whole_pct when "new" is true or BASE is "-"
+          (policy "whole-file"), and changed_pct when "new" is false
+          (policy "changed-lines"). A measure strictly below {min_coverage}
+          makes the target a gap.
 
-      Step 4 — write findings to {workspace}/coverage/gap-report.json:
+      Step 4 — write findings to {workspace}/outputs/coverage/gap-report.json
+      (write it on every path, including an empty scope and a failure):
         {
           "source_root": "{source_root}",
           "min_coverage": {min_coverage},
+          "scope": "changed-files",
+          "test_exit_code": 0,
+          "tests_ok": true,
+          "new_failing_tests": [],
+          "targets": ["src/..."],
           "gaps": [
             {
               "src_path": "...",
               "coverage": 45,
+              "policy": "whole-file|changed-lines",
               "uncovered_lines": 22,
+              "missing_changed_lines": [],
               "has_test_file": true
             }
           ],
+          "excluded_by_config": [],
+          "unmeasured": [],
+          "skipped": [],
           "total_files_below_threshold": N
         }
+      "missing_changed_lines" is changed_missing for policy "changed-lines"
+      and empty otherwise.
 
-      Only include files with coverage strictly below {min_coverage}%.
-      Files with no test file at all count as 0% coverage — list them first.
+      Only include files with a measure strictly below {min_coverage}% in
+      "gaps". Files with no test file at all are listed first.
     agent:
       role: researcher
       model: sonnet
-      tools: [Bash, Read]
-      access: read-only
+      tools: [Bash, Read, Write]
+      access: read-write
+    outputs:
+      - name: gap-report
+        mode: generate
+        description: >
+          Resolve the coverage scope, measure it under coverage, and write outputs/coverage/gap-report.json with gaps, excluded_by_config, unmeasured and test_exit_code.
     required: true
     writes_to:
-      - coverage/gap-report.json
+      - outputs/coverage/gap-report.json
 
   # ===========================================================================
   # Stage 2: Write tests for all files below threshold
@@ -88,12 +212,17 @@ stages:
     depends_on: [identify-gaps]
     reads_from: [identify-gaps]
     description: >
-      Read {workspace}/coverage/gap-report.json and write tests for every file
-      below the {min_coverage}% threshold.
+      Read {workspace}/outputs/coverage/gap-report.json and write tests for
+      every file in its "gaps" array. If {workspace}/outputs/concerns-final.md
+      exists, read it first and write defensively against every concern in it
+      that applies to the tests you write.
 
-      For each file in gap-report.json[].gaps:
+      For each entry in gap-report.json "gaps":
 
-        1. Read the source file to understand what to test.
+        1. Read the source file to understand what to test. For policy
+           "changed-lines" the gate measures only the lines this change
+           touched: target "missing_changed_lines" and do not write tests for
+           unrelated legacy code in that file.
 
         2. Read the shared test helpers for available factories and fakes. This
            is a stdlib unittest suite: there are no conftest.py files and no
@@ -112,22 +241,35 @@ stages:
                  "Follow project conventions: make_* factories (no manual dicts), "
                  "subTest() loops for multi-scenario cases (unittest has no @parametrize), "
                  "specific assertions (assertEqual/assertIn, not assertTrue), patch at the call site. "
-                 "After writing tests, run: ./bin/py -m unittest discover -s {test_path} -t . -q and fix any failures."
+                 "After writing tests, run: ./bin/py -m unittest discover -s {test_path} -t . -q and fix any failures. "
+                 "Reply with the repo-relative path of every file you created or edited."
                )
              )
 
-        4. After the tester agent returns, verify the tests pass:
-             ./bin/py -m unittest discover -s {test_path} -t . -q
+        4. After the tester agent returns, verify the tests pass. LONG
+           COMMAND (up to about 6 minutes): run it with `run_in_background:
+           true`, never in the foreground, and wait with the Monitor tool (an
+           until-loop on the exit-code file); a missing exit-code file means
+           FAILED, never 0 (`timeout: 600000` is a foreground fallback only):
+             ./bin/py -m unittest discover -s {test_path} -t . -q > {workspace}/outputs/coverage/fix-run.log 2>&1; echo "$?" > {workspace}/outputs/coverage/fix-run-exit.txt
 
-           If the command exits non-zero: read the error, fix the specific failure,
-           and re-run. Up to 2 fix cycles per file.
+           If the exit code is non-zero: read fix-run.log, fix the specific
+           failure, and re-run. Up to 2 fix cycles per file. A failure that
+           also appears in branch.json "baseline_failing_tests" (when that
+           file exists) is pre-existing: do not try to fix it.
 
       Process files in order: 0%-coverage files first (no test file), then
       lowest-coverage files ascending. Spawn tester agents in parallel for
       files in different domains; serialize within the same domain to avoid
       conflicting edits to its shared fixtures module.
 
-      Write a summary to {workspace}/coverage/tests-added.md:
+      If "gaps" is empty, write the files_touched list as empty and the table
+      below with "Total: 0 new tests across 0 files."
+
+      Write a summary to {workspace}/outputs/coverage/tests-added.md. It MUST
+      end with a "Files touched" section listing, one per line, every
+      repo-relative path any tester or you created or edited (test files AND
+      any shared fixtures module), with no ":line" suffixes:
 
         ## Coverage Expansion Results
 
@@ -136,71 +278,245 @@ stages:
         | .../module.py | 45% | 8 | PASS |
 
         Total: N new tests across M files.
+
+        ## Files touched
+        - tests/<domain>_tests/test_module.py
+
+      Also write the same paths as {"files_touched": ["..."]} to
+      {workspace}/outputs/coverage/files-touched.json. Downstream commit
+      stages build their claimed set from this manifest.
     agent:
       role: tester
       model: sonnet
       tools: [Read, Write, Edit, Bash]
       access: read-write
+    outputs:
+      - name: tests-added
+        mode: generate
+        description: >
+          Write tests for every gap in gap-report.json, then write outputs/coverage/tests-added.md and outputs/coverage/files-touched.json listing every file touched.
     required: true
     writes_to:
-      - coverage/tests-added.md
+      - outputs/coverage/tests-added.md
+      - outputs/coverage/files-touched.json
 
   # ===========================================================================
   # Stage 3: Verify all targets meet the threshold
   # ===========================================================================
 
+  # kind: execute, NOT validate: a validate stage drops its description and is
+  # told to write a JSON findings ARRAY, which contradicts the object this
+  # stage must write. The whole contract is in this description.
   - name: verify-coverage
-    kind: validate
+    kind: execute
     depends_on: [expand-coverage-files]
     reads_from: [expand-coverage-files, identify-gaps]
     description: >
-      Confirm that all files in {source_root} now meet the {min_coverage}%
-      threshold and that no test gaps remain on changed files.
+      Measure whether every in-scope file now meets the {min_coverage}%
+      threshold, and record the result. You do NOT fix anything here (a fix is
+      a revision of expand-coverage-files). You MUST write
+      {workspace}/outputs/coverage/coverage-verified.json on EVERY path,
+      including when the tests fail or a command errors.
 
-      Step 1 — re-run gap check on changed files:
-         --only-changed --fail-on-gaps
+      Step 1 — resolve scope exactly as identify-gaps does (read
+      {workspace}/outputs/coverage/gap-report.json "scope" and "targets" when
+      present; otherwise: if {workspace}/context/changed-files.json exists,
+      targets are its "files" entries that are .py files under src/ and the
+      scope is "changed-files"; if not, targets are every .py file under
+      {source_root} and the scope is "source-root"). Targets that are not .py
+      or no longer exist are skipped, not failures. Write the target list to
+      {workspace}/outputs/coverage/targets.json as {"targets": ["src/..."]}
+      (create the directory first). Re-run the Step 0 preflight of
+      identify-gaps (`./bin/py -m coverage --version`, one install attempt if
+      missing); if coverage still cannot run, write coverage-verified.json
+      with "all_targets_met": false and the error, then fail this stage.
 
-        A non-zero exit means gaps remain. Read the output, identify which
-        files are still below threshold, and report them in the output JSON.
+      Step 2 — run the suite under coverage, recording BOTH exit codes. LONG
+      COMMAND (about 8 minutes): run it with `run_in_background: true`, never
+      in the foreground, and wait with the Monitor tool; a missing exit-code
+      file means FAILED, never 0 (`timeout: 600000` is a foreground fallback
+      only).
+      scope "changed-files":
+        ./bin/py -m coverage run --data-file={workspace}/outputs/coverage/verify.coverage --source=src -m unittest discover -s tests -t . -q > {workspace}/outputs/coverage/verify-cov.log 2>&1; echo "$?" > {workspace}/outputs/coverage/verify-cov-exit.txt
+      scope "source-root":
+        ./bin/py -m coverage run --data-file={workspace}/outputs/coverage/verify.coverage --source={source_root} -m unittest discover -s {test_path} -t . -q > {workspace}/outputs/coverage/verify-cov.log 2>&1; echo "$?" > {workspace}/outputs/coverage/verify-cov-exit.txt
+      then:
+        ./bin/py -m coverage json --data-file={workspace}/outputs/coverage/verify.coverage -o {workspace}/outputs/coverage/verify-coverage.json
+      The exit code in verify-cov-exit.txt is BOTH the test exit code
+      (test_path_exit_code) and the coverage-run exit code
+      (coverage_run_exit_code), since one run does both; record the json
+      command's exit code as coverage_json_exit_code. Record "tests_ok" and
+      "new_failing_tests" with the verdict script below (LOG verify-cov.log,
+      EXIT_CODE the contents of verify-cov-exit.txt, BASE_JSON
+      {workspace}/outputs/branch.json when it has "baseline_failing_tests",
+      else `-`, in which case tests_ok is true only for a green run):
 
-      Step 2 — run the test suite for the target path:
-        ./bin/py -m unittest discover -s {test_path} -t . -q
+      SUITE VERDICT (workflows/shared/scripts/suite_verdict.py). Judge a run
+      with this script and nothing else, never by eye:
+      ./bin/py -I workflows/shared/scripts/suite_verdict.py LOG EXIT_CODE BASE_JSON
+      It prints JSON with green, reason, ran, failing (every failure header), new (headers not in
+      the baseline) and accounted (a Ran line is present and the failure headers match the failure
+      count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file
+      means the run failed, never 0), and BASE_JSON is outputs/branch.json, or - when there is
+      none (then every failure header is new). A run is green only if (a) a `Ran N tests` line
+      exists with N > 0, AND (b) the final status line starts with `OK`, AND (c) the exit code is
+      0 - OR, when (b) or (c) fails, every failure header in the log is in branch.json
+      baseline_failing_tests AND the number of headers equals the failure count on the `FAILED
+      (failures=X, errors=Y, unexpected successes=Z)` line. A failure header is exactly a line
+      matching `^(FAIL|ERROR|UNEXPECTED SUCCESS): TEST (ID)`; never grep a bare `^ERROR` or
+      `FAIL:`, since a CLI stderr line such as `ERROR: layout must be a list` is not a failure.
+      Anything else (no Ran line, a crash, a count mismatch, an unparsed failure, an UNEXPECTED
+      SUCCESS outside the baseline) is red.
 
-        Must exit 0. If it fails: read the error, identify the root cause,
-        and record it — do not attempt further fixes in this stage (that would
-        cause a revision of expand-coverage-files, not verify-coverage).
+      One retry for flakes: if the verdict is red, "accounted" is true and
+      "new" is non-empty, re-run only those tests once. Take the id in
+      parentheses of each header in "new" (read from the JSON as data; they
+      match [A-Za-z0-9_.]+) and run, in the background:
+        ./bin/py -m unittest ID1 ID2 > {workspace}/outputs/coverage/verify-retry.log 2>&1; echo "$?" > {workspace}/outputs/coverage/verify-retry-exit.txt
+      Judge that log with the verdict script (BASE_JSON `-`). If it is green,
+      the ids passed alone: list them under "flaky_tests" in
+      coverage-verified.json, remove them from "new_failing_tests" and set
+      "tests_ok" true. If not, the ids still failing stay in
+      "new_failing_tests". If the tests fail, still continue to Step 4 and
+      write the file; do not stop early.
 
-      Step 3 — confirm per-file coverage via coverage.py:
-        coverage run -m unittest discover -s {test_path} -t . -q 2>/dev/null || true
-        coverage report --include="{source_root}*" --format=json > /tmp/cov-verify.json
+      Step 3 — classify and measure with the SAME script as identify-gaps
+      Step 3 (BASE is "baseline_head" from {workspace}/outputs/branch.json, or
+      "-" when absent), against the verify json:
+        ./bin/py -I workflows/shared/scripts/coverage_classify.py {workspace}/outputs/coverage/verify-coverage.json BASE {workspace}/outputs/coverage/targets.json > {workspace}/outputs/coverage/verify-classified.json
+      Apply the identical rules: excluded_by_config targets go in
+      "excluded_by_config" (reported, not a failure); a non-excluded target
+      absent from the JSON goes in "unmeasured" (not counted as 0%); a measured
+      target whose measure (whole_pct for new files or BASE "-", else
+      changed_pct) is below {min_coverage} goes in "remaining_gaps" as
+      {"path": "...", "coverage": N, "policy": "whole-file|changed-lines"}.
 
-        Filter to files under {source_root}. Every file must be ≥{min_coverage}%.
-
-      Step 4 — write results to {workspace}/coverage/coverage-verified.json:
-        {
-          "source_root": "{source_root}",
-          "min_coverage": {min_coverage},
-          "test_path_exit_code": 0,
+      Step 4 — write {workspace}/outputs/coverage/coverage-verified.json as an
+      OBJECT (not an array):
+        {"source_root": "{source_root}", "min_coverage": {min_coverage},
+          "scope": "changed-files|source-root",
+          "targets": ["..."],
+          "test_path_exit_code": 0, "coverage_run_exit_code": 0,
+          "coverage_json_exit_code": 0,
+          "tests_ok": true, "new_failing_tests": [], "flaky_tests": [],
           "all_targets_met": true,
-          "remaining_gaps": [],
-          "verified_at": "ISO-8601 timestamp"
-        }
-
-        If any file is still below threshold, set "all_targets_met": false and
-        list the stragglers in "remaining_gaps" — the validation criteria below
-        will force a revision cycle.
+          "remaining_gaps": [], "unmeasured": [], "excluded_by_config": [],
+          "verified_at": "ISO-8601 timestamp"}
+      "targets" lists EVERY target, excluded ones included (a downstream gate
+      checks that no changed file was dropped from scope). all_targets_met is
+      true ONLY when tests_ok is true, coverage_json_exit_code is 0,
+      "remaining_gaps" is empty AND "unmeasured" is empty. On any shortfall,
+      failure or error set it false and list each straggler with its percent.
     agent:
-      role: unit-validator
-      model: haiku
-      tools: [Bash, Read]
-      access: read-only
-    validation:
-      strategy: unit
-      criteria:
-        - All files in {source_root} are at or above {min_coverage}%
-        - No test gaps remain on changed files
-        - ./bin/py -m unittest {test_path} exits 0
-      max_revisions: 2
+      role: researcher
+      model: sonnet
+      tools: [Bash, Read, Write]
+      access: read-write
+    outputs:
+      - name: coverage-verified
+        mode: generate
+        description: >
+          Run the suite under coverage, evaluate every in-scope file against the threshold, and write outputs/coverage/coverage-verified.json on every path including failure.
     required: true
     writes_to:
-      - coverage/coverage-verified.json
+      - outputs/coverage/coverage-verified.json
+
+  # ===========================================================================
+  # Stage 4: Coverage gate - the stage that FAILS
+  # ===========================================================================
+
+  # verify-coverage only RECORDS the result (it must write its file on every
+  # path and cannot fail the run on a shortfall without losing the report).
+  # This stage is what FAILS: a shortfall reported as a finding stops nothing.
+  - name: coverage-gate
+    kind: execute
+    depends_on: [verify-coverage]
+    reads_from: [verify-coverage, identify-gaps]
+    description: >
+      FAIL this stage unless the coverage result proves every target meets
+      {min_coverage}% under the fragment's policy (new files whole-file,
+      modified files on their changed lines). Do not edit any code and do not
+      re-run the suite; this stage only reads and decides. You MUST write
+      {workspace}/outputs/coverage/coverage-gate.json on EVERY path, before
+      deciding.
+
+      Read {workspace}/outputs/coverage/coverage-verified.json and
+      {workspace}/outputs/coverage/gap-report.json. Evaluate, and record each
+      as a boolean:
+        1. object: coverage-verified.json exists and parses as a JSON OBJECT.
+        2. all_targets_met: all_targets_met is true.
+        3. exit_codes: coverage_json_exit_code is exactly 0, and so are
+           test_path_exit_code and coverage_run_exit_code - except that a
+           non-zero test exit is accepted when the suite verdict below is green
+           with reason "baseline-only failures" (only possible when
+           {workspace}/outputs/branch.json exists and lists
+           baseline_failing_tests), or when the FLAKY-ONLY condition defined
+           in check 4 holds.
+        4. tests_ok: the test run is green by the SUITE VERDICT below, judged
+           over {workspace}/outputs/coverage/verify-cov.log with EXIT_CODE the
+           contents of {workspace}/outputs/coverage/verify-cov-exit.txt (a
+           missing file means failed) and BASE_JSON
+           {workspace}/outputs/branch.json when that file exists, else `-`. A
+           red verdict is tolerated only when FLAKY-ONLY holds: the verdict
+           JSON has "accounted" true AND "new" is non-empty AND every id in
+           "new" is recorded in coverage-verified.json "flaky_tests" (it
+           passed on retry). An empty "new" never qualifies (no Ran line,
+           count mismatch, unparsed failure, or accounted false stays red).
+           Report those ids under "flaky_tests". On failure name each id in
+           "new" (not a bare grep of the log).
+
+      SUITE VERDICT (workflows/shared/scripts/suite_verdict.py). Judge a run
+      with this script and nothing else, never by eye:
+      ./bin/py -I workflows/shared/scripts/suite_verdict.py LOG EXIT_CODE BASE_JSON
+      It prints JSON with green, reason, ran, failing (every failure header), new (headers not in
+      the baseline) and accounted (a Ran line is present and the failure headers match the failure
+      count). LOG is the run's log, EXIT_CODE is the number in its exit-code file (a missing file
+      means the run failed, never 0), and BASE_JSON is outputs/branch.json, or - when there is
+      none (then every failure header is new). A run is green only if (a) a `Ran N tests` line
+      exists with N > 0, AND (b) the final status line starts with `OK`, AND (c) the exit code is
+      0 - OR, when (b) or (c) fails, every failure header in the log is in branch.json
+      baseline_failing_tests AND the number of headers equals the failure count on the `FAILED
+      (failures=X, errors=Y, unexpected successes=Z)` line. A failure header is exactly a line
+      matching `^(FAIL|ERROR|UNEXPECTED SUCCESS): TEST (ID)`; never grep a bare `^ERROR` or
+      `FAIL:`, since a CLI stderr line such as `ERROR: layout must be a list` is not a failure.
+      Anything else (no Ran line, a crash, a count mismatch, an unparsed failure, an UNEXPECTED
+      SUCCESS outside the baseline) is red.
+
+        5. no_gaps: remaining_gaps is empty. Name each file, its percent and
+           its policy.
+        6. no_unmeasured: unmeasured is empty (in coverage-verified.json AND
+           gap-report.json): a changed src/ file that coverage SHOULD have
+           measured and could not report is a failure. Files in
+           "excluded_by_config" (matching a .coveragerc omit pattern such as
+           */__main__.py AND not reported by coverage) are reported, never a
+           failure.
+        7. all_changed_src_targeted: if {workspace}/context/changed-files.json
+           exists, every .py entry of its "files" under src/ that still exists
+           on disk appears in coverage-verified.json "targets" (excluded files
+           are listed there too); a changed source file silently dropped from
+           scope fails here. When that file does not exist (source-root
+           scope), record true.
+
+      Write {workspace}/outputs/coverage/coverage-gate.json BEFORE deciding:
+        {"passed": true, "checks": {"object": true, "all_targets_met": true,
+          "exit_codes": true, "tests_ok": true, "no_gaps": true,
+          "no_unmeasured": true, "all_changed_src_targeted": true},
+          "excluded_by_config": ["<reported, not failed>"],
+          "flaky_tests": [],
+          "failures": ["<one line per failed check, naming files, percents and failing test ids>"]}
+      If ANY check is false, set "passed": false and then FAIL the stage with
+      the failures listed. If coverage-verified.json is missing, write the
+      JSON with every check false and FAIL.
+    agent:
+      role: researcher
+      model: sonnet
+      tools: [Bash, Read, Write]
+      access: read-write
+    outputs:
+      - name: coverage-gate
+        mode: generate
+        description: >
+          Fail the stage unless coverage-verified.json shows all targets met, exit codes 0, no gaps, no unmeasured file and a green suite verdict; write outputs/coverage/coverage-gate.json on every path.
+    required: true
+    writes_to:
+      - outputs/coverage/coverage-gate.json

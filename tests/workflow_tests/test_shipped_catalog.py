@@ -170,6 +170,9 @@ _NEGATIVE_COMMIT_RE = re.compile(r"(never|do not|don't|must not)\s+commit", re.I
 # test_required_blank_params_have_samples fails on a missing entry AND on a
 # stale one, so this table cannot silently fall out of step with the catalog.
 _REQUIRED_PARAM_SAMPLES: dict[tuple[str, str], str] = {
+    ("workflows/code/cli-expansion-build.yaml", "feature"): "gcal-parity",
+    ("workflows/code/cli-expansion-build.yaml", "source_root"): "src/calendars/",
+    ("workflows/code/cli-expansion-build.yaml", "test_path"): "tests/calendars_tests/",
     ("workflows/code/review-fix-threads.yaml", "pr_number"): "391",
     ("workflows/code/optimize-code.yaml", "domain_slug"): "src-mail",
     ("workflows/code/scaffold-impl.yaml", "task"): "add a widget module",
@@ -835,7 +838,9 @@ class TestBaselineDoesNotRot(unittest.TestCase):
             # fan-out warnings (already baselined under code-review) recur with
             # a swarm- prefix. Same defect, one fix: fan-out writes_to cannot name
             # {index} paths.
-            "reads_from_upstream_without_writes_to": 12,
+            # 12 -> 15: cli-expansion-build includes code-review-swarm (prefix
+            # review), so the same three fan-out warnings recur once more.
+            "reads_from_upstream_without_writes_to": 15,
         }
         baseline = _baseline()
 

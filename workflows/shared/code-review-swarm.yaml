@@ -71,6 +71,9 @@ description: >
     code-review.yaml       pr_size: "small"  — consolidated reviewer
     coverage-uplift.yaml   pr_size: "large"  — fan-out (prefix: review)
     review-and-fix.yaml    pr_size: "large"  — fan-out
+    cli-expansion-build.yaml  pr_size: "large", local: "true"  — fan-out, local mode
+                           (prefix: review; human-gate and post-comments skipped)
+    open-pr.yaml           local mode (prefix: swarm)
   Any future workflow needing a structured review pass can include it too;
   declare pr_size explicitly rather than relying on the inherited default.
 
@@ -153,7 +156,7 @@ stages:
       Step 1 — compute diff bounds from the local branch:
           HEAD_SHA=$(git rev-parse HEAD)
           MERGE_BASE=$(git merge-base origin/main HEAD 2>/dev/null || git rev-parse origin/main)
-        Fail fast if `git diff ${MERGE_BASE}..${HEAD_SHA} --name-only` produces
+        Fail fast if `git diff --no-color --no-ext-diff ${MERGE_BASE}..${HEAD_SHA} --name-only` produces
         no output (nothing changed vs merge-base — empty diff means no review).
         Write {workspace}/outputs/pr-context.json:
           {
@@ -176,11 +179,11 @@ stages:
           # (sweep_record.py and select-concerns --paths-file) read newline-delimited
           # plain paths via splitlines(), so plain UTF-8 is the lossless format here.
           git -c core.quotePath=false diff ${MERGE_BASE}..${HEAD_SHA} --name-only > {workspace}/outputs/changed-files.txt
-          git diff ${MERGE_BASE}..${HEAD_SHA}             > {workspace}/outputs/full-diff.patch
+          git diff --no-color --no-ext-diff ${MERGE_BASE}..${HEAD_SHA}             > {workspace}/outputs/full-diff.patch
         Per-file diffs:
           while IFS= read -r FILE; do
             SAFE=$(printf '%s' "$FILE" | tr '/' '_')
-            git diff "${MERGE_BASE}..${HEAD_SHA}" -- "$FILE" > "{workspace}/outputs/diffs/${SAFE}.patch"
+            git diff --no-color --no-ext-diff "${MERGE_BASE}..${HEAD_SHA}" -- "$FILE" > "{workspace}/outputs/diffs/${SAFE}.patch"
           done < {workspace}/outputs/changed-files.txt
 
       Step 3 — commit history (local):
@@ -249,13 +252,13 @@ stages:
           # (sweep_record.py and select-concerns --paths-file) read newline-delimited
           # plain paths via splitlines(), so plain UTF-8 is the lossless format here.
           git -c core.quotePath=false diff ${MERGE_BASE}..${HEAD_SHA} --name-only > {workspace}/outputs/changed-files.txt
-          git diff ${MERGE_BASE}..${HEAD_SHA}             > {workspace}/outputs/full-diff.patch
+          git diff --no-color --no-ext-diff ${MERGE_BASE}..${HEAD_SHA}             > {workspace}/outputs/full-diff.patch
         Per-file diffs (needed by validators):
           Read filenames from changed-files.txt using a read loop so that no filename
           reaches shell source:
             while IFS= read -r FILE; do
               SAFE=$(printf '%s' "$FILE" | tr '/' '_')  # see filename sanitization convention above
-              git diff "${MERGE_BASE}..${HEAD_SHA}" -- "$FILE" \
+              git diff --no-color --no-ext-diff "${MERGE_BASE}..${HEAD_SHA}" -- "$FILE" \
                 > "{workspace}/outputs/diffs/${SAFE}.patch"
             done < {workspace}/outputs/changed-files.txt
         The diffs/ subdirectory is created in Step 0 above.
