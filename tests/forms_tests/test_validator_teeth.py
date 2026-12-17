@@ -73,6 +73,33 @@ class TestPdfDefects(TeethCase):
         xref = self.xref("3.total_claimed.2")
         self.caught(self.inject(lambda d: d.xref_set_key(xref, "V", "(1.00)")), "E_STALE_VALUE")
 
+    def test_stale_value_in_a_widget_the_spec_neither_maps_nor_ignores(self):
+        """Neuter: the unmapped-widget emptiness loop (E_STALE_VALUE) in readback._check_widgets.
+
+        A different path from the unused-slot cases above: those widgets are planned clear-writes,
+        this one is not planned at all. Dropping ``signature`` from ``ignore:`` leaves it unmapped.
+        """
+        text = self.fx.spec.read_text(encoding="utf-8")
+        loose = text.replace("  - signature\n", "")
+        self.assertNotEqual(loose, text)
+        alt = self.fx.root / "unmapped.yaml"
+        alt.write_text(loose, encoding="utf-8")
+        xref = self.xref("signature")
+        defect = self.inject(lambda d: d.xref_set_key(xref, "V", "(someone)"))
+
+        def validate(pdf: Path):
+            return run_forms(
+                "validate", str(self.fx.fill), str(pdf), "--spec", str(alt), "--format", "json"
+            )
+
+        result = validate(defect)
+        self.assertEqual(result.rc, 1, result.out)
+        self.assertEqual([f["field"] for f in result.find("E_STALE_VALUE")], ["signature"])
+        self.assertNotIn("someone", result.out)
+        good = validate(self.fx.out())  # same spec, empty widget: only the defect differs
+        self.assertEqual(good.rc, 0, good.out)
+        self.assertNotIn("E_STALE_VALUE", good.codes())
+
     def test_value_cut_short_in_the_pdf(self):
         """Neuter: the read-back equality check (E_READBACK) in validate_post."""
         xref = self.xref("lastName")
@@ -169,7 +196,11 @@ class TestImageOnlyAttachments(TeethCase):
     def test_image_file_replaced_on_disk_after_the_build(self):
         make_attachment(self.fx.attachments[1], tag="zzz", image=True)
         result = self.post(self.fx)
-        self.assertIn("E_ATTACHMENT_ORDER", result.codes())
+        self.assertEqual(result.rc, 1, result.out)
+        self.assertEqual({f["code"] for f in result.findings()}, {"E_ATTACHMENT_ORDER"})
+        self.assertEqual(
+            {f["field"] for f in result.find("E_ATTACHMENT_ORDER")}, {"attachments[2]"}
+        )
 
 
 class TestFillDefects(TeethCase):
