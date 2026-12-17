@@ -46,6 +46,11 @@ class TestImport(unittest.TestCase):
         self.assertEqual(r.imported, [])
         self.assertEqual(r.skipped, [SkippedFile("Claim Statement.pdf", NOT_A_PDF)])
 
+    def test_directory_with_a_pdf_name_is_skipped(self) -> None:
+        (self.src / "Claim Statement 5.pdf").mkdir()
+        r = import_statements(self.src, self.dest)
+        self.assertEqual(r.skipped, [SkippedFile("Claim Statement 5.pdf", NOT_A_PDF)])
+
     def test_uppercase_suffix_is_imported(self) -> None:
         self.pdf("Claim Statement 3.PDF", b"a")
         r = import_statements(self.src, self.dest)
