@@ -52,6 +52,9 @@ def build_agentic_capsule() -> str:
         "tally findings: ./bin/agent-helpers summarize-findings --input f.json --group-by severity",
         "diff facts: ./bin/agent-helpers analyze-patch --patch p.diff --extract added-functions",
         "worktrees: ./bin/agent-helpers git-ops --op worktree-list",
+        "test inventory: ./bin/agent-helpers test-catalog inventory --out-dir D --method-budget 400",
+        "classify rollup: ./bin/agent-helpers test-catalog aggregate --workspace W",
+        "gate check: ./bin/agent-helpers test-catalog validate --workspace W",
     ]
     notes_body = "\n".join(
         [
@@ -64,6 +67,9 @@ def build_agentic_capsule() -> str:
             "  unless output has `Ran N tests` with N > 0 (exit 0 alone is not evidence).",
             "- PYTHONPATH is replaced with this checkout's src/ for child processes.",
             "- validate-imports imports the module in-process; module side effects run.",
+            "- test-catalog: inventory writes test-methods.json + method-balanced batch-list.json;",
+            "  aggregate/validate read <W>/outputs/{shards,test-methods.json,batch-list.json}; validate",
+            "  writes gate-summary.md (`passed` false on any FAIL; sha drift is WARN).",
             "- Concern guides: use `./bin/workflow select-concerns`, not a helper here.",
         ]
     )
@@ -85,6 +91,7 @@ def build_domain_map() -> str:
         "- agent_helpers/patch.py — analyze-patch extractors\n"
         "- agent_helpers/git_ops.py — checkout / worktree ops\n"
         "- agent_helpers/checks.py — run-tests (make test/lint/typecheck-changed)\n"
+        "- agent_helpers/test_catalog.py — test-catalog inventory / aggregate / validate\n"
         "- agent_helpers/repo.py — repo-root resolution",
         _cli_tree(),
         None,

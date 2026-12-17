@@ -57,7 +57,7 @@ always confirm against the live list before presenting an invocation:
 | **coverage-report** | `workflows/test/coverage-report.yaml` | Phase 1: read-only analysis of happy/sad-path gaps across every domain | *(none)* |
 | **coverage-improve** | `workflows/test/coverage-improve.yaml` | Phase 2: implement the improvements identified by coverage-report | `report_path`, `min_coverage`, `domains` |
 | **test-coverage-assess** | `workflows/tests/test-coverage-assess.yaml` | Assess coverage by domain, then author tests for the weakest | *(none)* |
-| **categorize-test-cases** | `workflows/tests/categorize-test-cases.yaml` | Classify every `test_*` method as happy-path, sad-path, or unassigned | `batch_size` |
+| **categorize-test-cases** | `workflows/tests/categorize-test-cases.yaml` | Classify every `test_*` method as happy-path, sad-path, or unassigned | `method_budget` |
 | **fill-sad-path-gaps** | `workflows/tests/fill-sad-path-gaps.yaml` | Companion to categorize-test-cases: fill the sad-path gap matrix | `max_files` |
 
 ### Workflow development and telemetry

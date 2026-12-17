@@ -11,6 +11,7 @@ import argparse
 import csv
 import sys
 from functools import lru_cache
+from pathlib import Path
 
 from core.assistant import BaseAssistant
 from core.cli_errors import ExitCode
@@ -20,6 +21,7 @@ from core.cli_output import emit_one, emit_rows
 from . import findings as _findings
 from . import git_ops as _git_ops
 from . import patch as _patch
+from . import test_catalog as _catalog
 from . import validate as _validate
 from .checks import TOOL_CHOICES, CheckResult, run_check
 from .meta import META
@@ -192,6 +194,44 @@ def cmd_run_tests(args: argparse.Namespace) -> int:
         )
         return ExitCode.SUCCESS
     emit_one(run_check(args.tool, repo_root, list(args.paths)))
+    return ExitCode.SUCCESS
+
+
+catalog_group = app.group("test-catalog", help="Inventory, aggregate, validate test classification")
+
+
+@catalog_group.command("inventory", help="List test_* methods; write method-balanced batches")
+@catalog_group.argument(
+    "--out-dir", required=True, help="Dir for test-methods.json, batch-list.json"
+)
+@catalog_group.argument("--method-budget", type=int, default=400, help="Target methods per batch")
+@catalog_group.argument("--tests-dir", default="tests", help="Test tree to scan")
+def cmd_catalog_inventory(args: argparse.Namespace) -> int:
+    if args.method_budget < 1:
+        return _usage_error("--method-budget must be >= 1")
+    if not Path(args.tests_dir).is_dir():
+        return _usage_error(f"--tests-dir is not a directory: {args.tests_dir}")
+    emit_one(_catalog.inventory(args.tests_dir, args.method_budget, args.out_dir))
+    return ExitCode.SUCCESS
+
+
+@catalog_group.command("aggregate", help="Fold classify shards into classification + gap matrix")
+@catalog_group.argument("--repo", help="Repo for source_sha (default: cwd)")
+@catalog_group.argument("--workspace", required=True, help="Workflow workspace dir")
+def cmd_catalog_aggregate(args: argparse.Namespace) -> int:
+    if not (Path(args.workspace) / "outputs" / "shards").is_dir():
+        return _usage_error("no outputs/shards under --workspace")
+    emit_one(_catalog.aggregate(args.workspace, args.repo))
+    return ExitCode.SUCCESS
+
+
+@catalog_group.command("validate", help="Check matrix + reconciliation; write gate-summary.md")
+@catalog_group.argument("--repo", help="Repo for test_file/HEAD checks (default: cwd)")
+@catalog_group.argument("--workspace", required=True, help="Workflow workspace dir")
+def cmd_catalog_validate(args: argparse.Namespace) -> int:
+    if not (Path(args.workspace) / "outputs").is_dir():
+        return _usage_error("no outputs/ under --workspace")
+    emit_one(_catalog.validate(args.workspace, args.repo))
     return ExitCode.SUCCESS
 
 

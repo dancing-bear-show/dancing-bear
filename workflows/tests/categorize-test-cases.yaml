@@ -1,5 +1,5 @@
 name: categorize-test-cases
-version: "1.1"
+version: "1.2"
 description: >
   Sweep every test_* method across tests/ and classify each as happy-path,
   sad-path (error/edge), or unassigned (ambiguous intent). Map methods back to
@@ -16,6 +16,16 @@ description: >
   the gap matrix records the git SHA it was computed against; and a validate
   stage schema-checks the matrix before the human gate.
 
+  v1.2 makes the mechanical stages deterministic and cheap: inventory (AST scan
+  + batching), build-matrix (aggregation) and validate-matrix (checks + gate
+  summary) are `executor: inline` stages that run
+  `./bin/agent-helpers test-catalog <inventory|aggregate|validate>` instead of
+  spawning agents. gather-test-methods + partition-batches are merged into
+  `inventory`. Batches are balanced by METHOD count (greedy LPT, trigger param
+  `method_budget` replaces `batch_size`), so every classify agent gets a similar
+  load. Validation adds a reconciliation check: it fails if any inventoried
+  method has no classification or any batch file has no shard.
+
 metadata:
   author: brian
   created: "2026-08-02"
@@ -23,94 +33,60 @@ metadata:
 trigger:
   source: manual
   params:
-    batch_size: "20"   # test files per classify agent (fan-out cardinality control)
+    method_budget: "400"   # target test methods per classify agent (fan-out cardinality control)
+  param_rules:
+    method_budget: '[1-9][0-9]{0,4}'
 
 stages:
   # ===========================================================================
-  # 1. Inventory every test method across the whole suite.
+  # 1. Inventory every test method and partition files into method-balanced
+  #    batches (B3: bound fan-out cardinality). Deterministic; no agent.
   # ===========================================================================
-  - name: gather-test-methods
+  - name: inventory
     kind: gather
+    executor: inline
     description: >
-      Produce a flat inventory of every test method in the repo.
+      Run exactly one command (Bash tool) and fail the stage on any non-zero
+      exit. It AST-scans tests/ for test_*.py, writes the flat method inventory
+      and the fan_out batch list, and prints a JSON summary:
 
-      Steps:
-        1. Run: find tests -name "test_*.py" -not -name "__init__.py"
-        2. For each file, extract every "def test_*" method name with its line
-           number. Track the enclosing "class Test*" name where present. Use the
-           ast module for correct class nesting; do NOT hand-transcribe (~9k
-           methods across ~440 files).
-        3. Aggregate into a JSON object with a top-level "methods" list. Each
-           entry has:
-             - file    (repo-relative path, e.g. tests/test_charts_cli.py)
-             - cls     (enclosing class name, or null if module-level)
-             - method  (the test method name)
-             - line    (1-indexed line of the def)
-        4. Only include names that start with "test_". Do NOT include setUp,
-           tearDown, or private helper methods — they are not test cases.
-        5. Do not read method bodies in this stage; names and locations only.
+        ./bin/agent-helpers test-catalog inventory --tests-dir tests --method-budget {method_budget} --out-dir "{workspace}/outputs"
 
-      Write the result to {workspace}/outputs/test-methods.json.
-    agent:
-      role: researcher
-      model: haiku
-      tools: [Read, Bash, Grep]
-      access: read-only
+      Writes {workspace}/outputs/test-methods.json ({"methods":[{file,cls,method,line}]})
+      and {workspace}/outputs/batch-list.json ({"items":[{batch,method_count,
+      files:[{file,slug}]}]}). Batches are balanced by method count (greedy LPT,
+      ceil(total/method_budget) batches; a file is never split). The top-level
+      array is named "items" so the downstream fan_out `field: items` resolves.
+      A non-empty "parse_errors" list in the printed summary means files were
+      skipped: report it, do not hide it.
     outputs:
       - name: test-methods
         mode: generate
         description: >
           JSON object with key "methods": flat list of
           {file, cls, method, line} for every test_* method.
-    validates_output:
-      - path: outputs/test-methods.json
-        checks: [is_json, has_key:methods]
-    writes_to:
-      - outputs/test-methods.json
-
-  # ===========================================================================
-  # 2. Partition files into fixed-size BATCHES (B3: bound fan-out cardinality).
-  # ===========================================================================
-  - name: partition-batches
-    kind: gather
-    depends_on: [gather-test-methods]
-    reads_from: [gather-test-methods]
-    description: >
-      Read {workspace}/outputs/test-methods.json and produce the fan_out work
-      list: distinct test files grouped into batches of {batch_size} files each.
-
-      Write {workspace}/outputs/batch-list.json with a top-level "items" array.
-      Each item is one batch:
-        - batch  (integer index, e.g. 0)
-        - files  (list of {file, slug} where slug = file with "/" and "."
-                  replaced by "_", e.g. tests_test_charts_cli_py)
-
-      One agent will be spawned per batch (not per file), so ~440 files at
-      batch_size=20 becomes ~22 agents. The top-level array MUST be named
-      "items" so downstream fan_out `field: items` resolves.
-    agent:
-      role: researcher
-      model: haiku
-      tools: [Read, Write]
-      access: read-write
-    outputs:
       - name: batch-list
         mode: generate
         description: >
-          JSON object with key "items": list of {batch, files:[{file,slug}]}
-          — one entry per fan-out batch.
+          JSON object with key "items": list of {batch, method_count,
+          files:[{file,slug}]} - one entry per fan-out batch.
     validates_output:
+      - path: outputs/test-methods.json
+        checks: [is_json, has_key:methods]
       - path: outputs/batch-list.json
         checks: [is_json, has_key:items]
     writes_to:
+      - outputs/test-methods.json
       - outputs/batch-list.json
 
   - name: classify-methods
     kind: execute
-    depends_on: [partition-batches]
-    reads_from: [gather-test-methods, partition-batches]
+    depends_on: [inventory]
+    reads_from: [inventory]
     description: >
       Classify every test method in one BATCH of test files (batch {batch}).
+      Batches are balanced by method count (the item's "method_count", about
+      {method_budget} methods each), so file counts per batch vary.
 
       Read the batch's file list from the item's "files" array. For EACH file,
       Read it and classify EVERY test_* method. A method may exercise more than
@@ -150,7 +126,7 @@ stages:
         - Empty list if undeterminable.
 
       This is a PER-BATCH stage: {batch} is the only substituted fan-out token.
-      There is NO single {slug} for the batch — each file carries its own slug in
+      There is NO single slug for the batch — each file carries its own slug in
       the item's "files" list. For EACH file in files, write a separate shard to
       {workspace}/outputs/shards/<that file's slug>.json (loop over files; do not
       treat "slug" as one value for the whole batch):
@@ -177,7 +153,7 @@ stages:
       access: read-write
     required: true
     fan_out:
-      source: partition-batches
+      source: inventory
       field: items
       key: batch
       mode: agent
@@ -186,83 +162,49 @@ stages:
 
   # ===========================================================================
   # 3. Consolidate shards into the classification report + the sad-path gap
-  #    matrix that drives the fix workflow.
+  #    matrix that drives the fix workflow. Deterministic; no agent.
   # ===========================================================================
   - name: build-matrix
     kind: propose
+    executor: inline
     depends_on: [classify-methods]
-    reads_from: [classify-methods, gather-test-methods]
+    reads_from: [classify-methods, inventory]
     description: >
-      Consolidate every per-file shard into two artifacts. Glob the shard
-      directory yourself ({workspace}/outputs/shards/*.json) — do NOT rely on
-      the orchestrator inlining hundreds of shards into your prompt. Prefer a
-      short python3 script for the aggregation; it is deterministic.
+      Run exactly one command (Bash tool) and fail the stage on any non-zero
+      exit. It globs {workspace}/outputs/shards/*.json itself (shards are never
+      inlined into a prompt) and writes both artifacts:
 
-      Count ONLY methods whose name starts with test_. Track a
-      non_test_methods_skipped integer for any stray non-test entries.
+        ./bin/agent-helpers test-catalog aggregate --workspace "{workspace}"
 
-      Artifact A — {workspace}/outputs/classification.json:
-        {
-          "totals": {"happy":N,"sad":N,"unassigned":N,"methods":N,"files":N},
-          "by_file": [{"file":"...","happy":N,"sad":N,"unassigned":N}],
-          "unassigned": [{"file":"...","cls":"...","method":"...","line":N,"reason":"..."}],
-          "non_test_methods_skipped": N
-        }
-        A method counts toward EACH category in its "categories" set for the
-        totals, but by_file counts and the unassigned list follow the primary
-        signal; a method is "unassigned" only if categories == ["unassigned"].
+      Artifact A, {workspace}/outputs/classification.json: totals
+      {happy,sad,unassigned,methods,files}, by_file, unassigned (methods whose
+      categories == ["unassigned"]), non_test_methods_skipped,
+      inherited_entries_not_in_file_ast, and `reconciliation` (inventoried
+      methods without a classification, shard entries not in the inventory,
+      batch files without a shard). Entries not in the inventory (methods
+      inherited from a mixin) feed the gap matrix and totals.methods but not
+      the per-category totals.
 
-      Artifact B — {workspace}/outputs/sad-path-gaps.json:
-        Aggregate targets into a per-symbol matrix keyed by the CANONICAL
-        (module, symbol). For each distinct symbol:
-          - happy_tests: [{file,method}] where any targeting method has
-            "happy" in its categories
-          - sad_tests:   same for "sad"
-          - GAP iff len(happy_tests) >= 1 AND len(sad_tests) == 0.
-
-        Emit ONLY gap symbols, most-happy-first, into a top-level "items" array:
-        {
-          "items": [
-            {
-              "slug": "<module>__<symbol> slugified, filename-safe>",
-              "module": "charts.cli",
-              "symbol": "parse_row",
-              "test_file": "tests/test_charts_cli.py",
-              "happy_test_count": 3,
-              "happy_examples": ["test_valid_row_returns_dict"],
-              "suggested_sad_cases": ["malformed input raises/exits",
-                                      "missing required field",
-                                      "empty / boundary input"]
-            }
-          ],
-          "gap_count": N,
-          "distinct_symbols": N,
-          "skipped_unassigned_only": N,
-          "source_sha": "<output of: git rev-parse HEAD>"
-        }
-
-        slug MUST be filename-safe (replace ".", "/", ":" with "_") — it becomes
-        the fill workflow's per-item shard filename and fan-out key, so bare
-        symbol names like "main" in two modules must not collide.
-        test_file = the file with the most happy methods for that symbol; never
-        an abstract base class file. gap_count MUST equal len(items).
-        source_sha pins the tree the matrix was computed against so the fill
-        workflow can refuse a stale matrix.
-    agent:
-      role: reviewer
-      model: sonnet
-      tools: [Read, Write, Bash]
-      access: read-write
-    required: true
+      Artifact B, {workspace}/outputs/sad-path-gaps.json: "items" (gap symbols
+      only: >=1 happy test, 0 sad; most-happy-first), gap_count == len(items),
+      distinct_symbols, skipped_unassigned_only, source_sha (git rev-parse HEAD).
+      Each item: slug (filename-safe, unique), module, symbol, test_file,
+      happy_test_count, happy_examples, only_inherited_coverage,
+      only_low_confidence, suggested_sad_cases.
     outputs:
       - name: classification
         mode: generate
-        description: Classification report — totals, per-file counts, unassigned list.
+        description: Classification report - totals, per-file counts, unassigned list, reconciliation.
       - name: sad-path-gaps
         mode: generate
         description: >
           JSON with key "items": per-symbol gap list (happy, no sad) plus
           gap_count, distinct_symbols, skipped_unassigned_only, source_sha.
+    validates_output:
+      - path: outputs/classification.json
+        checks: [is_json, has_key:totals]
+      - path: outputs/sad-path-gaps.json
+        checks: [is_json, has_key:items]
     writes_to:
       - outputs/classification.json
       - outputs/sad-path-gaps.json
@@ -272,39 +214,31 @@ stages:
   # ===========================================================================
   # NOTE: kind is `execute`, not `validate`, on purpose. The workflow engine
   # (src/workflow/dispatch.py::_validate) builds a validate-stage prompt ONLY
-  # from validation.criteria and reads_from data — it never reads a validate
-  # stage's `description`. The full procedure below (the 5 checks + the gate
-  # presentation) must therefore live in an execute stage so nothing is dropped.
+  # from validation.criteria and reads_from data - it never reads a validate
+  # stage's `description`, so the command below must live in an execute stage.
   - name: validate-matrix
     kind: execute
+    executor: inline
     human_gate: true
     depends_on: [build-matrix]
     reads_from: [build-matrix]
     description: >
-      Schema- and consistency-check the matrix, write a gate summary, then pause
-      for approval.
+      Run exactly one command (Bash tool), then pause for approval:
 
-      Read {workspace}/outputs/sad-path-gaps.json and classification.json and
-      confirm (write a PASS/FAIL line per check into the summary):
-        1. sad-path-gaps.json is a dict with a non-empty (or explicitly empty)
-           "items" list; gap_count == len(items).
-        2. Every item has: slug, module (dotted, no "/" or ".py"), symbol,
-           test_file (exists on disk, not an abstract base), happy_test_count>=1,
-           suggested_sad_cases (non-empty).
-        3. No two items share a slug (collision check).
-        4. classification totals: happy+sad counts are internally consistent
-           with by_file; non_test_methods_skipped is reported.
-        5. source_sha is present and equals the current git rev-parse HEAD
-           (warn loudly if it differs — the tree moved since classification).
+        ./bin/agent-helpers test-catalog validate --workspace "{workspace}"
 
-      Write {workspace}/outputs/gate-summary.md with: per-check PASS/FAIL,
-      totals, gap_count, the top 15 gap symbols, and the full unassigned list
-      for triage. This markdown is what the human reviews at the gate.
-    agent:
-      role: reviewer
-      model: sonnet
-      tools: [Read, Write, Bash]
-      access: read-write
+      It prints one JSON object and always exits 0; read the verdict from
+      "passed". If "passed" is false, HALT the run and show the FAIL checks.
+      Checks: 1 gap_count == len(items); 2 item fields valid (dotted module,
+      test_file exists and is a test_*.py file, happy_test_count >= 1,
+      suggestions); 3 no slug collisions; 4 totals consistent with by_file;
+      5 source_sha equals HEAD (WARN, not FAIL, if the tree moved);
+      6 reconciliation (FAIL if any inventoried method has no classification or
+      any batch file has no shard; extras are info).
+
+      It writes {workspace}/outputs/gate-summary.md (checks, reconciliation,
+      totals, gap matrix, top 15 gaps, full unassigned list). Present that file
+      at the human gate.
     required: true
     validates_output:
       - path: outputs/sad-path-gaps.json
