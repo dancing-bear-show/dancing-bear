@@ -165,7 +165,7 @@ def _unique_key(base: str, taken: set[str]) -> str:
 def _starter_field(name: str, pdf: str, group: list[FieldInfo]) -> FieldSpec | None:
     """FieldSpec for one widget group, or None when the group is ignored."""
     first = group[0]
-    font = int(round(first.font_size)) if first.font_size else _STARTER_FONT
+    font = round(first.font_size) if first.font_size else _STARTER_FONT
     if first.type in ("text", "combobox"):
         if first.type == "text" and first.comb and first.max_len:
             return FieldSpec(name=name, pdf=pdf, kind="comb", font=font, length=first.max_len)

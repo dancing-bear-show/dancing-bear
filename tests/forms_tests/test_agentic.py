@@ -26,7 +26,7 @@ def subcommands(data: dict) -> dict[str, dict]:
     """name -> subcommand blob, whether the schema nests them as a list or a mapping."""
     raw = data["subcommands"]
     if isinstance(raw, dict):
-        return {name: blob for name, blob in raw.items()}
+        return dict(raw)
     return {blob["name"]: blob for blob in raw}
 
 
