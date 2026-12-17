@@ -175,8 +175,11 @@ stages:
            checkout root with: git rev-parse --show-toplevel
            Resolve the parent directory of {spec_out} and the root with
            realpath (create no directories yet) and refuse if the resolved
-           parent equals the root or lies below it. Refuse a spec_out that is
-           relative to the checkout for the same reason.
+           parent equals the root or lies below it. realpath fails on a parent
+           that does not exist yet: then resolve its nearest existing ancestor
+           (walk up with dirname) and apply the same test to that; if nothing
+           resolves, refuse. Refuse a spec_out that is relative to the
+           checkout for the same reason.
         4. {spec_out} must not already exist; never overwrite a spec.
       Then run mkdir -p on the parent directory of {spec_out} and cp
       {workspace}/outputs/draft-spec.yaml to {spec_out}. Finish with
