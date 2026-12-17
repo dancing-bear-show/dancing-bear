@@ -31,7 +31,7 @@ Prefer agentic schemas over `--help`:
 ./bin/llm agentic --stdout
 ```
 
-All 24 apps support `--agentic`. `./bin/llm inventory --stdout` prints the exact invocation for each — `./bin/<app>` is wrong for three of them.
+All 25 apps support `--agentic`. `./bin/llm inventory --stdout` prints the exact invocation for each — `./bin/<app>` is wrong for three of them.
 
 ## Token Budgets
 Honor token budgets from `.llm/AGENTIC_BUDGETS.yaml`.
