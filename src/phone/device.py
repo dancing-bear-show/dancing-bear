@@ -55,7 +55,7 @@ def map_udid_to_ecid(cfgutil: str, udid: str) -> str:
     try:
         out = subprocess.check_output([cfgutil, "list"], stderr=subprocess.STDOUT, text=True)  # nosec B603 - cfgutil from find_cfgutil_path()
     except Exception as e:
-        raise RuntimeError(f"cfgutil list failed: {e}")
+        raise RuntimeError(f"cfgutil list failed: {e}") from e
     for line in out.splitlines():
         if "UDID:" not in line or udid not in line:
             continue
@@ -76,7 +76,7 @@ def export_from_device(cfgutil: str, ecid: str | None = None) -> dict[str, Any]:
     try:
         out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL)  # nosec B603 - cmd built from trusted literals
     except Exception as e:
-        raise RuntimeError(f"cfgutil get-icon-layout failed: {e}")
+        raise RuntimeError(f"cfgutil get-icon-layout failed: {e}") from e
 
     try:
         data = _plist.loads(out)
@@ -87,7 +87,7 @@ def export_from_device(cfgutil: str, ecid: str | None = None) -> dict[str, Any]:
         try:
             data = _json.loads(out.decode("utf-8", errors="replace"))
         except Exception as e:
-            raise RuntimeError(f"Failed to parse plist or JSON from cfgutil: {e}")
+            raise RuntimeError(f"Failed to parse plist or JSON from cfgutil: {e}") from e
 
     # Try to convert into our export shape via normalize_iconstate if compatible
     export: dict[str, Any] = {}

@@ -477,7 +477,7 @@ def _build_cli_command(skill: str, mapping: dict[str, str]) -> str:
     Constructs: ``./bin/<skill> <subcommand> -- <flags>``
     Absolute or relative paths (starting with "/" or "./") are used as-is.
     """
-    if skill.startswith("/") or skill.startswith("./"):
+    if skill.startswith(("/", "./")):
         parts = [skill]
     else:
         parts = [f"./bin/{skill}"]

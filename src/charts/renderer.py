@@ -77,8 +77,8 @@ def _require_matplotlib() -> None:
     """Raise ImportError with a helpful message if matplotlib is not installed."""
     try:
         import matplotlib  # noqa: F401
-    except ImportError:
-        raise ImportError("matplotlib is not installed. Run: pip install matplotlib")
+    except ImportError as exc:
+        raise ImportError("matplotlib is not installed. Run: pip install matplotlib") from exc
 
 
 def _normalize_axes_grid(axes: Any, rows: int, cols: int) -> list[list[Axes]]:
@@ -225,7 +225,7 @@ def render_grid(
 
     axes_grid = _normalize_axes_grid(axes, grid_cfg.rows, grid_cfg.cols)
 
-    for panel, spec in zip(grid_cfg.panels, specs):
+    for panel, spec in zip(grid_cfg.panels, specs, strict=False):
         ax = axes_grid[panel.row][panel.col]
         _apply_theme(fig, ax, chart_theme)
         _dispatch(fig, ax, spec, chart_theme)

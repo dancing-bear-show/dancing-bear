@@ -209,8 +209,8 @@ class ChecklistProcessor(SafeProcessor[ChecklistRequest, ChecklistResult]):
         layout = load_layout(payload.layout, payload.backup)
         try:
             plan = read_yaml(payload.plan_path)
-        except FileNotFoundError:
-            raise ValueError(f"Plan not found: {payload.plan_path}")
+        except FileNotFoundError as exc:
+            raise ValueError(f"Plan not found: {payload.plan_path}") from exc
         steps = checklist_from_plan(layout, plan)
         return ChecklistResult(steps=steps, out_path=payload.out_path)
 
@@ -372,8 +372,8 @@ class AnalyzeProcessor(SafeProcessor[AnalyzeRequest, AnalyzeResult]):
         if payload.plan_path:
             try:
                 plan = read_yaml(Path(payload.plan_path))
-            except FileNotFoundError:
-                raise ValueError(f"Plan not found: {payload.plan_path}")
+            except FileNotFoundError as exc:
+                raise ValueError(f"Plan not found: {payload.plan_path}") from exc
 
         metrics = analyze_layout(layout, plan)
         return AnalyzeResult(metrics=metrics, format=payload.format)
@@ -495,9 +495,9 @@ class IconmapProcessor(SafeProcessor[IconmapRequest, IconmapResult]):
         try:
             out = _sp.check_output(cmd, stderr=_sp.STDOUT)  # nosec B603 - trusted Apple cfgutil with validated args
         except _sp.CalledProcessError as e:
-            raise ValueError(f"cfgutil get-icon-layout failed: {e}")
+            raise ValueError(f"cfgutil get-icon-layout failed: {e}") from e
         except Exception as e:
-            raise ValueError(f"cfgutil get-icon-layout failed: {e}")
+            raise ValueError(f"cfgutil get-icon-layout failed: {e}") from e
 
         return IconmapResult(data=out, out_path=payload.out_path)
 

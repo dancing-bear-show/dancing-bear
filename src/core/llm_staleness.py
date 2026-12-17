@@ -191,7 +191,7 @@ def _stale_text_line(entry: dict, overrides: dict, with_status: bool, with_prior
     status = (
         _status_for_area(entry["area"], entry["staleness_days"], overrides) if with_status else ""
     )
-    priority = f"\tpriority={int(round(entry['staleness_days']))}" if with_priority else ""
+    priority = f"\tpriority={round(entry['staleness_days'])}" if with_priority else ""
     line = f"{entry['area']}\t{entry['staleness_days']}d"
     if status:
         line += f"\t{status}"
@@ -201,7 +201,7 @@ def _stale_text_line(entry: dict, overrides: dict, with_status: bool, with_prior
 def _stale_md_row(entry: dict, overrides: dict, with_priority: bool) -> str:
     """Format a single stale entry as a markdown table row."""
     status = _status_for_area(entry["area"], entry["staleness_days"], overrides)
-    priority = int(round(entry["staleness_days"])) if with_priority else ""
+    priority = round(entry["staleness_days"]) if with_priority else ""
     return f"| {entry['area']} | {entry['staleness_days']} | {status} | {priority} |"
 
 

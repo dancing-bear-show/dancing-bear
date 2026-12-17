@@ -232,7 +232,7 @@ class CLIApp:
                 group._build_subparsers(group_parser)
 
             # Add top-level commands (those without a parent)
-            for full_name, cmd_def in self._commands.items():
+            for cmd_def in self._commands.values():
                 if cmd_def.parent is None:
                     cmd_parser = subparsers.add_parser(
                         cmd_def.name,
