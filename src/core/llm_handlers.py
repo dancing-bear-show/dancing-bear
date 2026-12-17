@@ -83,6 +83,7 @@ _AGENTIC_APPS: dict[str, str] = {
     "apple-music": "./bin/apple-music-assistant",
     "calendar": "./bin/calendar",
     "charts": "./bin/charts",
+    "claims": "./bin/claims",
     "desk": "./bin/desk",
     "diagrams": "./bin/diagrams",
     "drive": "./bin/drive",

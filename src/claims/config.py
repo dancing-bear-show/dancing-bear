@@ -1,0 +1,423 @@
+"""Load and validate the claims config (``claims.yaml``).
+
+Everything personal — names as the insurer prints them, the contract number,
+where receipts live — is kept in this file, outside the checkout. The repo
+ships only ``config/claims.example.yaml`` with invented values.
+
+Resolution order: ``--config`` flag, ``$DANCING_BEAR_CLAIMS_CONFIG``, then
+``core.paths.config_file("claims.yaml")``.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from core.cli_errors import ConfigError
+from core.paths import config_file, output_dir
+
+ENV_CONFIG = "DANCING_BEAR_CLAIMS_CONFIG"
+CONFIG_NAME = "claims.yaml"
+DOMAIN = "claims"
+OTHER_GROUP = "Other"
+CLAIM_NUMBER_GROUPS = ("received", "batch", "seq")
+FALLBACK_BASES = ("larger", "receipt")
+
+_TOP_KEYS = {
+    "people",
+    "plan",
+    "groups",
+    "data_root",
+    "statements_dir",
+    "output",
+    "rounds",
+    "resubmit_after_days",
+    "near_cap_margin",
+    "notes",
+}
+_PERSON_KEYS = {"statement_name", "relationship"}
+_PLAN_KEYS = {"contract", "coverage_pct", "coverage_start", "claim_number_pattern", "insurer"}
+_GROUP_KEYS = {
+    "name",
+    "cap",
+    "statement_patterns",
+    "receipt_patterns",
+    "amount_fallback",
+    "fallback_base",
+}
+_ROUND_KEYS = {"dir", "mailed", "received", "note", "xlsx"}
+_NOTES_KEYS = {"labels", "ignore", "actionable"}
+
+
+@dataclass(frozen=True)
+class Person:
+    key: str
+    statement_name: str
+    # Validated now; read by claim-form filling (a later PR), not by reconcile.
+    relationship: str  # noqa
+
+
+@dataclass(frozen=True)
+class Plan:
+    contract: str
+    coverage_pct: float
+    coverage_start: date
+    claim_number_pattern: re.Pattern[str] | None = None
+    insurer: str = "insurer"
+
+    @property
+    def coverage(self) -> float:
+        return self.coverage_pct / 100
+
+    def decode_claim_number(self, claim: str) -> dict[str, str]:
+        """Return the received/batch/seq parts of ``claim``, or {} on no match."""
+        if self.claim_number_pattern is None:
+            return {}
+        m = self.claim_number_pattern.fullmatch(claim)
+        return {k: m.group(k) for k in CLAIM_NUMBER_GROUPS} if m else {}
+
+
+@dataclass(frozen=True)
+class Group:
+    name: str
+    cap: float | None
+    statement_patterns: tuple[re.Pattern[str], ...]
+    receipt_patterns: tuple[re.Pattern[str], ...]
+    amount_fallback: bool = False
+    # Base for "reduced" on an amount-differs match: the larger of statement
+    # and receipt amounts, or the receipt amount (drugs under COB list full
+    # price on the statement while the receipt is the patient-pays part).
+    fallback_base: str = "larger"
+
+
+@dataclass(frozen=True)
+class Round:
+    number: int
+    dir: Path
+    mailed: date | None = None
+    received: date | None = None
+    note: str = ""
+    xlsx: str | None = None
+
+
+@dataclass(frozen=True)
+class NoteRules:
+    labels: dict[str, str] = field(default_factory=dict)
+    ignore: frozenset[str] = frozenset()
+    actionable: frozenset[str] = frozenset()
+
+    def label(self, code: str) -> str:
+        return self.labels.get(code, code)
+
+
+@dataclass(frozen=True)
+class ClaimsConfig:
+    path: Path
+    people: dict[str, Person]
+    plan: Plan
+    groups: tuple[Group, ...]
+    data_root: Path
+    statements_dir: Path
+    output: Path
+    rounds: dict[int, Round]
+    resubmit_after_days: int = 30
+    near_cap_margin: float = 150.0
+    notes: NoteRules = field(default_factory=NoteRules)
+
+    def person_for_statement_name(self, name: str) -> str | None:
+        """Map a name printed on a statement to a person key; None if unknown."""
+        name = name.strip()
+        return next((p.key for p in self.people.values() if p.statement_name == name), None)
+
+    def group_by_name(self, name: str) -> Group | None:
+        return next((g for g in self.groups if g.name == name), None)
+
+
+# --------------------------------------------------------------------- helpers
+
+
+def _fail(path: Path, where: str, msg: str) -> ConfigError:
+    return ConfigError(f"{path}: {where}: {msg}")
+
+
+def _mapping(path: Path, where: str, value: Any, allowed: set[str]) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise _fail(path, where, f"expected a mapping, got {type(value).__name__}")
+    unknown = sorted(str(k) for k in value if k not in allowed)
+    if unknown:
+        raise _fail(path, where, f"unknown key(s): {', '.join(unknown)}")
+    return value
+
+
+def _str(path: Path, where: str, value: Any, *, required: bool = True) -> str:
+    if value is None and not required:
+        return ""
+    if not isinstance(value, str) or (required and not value.strip()):
+        hint = " (quote it in YAML)" if isinstance(value, int | float) else ""
+        raise _fail(path, where, f"expected a non-empty string{hint}")
+    return value
+
+
+def _date(path: Path, where: str, value: Any, *, required: bool) -> date | None:
+    if value in (None, "") and not required:
+        return None
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    raise _fail(path, where, f"expected a YYYY-MM-DD date, got {value!r}")
+
+
+def _number(path: Path, where: str, value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise _fail(path, where, f"expected a number, got {value!r}")
+    return float(value)
+
+
+def _patterns(path: Path, where: str, value: Any) -> tuple[re.Pattern[str], ...]:
+    if not isinstance(value, list) or not value:
+        raise _fail(path, where, "expected a non-empty list of regexes")
+    out = []
+    for i, pat in enumerate(value):
+        pat = _str(path, f"{where}[{i}]", pat)
+        try:
+            out.append(re.compile(pat, re.I))
+        except re.error as exc:
+            raise _fail(path, f"{where}[{i}]", f"invalid regex {pat!r}: {exc}") from exc
+    return tuple(out)
+
+
+def _resolve(base: Path, value: str) -> Path:
+    p = Path(os.path.expanduser(value))
+    return p if p.is_absolute() else base / p
+
+
+# --------------------------------------------------------------------- sections
+
+
+def _parse_people(path: Path, raw: Any) -> dict[str, Person]:
+    if not isinstance(raw, dict) or not raw:
+        raise _fail(path, "people", "expected a non-empty mapping of person key -> settings")
+    people: dict[str, Person] = {}
+    seen_names: set[str] = set()
+    for key, val in raw.items():
+        where = f"people.{key}"
+        key = _str(path, where, key)
+        val = _mapping(path, where, val, _PERSON_KEYS)
+        name = _str(path, f"{where}.statement_name", val.get("statement_name")).strip()
+        if name in seen_names:
+            raise _fail(path, f"{where}.statement_name", f"duplicate statement_name {name!r}")
+        seen_names.add(name)
+        rel = _str(path, f"{where}.relationship", val.get("relationship"))
+        people[key] = Person(key=key, statement_name=name, relationship=rel)
+    return people
+
+
+def _parse_claim_pattern(path: Path, value: Any) -> re.Pattern[str] | None:
+    if value is None:
+        return None
+    where = "plan.claim_number_pattern"
+    pat = _str(path, where, value)
+    try:
+        compiled = re.compile(pat)
+    except re.error as exc:
+        raise _fail(path, where, f"invalid regex: {exc}") from exc
+    missing = [g for g in CLAIM_NUMBER_GROUPS if g not in compiled.groupindex]
+    if missing:
+        raise _fail(path, where, f"missing named group(s): {', '.join(missing)}")
+    return compiled
+
+
+def _parse_plan(path: Path, raw: Any) -> Plan:
+    raw = _mapping(path, "plan", raw, _PLAN_KEYS)
+    contract = _str(path, "plan.contract", raw.get("contract")).strip()
+    pct = _number(path, "plan.coverage_pct", raw.get("coverage_pct"))
+    if not 0 < pct <= 100:
+        raise _fail(path, "plan.coverage_pct", f"must be in (0, 100], got {pct:g}")
+    start = _date(path, "plan.coverage_start", raw.get("coverage_start"), required=True)
+    if start is None:  # unreachable: required=True raises instead
+        raise _fail(path, "plan.coverage_start", "required")
+    insurer = _str(path, "plan.insurer", raw.get("insurer", "insurer"))
+    return Plan(
+        contract=contract,
+        coverage_pct=pct,
+        coverage_start=start,
+        claim_number_pattern=_parse_claim_pattern(path, raw.get("claim_number_pattern")),
+        insurer=insurer,
+    )
+
+
+def _parse_group(path: Path, i: int, raw: Any) -> Group:
+    where = f"groups[{i}]"
+    raw = _mapping(path, where, raw, _GROUP_KEYS)
+    name = _str(path, f"{where}.name", raw.get("name"))
+    if name == OTHER_GROUP:
+        raise _fail(path, f"{where}.name", f"{OTHER_GROUP!r} is reserved for unmatched items")
+    cap_raw = raw.get("cap")
+    cap = None if cap_raw is None else _number(path, f"{where}.cap", cap_raw)
+    if cap is not None and cap < 0:
+        raise _fail(path, f"{where}.cap", "must be >= 0 or null")
+    fallback = raw.get("amount_fallback", False)
+    if not isinstance(fallback, bool):
+        raise _fail(path, f"{where}.amount_fallback", "expected true or false")
+    base = raw.get("fallback_base", "larger")
+    if base not in FALLBACK_BASES:
+        raise _fail(path, f"{where}.fallback_base", f"expected one of {', '.join(FALLBACK_BASES)}")
+    return Group(
+        name=name,
+        cap=cap,
+        statement_patterns=_patterns(
+            path, f"{where}.statement_patterns", raw.get("statement_patterns")
+        ),
+        receipt_patterns=_patterns(path, f"{where}.receipt_patterns", raw.get("receipt_patterns")),
+        amount_fallback=fallback,
+        fallback_base=base,
+    )
+
+
+def _parse_groups(path: Path, raw: Any) -> tuple[Group, ...]:
+    if not isinstance(raw, list) or not raw:
+        raise _fail(path, "groups", "expected a non-empty list")
+    groups = tuple(_parse_group(path, i, g) for i, g in enumerate(raw))
+    names = [g.name for g in groups]
+    dupes = sorted({n for n in names if names.count(n) > 1})
+    if dupes:
+        raise _fail(path, "groups", f"duplicate group name(s): {', '.join(dupes)}")
+    return groups
+
+
+def _round_number(path: Path, key: Any) -> int:
+    if isinstance(key, bool):
+        raise _fail(path, f"rounds.{key}", "round keys must be integers")
+    if isinstance(key, int):
+        return key
+    if isinstance(key, str) and key.isdigit():
+        return int(key)
+    raise _fail(path, f"rounds.{key}", "round keys must be integers")
+
+
+def _parse_rounds(path: Path, raw: Any, data_root: Path) -> dict[int, Round]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise _fail(path, "rounds", "expected a mapping of round number -> settings")
+    rounds: dict[int, Round] = {}
+    for key, val in raw.items():
+        n = _round_number(path, key)
+        where = f"rounds.{n}"
+        if n in rounds:
+            raise _fail(path, where, "duplicate round number")
+        val = _mapping(path, where, val, _ROUND_KEYS)
+        mailed = _date(path, f"{where}.mailed", val.get("mailed"), required=False)
+        received = _date(path, f"{where}.received", val.get("received"), required=False)
+        if received and not mailed:
+            raise _fail(path, f"{where}.received", "set without a mailed date")
+        xlsx = val.get("xlsx")
+        rounds[n] = Round(
+            number=n,
+            dir=_resolve(data_root, _str(path, f"{where}.dir", val.get("dir"))),
+            mailed=mailed,
+            received=received,
+            note=_str(path, f"{where}.note", val.get("note"), required=False),
+            xlsx=_str(path, f"{where}.xlsx", xlsx) if xlsx is not None else None,
+        )
+    return dict(sorted(rounds.items()))
+
+
+def _code_list(path: Path, where: str, value: Any) -> frozenset[str]:
+    if value is None:
+        return frozenset()
+    if not isinstance(value, list):
+        raise _fail(path, where, "expected a list of note codes")
+    return frozenset(_str(path, f"{where}[{i}]", c).strip() for i, c in enumerate(value))
+
+
+def _parse_notes(path: Path, raw: Any) -> NoteRules:
+    if raw is None:
+        return NoteRules()
+    raw = _mapping(path, "notes", raw, _NOTES_KEYS)
+    labels_raw = raw.get("labels") or {}
+    if not isinstance(labels_raw, dict):
+        raise _fail(path, "notes.labels", "expected a mapping of code -> short label")
+    labels = {
+        _str(path, "notes.labels", k): _str(path, f"notes.labels.{k}", v)
+        for k, v in labels_raw.items()
+    }
+    return NoteRules(
+        labels=labels,
+        ignore=_code_list(path, "notes.ignore", raw.get("ignore")),
+        actionable=_code_list(path, "notes.actionable", raw.get("actionable")),
+    )
+
+
+def _positive(path: Path, where: str, value: Any, default: float) -> float:
+    if value is None:
+        return default
+    n = _number(path, where, value)
+    if n <= 0:
+        raise _fail(path, where, "must be > 0")
+    return n
+
+
+# --------------------------------------------------------------------- entry
+
+
+def resolve_config_path(override: str | None = None) -> Path:
+    """Return the config path: explicit flag, then env, then the config home."""
+    return config_file(CONFIG_NAME, override or os.environ.get(ENV_CONFIG) or None)
+
+
+def parse_config(raw: Any, path: Path) -> ClaimsConfig:
+    """Validate a decoded YAML document and build a :class:`ClaimsConfig`."""
+    raw = _mapping(path, "top level", raw, _TOP_KEYS)
+    for required in ("people", "plan", "groups", "data_root"):
+        if required not in raw:
+            raise _fail(path, "top level", f"missing required key {required!r}")
+    base = path.parent
+    data_root = _resolve(base, _str(path, "data_root", raw["data_root"]))
+    out_raw = raw.get("output")
+    out = _resolve(base, _str(path, "output", out_raw)) if out_raw else output_dir(DOMAIN)
+    stmts_raw = raw.get("statements_dir")
+    stmts = (
+        _resolve(base, _str(path, "statements_dir", stmts_raw)) if stmts_raw else out / "statements"
+    )
+    days = _positive(path, "resubmit_after_days", raw.get("resubmit_after_days"), 30)
+    if days != int(days):
+        raise _fail(path, "resubmit_after_days", "must be a whole number of days")
+    return ClaimsConfig(
+        path=path,
+        people=_parse_people(path, raw["people"]),
+        plan=_parse_plan(path, raw["plan"]),
+        groups=_parse_groups(path, raw["groups"]),
+        data_root=data_root,
+        statements_dir=stmts,
+        output=out,
+        rounds=_parse_rounds(path, raw.get("rounds"), data_root),
+        resubmit_after_days=int(days),
+        near_cap_margin=_positive(path, "near_cap_margin", raw.get("near_cap_margin"), 150.0),
+        notes=_parse_notes(path, raw.get("notes")),
+    )
+
+
+def load_config(override: str | None = None) -> ClaimsConfig:
+    """Read and validate the claims config; raise ConfigError with a clear message."""
+    import yaml  # lazy: optional at import time
+
+    path = resolve_config_path(override)
+    if not path.is_file():
+        raise ConfigError(
+            f"claims config not found: {path}",
+            hint=f"cp config/claims.example.yaml {path} and edit it (or pass --config / set {ENV_CONFIG})",
+        )
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{path}: invalid YAML: {exc}") from exc
+    return parse_config(raw, path)

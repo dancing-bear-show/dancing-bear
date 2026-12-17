@@ -1,0 +1,113 @@
+# Example config for `./bin/claims` (insurance statement reconciliation).
+#
+# This file is a TEMPLATE. Every name, number and path below is fictional.
+#
+# Your real config holds the names your insurer prints, your contract number
+# and where your receipts live, so it is personal data and is NOT kept in this
+# repository. It lives outside the checkout:
+#
+#   ~/.config/dancing-bear/claims.yaml
+#
+# Get started:
+#   mkdir -p ~/.config/dancing-bear
+#   cp config/claims.example.yaml ~/.config/dancing-bear/claims.yaml
+#   chmod 600 ~/.config/dancing-bear/claims.yaml
+#   $EDITOR ~/.config/dancing-bear/claims.yaml
+#
+# Resolution order (first match wins):
+#   1. --config PATH
+#   2. $DANCING_BEAR_CLAIMS_CONFIG
+#   3. $DANCING_BEAR_CONFIG_HOME/claims.yaml, then
+#      $XDG_CONFIG_HOME/dancing-bear/claims.yaml, then
+#      ~/.config/dancing-bear/claims.yaml
+#
+# Relative paths below resolve against the directory holding this file.
+# Unknown keys are an error, so a typo fails loudly instead of being ignored.
+
+# Person key -> the name exactly as printed after "Claim for" on statements.
+# Receipt rows use the key ("Pat"), or a full name starting with it ("Pat Example").
+people:
+  Pat:
+    statement_name: "PAT EXAMPLE"
+    relationship: Self
+  Sam:
+    statement_name: "SAM"
+    relationship: Spouse
+  Kit:
+    statement_name: "KIT"
+    relationship: Child
+
+plan:
+  contract: "999999"          # quote it: YAML reads 012345 as an octal integer
+  coverage_pct: 90
+  coverage_start: 2026-01-01  # statement lines before this are another plan
+  insurer: "the insurer"      # used in follow-up text ("Call the insurer: ...")
+  # Optional. Decodes claim numbers into parts; needs these three named groups.
+  claim_number_pattern: '(?P<received>\d{6})-(?P<batch>[A-Z]{3}\d{2})-(?P<seq>\d{2})'
+
+# Ordered: the first group whose patterns match wins. statement_patterns run
+# on the statement line description; receipt_patterns run on a receipt's
+# category, then on its provider only if the category matched nothing.
+# cap: paid-dollar maximum per person per calendar year, or null for none.
+# amount_fallback: allow the last-resort "amount differs" match (same person,
+# group and date). fallback_base: "receipt" judges the paid figure against the
+# receipt amount (drugs under coordination of benefits), "larger" (default)
+# against the larger of statement and receipt amounts.
+groups:
+  - name: Speech therapy
+    cap: 1500
+    statement_patterns: ["Speech"]
+    receipt_patterns: ["Speech"]
+  - name: Physio + OT
+    cap: 1000
+    statement_patterns: ["Physio", "Occupational"]
+    receipt_patterns: ["Physio", "Occupational"]
+  - name: Chiro/massage
+    cap: 1000
+    statement_patterns: ["Chiropract", "Massage"]
+    receipt_patterns: ["Chiro", "Massage"]
+  - name: Vision
+    cap: null
+    statement_patterns: ["glasses", "Optometr", "Vision", "lenses"]
+    receipt_patterns: ["Vision", "Optical", "glasses", "Optom"]
+    amount_fallback: true
+  - name: Drugs
+    cap: null
+    statement_patterns: ["Drug", "DIN"]
+    receipt_patterns: ["Drug", "Pharm", "Rx"]
+    amount_fallback: true
+    fallback_base: receipt
+
+# Each round directory holds rows.csv
+# (date,person,category,provider,invoice,amount,source,suffix) or one legacy
+# .xlsx (name it with `xlsx:` when the directory holds several).
+data_root: ~/Documents/claims-example
+# statements_dir: defaults to <output>/statements
+# output: defaults to ~/.local/share/dancing-bear/claims
+
+rounds:
+  1:
+    dir: round-1
+    mailed: 2026-02-01
+    received: 2026-02-05
+    note: "example round"
+  2:
+    dir: round-2
+    mailed: 2026-03-01
+  3:
+    dir: round-3        # not mailed yet
+
+# Receipts are reported MISSING once a round is received, or this many days
+# after it was mailed.
+resubmit_after_days: 30
+# Flag a cap as "near cap" when less than this many paid dollars remain.
+near_cap_margin: 150
+
+# Note codes are harvested from each statement's notes section. Nothing here is
+# required; these only shorten labels and choose which codes need action.
+notes:
+  labels:
+    X01: "reasonable & customary limit"
+    X02: "duplicate of an earlier claim"
+  ignore: [X90]        # informational codes dropped from reasons
+  actionable: [X03]    # lines carrying these codes get an FYI follow-up

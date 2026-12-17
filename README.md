@@ -55,6 +55,7 @@ CLI help:
 | Diagrams | `./bin/diagrams` | Mermaid diagram generation |
 | Slides | `./bin/slides` | Generate PowerPoint decks from YAML |
 | Sheets | `./bin/sheets` | Generate styled .xlsx spreadsheets from YAML |
+| Claims | `./bin/claims` | Reconcile insurance receipts against claim statements; track caps |
 | Telemetry | `./bin/telemetry` | Claude Code session cost and token telemetry |
 | Worker | `./bin/worker` | Background job queue and daemon |
 | Workflow | `./bin/workflow` | YAML DAG workflow engine |
@@ -432,6 +433,7 @@ src/
   agent_helpers/  agent-facing checks (tests, validators, patch analysis)
   monitor_poll/  poll a condition (command, file, URL, GitHub PR/run) until it resolves or times out
   drive/        Google Drive upload (no conversion by default), mkdir, share, list
+  claims/       insurance statement reconciliation (receipts vs statements, caps)
   workflow/     YAML DAG engine (27 subcommands; see docs/workflow-engine.md)
   worker/       background job queue and daemon; qwen_patch job type (Ollama)
   telemetry/    Claude Code session telemetry (cost, tokens, TUI)

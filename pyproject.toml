@@ -319,6 +319,7 @@ include = [
   "apple_music*",
   "wifi*",
   "charts*",
+  "claims*",
   "diagrams*",
   "workflow*",
   "worker*",
