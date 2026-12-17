@@ -32,6 +32,7 @@ per domain, plus `core/` underneath them all.
 | `github_assistant/` | GitHub porcelain over `core.github` |
 | `memory/` | Claude auto-memory inspection, validation, transport |
 | `monitor_poll/` | poll a condition until it resolves or times out |
+| `drive/` | Google Drive upload (no conversion by default), mkdir, share, list |
 | `core/` | shared framework — everything below |
 
 ```mermaid
