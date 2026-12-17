@@ -519,6 +519,78 @@ class TestWriteFailures(BuildCase):
         self.assertFalse(fx.out().exists())
         self.assertFalse(Path(side).exists())
 
+    def replace_failing_on(self, targets: dict[str, int]):
+        """os.replace that raises for ``dst`` from its Nth call on (1 = every call)."""
+        real, calls = os.replace, {}
+
+        def fake(src, dst, *a, **kw):
+            key = os.path.realpath(str(dst))
+            calls[key] = calls.get(key, 0) + 1
+            if key in targets and calls[key] >= targets[key]:
+                raise OSError("injected")
+            return real(src, dst, *a, **kw)
+
+        return mock.patch("os.replace", side_effect=fake)
+
+    def assertNoMismatchedPair(self, fx: Fixture) -> None:  # noqa: N802
+        """Either no PDF, no sidecar, or a sidecar whose pdf_sha256 is the PDF's."""
+        out, side = fx.out(), Path(f"{fx.out()}.forms.json")
+        if out.exists() and side.exists():
+            self.assertEqual(json.loads(side.read_text(encoding="utf-8"))["pdf_sha256"], sha(out))
+
+    def test_sidecar_and_restore_both_failing_never_leaves_a_new_pdf_with_the_old_sidecar(self):
+        fx = self.fixture("flat")
+        self.build(fx)
+        first_pdf = fx.out().read_bytes()
+        first_sidecar = Path(f"{fx.out()}.forms.json").read_bytes()
+        self.rewrite_fill(fx, member_name="Never")
+        out = os.path.realpath(str(fx.out()))
+        side = os.path.realpath(f"{fx.out()}.forms.json")
+        # the 1st replace onto <out> is the promote, the 2nd is the rollback
+        with self.replace_failing_on({side: 1, out: 2}):
+            result = self.api(fx)
+        self.assertFalse(result.written)
+        self.assertIn("E_WRITE", [f.code for f in result.report.findings])
+        self.assertNoMismatchedPair(fx)
+        self.assertFalse(fx.out().exists())
+        # the previous pair survives, whole, as .bak
+        self.assertEqual(Path(f"{fx.out()}.bak").read_bytes(), first_pdf)
+        self.assertEqual(Path(f"{fx.out()}.bak.forms.json").read_bytes(), first_sidecar)
+        self.assertEqual([n for n in os.listdir(fx.root) if "tmp" in n or "restore" in n], [])
+
+    def test_failure_staging_the_backup_leaves_the_previous_pair_untouched(self):
+        fx = self.fixture("flat")
+        self.build(fx)
+        pdf_before, side_before = fx.out().read_bytes(), Path(f"{fx.out()}.forms.json").read_bytes()
+        self.rewrite_fill(fx, member_name="Never")
+        from forms import build as build_mod
+
+        real, calls = build_mod._private_temp, []
+
+        def flaky(out):  # 1st call allocates the temp PDF; 2nd stages the restore copy
+            calls.append(out)
+            if len(calls) == 2:
+                raise OSError("injected")
+            return real(out)
+
+        with mock.patch.object(build_mod, "_private_temp", side_effect=flaky):
+            result = self.api(fx)
+        self.assertFalse(result.written)
+        self.assertIn("E_WRITE", [f.code for f in result.report.findings])
+        self.assertEqual(fx.out().read_bytes(), pdf_before)
+        self.assertEqual(Path(f"{fx.out()}.forms.json").read_bytes(), side_before)
+        self.assertEqual([n for n in os.listdir(fx.root) if "tmp" in n or "restore" in n], [])
+
+    def test_a_stale_bak_sidecar_does_not_outlive_a_previous_pair_that_had_none(self):
+        fx = self.fixture("flat")
+        self.build(fx)
+        os.remove(f"{fx.out()}.forms.json")  # the previous output has no sidecar
+        stale = Path(f"{fx.out()}.bak.forms.json")
+        stale.write_text("{}", encoding="utf-8")  # left by some earlier generation
+        self.rewrite_fill(fx, member_name="Second")
+        self.assertTrue(self.api(fx).written)
+        self.assertFalse(stale.exists())
+
     def test_write_failure_through_the_cli_reports_e_write_and_exits_one(self):
         fx = self.fixture("flat")
         side = os.path.realpath(f"{fx.out()}.forms.json")

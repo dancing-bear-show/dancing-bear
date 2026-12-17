@@ -162,9 +162,9 @@ def _sidecar(
     )
 
 
-def _remove(*paths: str) -> None:
+def _remove(*paths: str | None) -> None:
     for path in paths:
-        if os.path.lexists(path):  # lexists: a dangling symlink is removed, not followed
+        if path and os.path.lexists(path):  # lexists: a dangling symlink is removed, not followed
             os.remove(path)
 
 
@@ -189,31 +189,75 @@ def _flatten_form(
     return doc
 
 
+def _stage_backup(p: _Paths) -> str:
+    """Copy the previous pair to .bak and stage a restore copy; returns the restore path.
+
+    Everything here runs before ``<out>`` is touched, so a failure leaves the
+    previous pair as it was. The stale ``.bak`` sidecar is dropped first so it
+    can never sit next to a newer ``.bak`` PDF.
+    """
+    _remove(p.bak_sc)
+    _copy_private(p.out, p.bak)
+    if os.path.exists(p.out_sc):
+        shutil.copyfile(p.out_sc, p.bak_sc)
+    restore = _private_temp(p.out)
+    try:
+        _copy_private(p.bak, restore)
+    except OSError:
+        _remove(restore)
+        raise
+    return restore
+
+
+def _remove_quietly(*paths: str) -> None:
+    for path in paths:
+        try:
+            _remove(path)
+        except OSError:  # nosec B110 - best effort inside a failure path; E_WRITE is reported
+            pass
+
+
+def _rollback(p: _Paths, restore: str | None) -> bool:
+    """Undo a promoted PDF after the sidecar replace failed; True when a consistent pair remains.
+
+    With a previous output the staged copy is renamed back (one os.replace, no
+    copying while failing). With none the new PDF is removed. If that also
+    fails, drop both halves so no new PDF stays paired with an old sidecar: the
+    previous pair is then only in ``.bak`` and E_WRITE says so.
+    """
+    try:
+        if restore is not None:
+            os.replace(restore, p.out)
+        else:
+            _remove(p.out)
+        return True
+    except OSError:
+        _remove_quietly(p.out, p.out_sc)  # no mismatched pair, whatever else fails
+        return False
+
+
 def _promote(report: Report, p: _Paths) -> tuple[bool, str | None]:
-    """Copy the previous pair to .bak, then replace PDF and sidecar."""
+    """Copy the previous pair to .bak, then replace PDF and sidecar (spec.md E.build step 9)."""
     had_previous = os.path.exists(p.out)
     backup: str | None = None
+    restore: str | None = None
     try:
         if had_previous:
-            _copy_private(p.out, p.bak)
-            if os.path.exists(p.out_sc):
-                shutil.copyfile(p.out_sc, p.bak_sc)
+            restore = _stage_backup(p)
             backup = p.bak
         os.replace(p.tmp, p.out)
     except OSError:
+        _remove(restore)
         report.add("error", "E_WRITE", "", stage="pdf")
         return False, backup
     try:
         os.replace(p.tmp_sc, p.out_sc)
     except OSError:
-        if had_previous:
-            restore = f"{p.out}.restore-{os.getpid()}"
-            _copy_private(p.bak, restore)
-            os.replace(restore, p.out)
-        else:
-            _remove(p.out)
-        report.add("error", "E_WRITE", "", stage="sidecar")
+        restored = _rollback(p, restore)
+        _remove(restore)
+        report.add("error", "E_WRITE", "", stage="sidecar" if restored else "sidecar and rollback")
         return False, backup
+    _remove(restore)
     return True, backup
 
 

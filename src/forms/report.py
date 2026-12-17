@@ -55,7 +55,7 @@ MESSAGES: dict[str, str] = {
     "I_POST_FLATTENED": "flattened output; widget checks skipped",
     # build
     "W_XFA_DROPPED": "removed /XFA from the AcroForm and set NeedAppearances",
-    "E_WRITE": "could not promote the {stage}; previous pair kept or restored",
+    "E_WRITE": "could not promote the {stage}; previous pair kept or restored, else only in <out>.bak",
 }
 
 # Warnings that --strict does not promote (build corrects the condition itself).
