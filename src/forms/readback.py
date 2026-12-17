@@ -151,14 +151,19 @@ def _check_planned(
         _check_write(report, planned, values[planned.info.xref], font)
 
 
-def _check_unmapped(report: Report, unmapped: list[FieldInfo], values: dict[int, str]) -> None:
-    """Widgets the spec does not map must still be empty in the output."""
+def _check_unmapped(
+    report: Report,
+    unmapped: list[FieldInfo],
+    values: dict[int, str],
+    template_values: dict[int, str],
+) -> None:
+    """Widgets the spec does not map must hold what the blank template holds (a default stays)."""
     for info in unmapped:
         actual = values.get(info.xref)
         if actual is None:
             continue
         empty = actual == "Off" if info.type in _BUTTONS else actual == ""
-        if not empty:
+        if not empty and actual != template_values.get(info.xref):
             report.add("error", "E_STALE_VALUE", info.name, pdf=info.name)
 
 
@@ -180,7 +185,8 @@ def _check_widgets(
     values = read_field_values(out, planned_infos + resolution.unmapped)
     sizes = _out_font_sizes(out)
     _check_planned(report, plan.writes, values, sizes)
-    _check_unmapped(report, resolution.unmapped, values)
+    template_values = read_field_values(tdoc, resolution.unmapped)
+    _check_unmapped(report, resolution.unmapped, values, template_values)
     report.checked += len(plan.writes) + len(resolution.unmapped)
 
 

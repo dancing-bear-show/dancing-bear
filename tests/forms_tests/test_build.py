@@ -25,6 +25,7 @@ from tests.forms_tests.fixtures import (
     Fixture,
     FormsCase,
     make_attachment,
+    mutated_copy,
     patch_used,
     read_widgets,
     rewrite_template,
@@ -275,6 +276,43 @@ class TestPrefilledTemplate(BuildCase):
         for name in FLAT_UNUSED_SLOT_FIELDS:
             self.assertEqual(values[name], "", name)
         self.assertEqual(widget_near_word(fx.out(), "Agree").state, "Off")
+
+
+class TestTemplateDefaultInUnmappedField(BuildCase):
+    """A default /V the template ships in a field the spec leaves alone is not a stale value."""
+
+    def unmapped_default_fixture(self) -> Fixture:
+        fx = self.fixture("flat")
+        xref = widget_xref(fx.pdf, "signature")
+        rewrite_template(fx, lambda doc: doc.xref_set_key(xref, "V", "(Default)"))
+        text = fx.spec.read_text(encoding="utf-8").replace("  - signature\n", "")
+        fx.spec.write_text(text, encoding="utf-8")  # signature is now unmapped, not ignored
+        return fx
+
+    def validate_out(self, fx: Fixture, pdf: Path):
+        return run_forms(
+            "validate", str(fx.fill), str(pdf), "--spec", str(fx.spec), "--format", "json"
+        )
+
+    def test_the_template_default_passes_post_and_is_kept(self):
+        """Neuter: the template_values comparison in readback._check_unmapped."""
+        fx = self.unmapped_default_fixture()
+        result = self.build(fx)
+        self.assertEqual(result.rc, 0, result.out)
+        self.assertNotIn("E_STALE_VALUE", result.codes())
+        self.assertEqual(text_values(fx.out())["signature"], "Default")
+        self.assertNotIn("E_STALE_VALUE", self.validate_out(fx, fx.out()).codes())
+
+    def test_a_value_that_differs_from_the_template_default_is_still_stale(self):
+        fx = self.unmapped_default_fixture()
+        self.assertEqual(self.build(fx).rc, 0)
+        xref = widget_xref(fx.out(), "signature")
+        bad = mutated_copy(
+            fx.out(), fx.root / "changed.pdf", lambda d: d.xref_set_key(xref, "V", "(Changed)")
+        )
+        result = self.validate_out(fx, bad)
+        self.assertIn("E_STALE_VALUE", result.codes())
+        self.assertNotIn("Changed", result.out)
 
 
 class TestPromotion(BuildCase):
