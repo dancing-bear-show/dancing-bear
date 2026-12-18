@@ -78,6 +78,19 @@ class TestHeaderPanelUpdateSummary(unittest.TestCase):
             panel.update_summary(summary)
         self.assertIs(captured["s"], summary)
 
+    def test_update_summary_renderer_error_propagates_without_update(self):
+        panel = HeaderPanel()
+        with (
+            patch("telemetry.tui._widgets.HeaderPanel.update") as mock_update,
+            patch(
+                "telemetry.tui._renderers._render_header_text",
+                side_effect=ValueError("bad summary"),
+            ),
+        ):
+            with self.assertRaisesRegex(ValueError, "bad summary"):
+                panel.update_summary(_make_summary())
+        mock_update.assert_not_called()
+
     def test_update_summary_happy_path_does_not_raise(self):
         panel = HeaderPanel()
         summary = _make_summary()
@@ -178,6 +191,10 @@ class TestFooterInfoUpdateInfo(unittest.TestCase):
     def test_short_session_id_not_over_truncated(self):
         result = self._call(session_id="abc123")
         self.assertIn("abc123", result)
+
+    def test_update_info_empty_session_id_renders_blank_id(self):
+        result = self._call(session_id="")
+        self.assertEqual(result[: len("Session:   Events: 42")], "Session:   Events: 42")
 
 
 # ---------------------------------------------------------------------------
