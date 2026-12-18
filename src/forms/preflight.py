@@ -95,11 +95,12 @@ def _line_fits(text: str, width: float, font: float) -> bool:
     return text_width(text, font) <= width - 2 * PADDING
 
 
-def max_fitting_len(field: FieldSpec, width: float) -> int:
+def max_fitting_len(field: FieldSpec, width: float, limit: int | None = None) -> int:
     """Largest max_len whose worst-case text fits a ``width`` pt widget at ``field.font``.
 
     Uses the same worst-case text and fit test as the E_OVERFLOW check; 0 when
-    even one character does not fit.
+    even one character does not fit. ``limit`` is the widget's own /MaxLen,
+    which caps the result: build refuses any value longer than it.
     """
 
     def fits_n(n: int) -> bool:
@@ -111,7 +112,7 @@ def max_fitting_len(field: FieldSpec, width: float) -> int:
         n -= 1
     while fits_n(n + 1):
         n += 1
-    return n
+    return n if limit is None else min(n, limit)
 
 
 def _worst_fits(item: Resolved, worst: list[tuple[str | None, str]]) -> bool:
@@ -122,6 +123,8 @@ def _worst_fits(item: Resolved, worst: list[tuple[str | None, str]]) -> bool:
     if field.kind == "comb":
         cell = item.info.width / (field.length or 1)
         return all(text_width(ch, field.font) <= cell for ch in set(text or "W"))
+    if item.info.max_len is not None and len(text) > item.info.max_len:
+        return False
     return _line_fits(text, item.info.width, field.font)
 
 
@@ -139,7 +142,7 @@ def _report_overflow(report: Report, item: Resolved) -> None:
     field = item.expanded.field
     extra = {}
     if field.kind == "text":
-        extra["fit"] = max_fitting_len(field, item.info.width)
+        extra["fit"] = max_fitting_len(field, item.info.width, item.info.max_len)
     report.add(
         "error",
         "E_OVERFLOW",

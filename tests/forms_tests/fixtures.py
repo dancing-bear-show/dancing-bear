@@ -840,6 +840,19 @@ def rewrite_template(fx: Fixture, mutate: Any) -> None:
     fx.spec.write_text(text.replace(old, new), encoding="utf-8")
 
 
+def cap_text_maxlen(name: str, limit: int) -> Any:
+    """``mutate(doc)`` that gives the text widget ``name`` a /MaxLen of ``limit``."""
+
+    def mutate(doc: Any) -> None:
+        # widget.update() leaves /MaxLen unwritten on a non-comb field, so set the key.
+        for page in doc:
+            for widget in page.widgets():
+                if widget.field_name == name:
+                    doc.xref_set_key(widget.xref, "MaxLen", str(limit))
+
+    return mutate
+
+
 def copy_pair(src: str | Path, dst: str | Path) -> Path:
     """Copy a PDF together with its ``.forms.json`` sidecar."""
     import shutil

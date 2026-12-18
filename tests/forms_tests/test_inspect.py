@@ -15,6 +15,8 @@ from forms.spec import FormSpec, dump_spec, parse_spec
 from tests.forms_tests.fixtures import (
     FIXTURE_NAMES,
     FormsCase,
+    cap_text_maxlen,
+    rewrite_template,
     run_forms,
     sentinel,
     widget_xref,
@@ -230,6 +232,17 @@ class TestStarterSpec(FormsCase):
         self.assertEqual((by_pdf["certNumber"].kind, by_pdf["certNumber"].length), ("comb", 8))
         self.assertEqual(by_pdf["7.agree"].kind, "checkbox")
         self.assertEqual(by_pdf["2.relationship"].kind, "choice")
+
+    def test_starter_max_len_never_exceeds_the_widget_maxlen(self):
+        """lastName is 300 pt wide, so the fit alone allows far more than 12."""
+        fx = self.fixture("flat")
+        wide = starter_spec(list_fields(fx.pdf), str(fx.pdf), "0" * 64, "s")
+        by_pdf = {f.pdf: f for f in wide.fields.values()}
+        self.assertGreater(by_pdf["lastName"].max_len, 12)
+        rewrite_template(fx, cap_text_maxlen("lastName", 12))
+        capped = starter_spec(list_fields(fx.pdf), str(fx.pdf), "0" * 64, "s")
+        by_pdf = {f.pdf: f for f in capped.fields.values()}
+        self.assertEqual(by_pdf["lastName"].max_len, 12)
 
     def test_template_sha_is_filled_in(self):
         fx = self.fixture("comb")

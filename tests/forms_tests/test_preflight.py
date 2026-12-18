@@ -11,6 +11,8 @@ from forms.spec import parse_spec
 from tests.forms_tests.fixtures import (
     Fixture,
     FormsCase,
+    cap_text_maxlen,
+    rewrite_template,
     run_forms,
     swap,
     template_sha256,
@@ -200,11 +202,12 @@ class TestOverflow(PreflightCase):
 
 
 class TestOverflowFit(PreflightCase):
-    def overflow(self, max_len: int):
+    def overflow(self, max_len: int, fx: Fixture | None = None):
         report = self.run_pre(
+            fx=fx,
             edit=lambda t: swap(
                 t, "required: true, max_len: 30", f"required: true, max_len: {max_len}"
-            )
+            ),
         )
         return [f for f in report.findings if f.code == "E_OVERFLOW"]
 
@@ -219,6 +222,15 @@ class TestOverflowFit(PreflightCase):
         fit = dict(finding.params)["fit"]
         self.assertEqual(self.overflow(fit), [])
         self.assertEqual(len(self.overflow(fit + 1)), 1)
+
+    def test_spec_max_len_above_the_widget_maxlen_overflows(self):
+        """Build refuses a value longer than /MaxLen, so preflight must too; fit names the cap."""
+        fx = self.fixture("flat")
+        self.assertEqual(self.overflow(13, fx), [])
+        rewrite_template(fx, cap_text_maxlen("lastName", 12))
+        (finding,) = self.overflow(13, fx)
+        self.assertEqual(dict(finding.params)["fit"], 12)
+        self.assertEqual(self.overflow(12, fx), [])
 
     def test_message_carries_the_length_never_the_worst_case_value(self):
         (finding,) = self.overflow(60)
