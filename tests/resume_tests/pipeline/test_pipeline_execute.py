@@ -30,6 +30,13 @@ class TestExecute(unittest.TestCase):
         self.assertIsInstance(result, Resume)
         self.assertIsNot(result, pipeline._data)
 
+    def test_execute_rejects_non_dict_interior_with_type_error(self):
+        """A filter that leaves a non-dict interior surfaces as TypeError from Resume.from_dict."""
+        pipeline = FilterPipeline(Resume.from_dict({"name": "John"}))
+        pipeline._data = ["not", "a", "dict"]
+        with self.assertRaisesRegex(TypeError, "Resume.from_dict requires a dict"):
+            pipeline.execute()
+
 
 class TestExtractMatchedKeywords(unittest.TestCase):
     """Tests for _extract_matched_keywords helper."""
@@ -138,6 +145,13 @@ class TestCreatePipeline(unittest.TestCase):
         result = create_pipeline(Resume.from_dict(raw))
         self.assertEqual(result._data, raw)
 
+    def test_create_pipeline_execute_rejects_non_dict_filter_output(self):
+        """A pipeline from the factory raises TypeError on execute if the interior is not a dict."""
+        pipeline = create_pipeline(Resume.from_dict({"name": "John"}))
+        pipeline._data = "garbage"
+        with self.assertRaisesRegex(TypeError, "got str"):
+            pipeline.execute()
+
 
 class TestApplyFiltersFromArgs(unittest.TestCase):
     """Tests for apply_filters_from_args convenience function."""
@@ -200,6 +214,38 @@ class TestApplyFiltersFromArgs(unittest.TestCase):
         )
 
         mock_filter.assert_called_once()
+
+    @patch("resume.pipeline.read_yaml_or_json")
+    def test_apply_filters_from_args_missing_skills_alignment_raises(self, mock_read):
+        """A missing skills alignment file propagates FileNotFoundError."""
+        mock_read.side_effect = FileNotFoundError("/missing.json")
+
+        with self.assertRaises(FileNotFoundError):
+            apply_filters_from_args(
+                Resume.from_dict({"skills": ["Python"]}),
+                config=FilterConfig(filter_skills_alignment="/missing.json"),
+            )
+
+    @patch("resume.pipeline.read_yaml_or_json")
+    def test_apply_filters_from_args_missing_exp_alignment_raises(self, mock_read):
+        """A missing experience alignment file propagates FileNotFoundError."""
+        mock_read.side_effect = FileNotFoundError("/missing.json")
+
+        with self.assertRaises(FileNotFoundError):
+            apply_filters_from_args(
+                Resume.from_dict({"experience": []}),
+                config=FilterConfig(filter_exp_alignment="/missing.json"),
+            )
+
+    @patch("resume.pipeline.filter_by_min_priority")
+    def test_apply_filters_from_args_non_dict_filter_result_raises_type_error(self, mock_filter):
+        """A filter returning a non-dict makes the final execute raise TypeError."""
+        mock_filter.return_value = ["bad"]
+
+        with self.assertRaisesRegex(TypeError, "Resume.from_dict requires a dict"):
+            apply_filters_from_args(
+                Resume.from_dict({"name": "John"}), config=FilterConfig(min_priority=0.5)
+            )
 
 
 if __name__ == "__main__":
