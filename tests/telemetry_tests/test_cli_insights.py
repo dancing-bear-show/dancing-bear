@@ -313,28 +313,20 @@ class TestRegistration(unittest.TestCase):
         self.assertEqual(by_choices["compare"], ["period", "model"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestDefaultRulesLocation(_CliCase):
     """Without --rules the rules come from ``~/.telemetry-transcripts/rules.yaml``.
 
     ``Path.home`` is redirected to a temp dir so the real home is never read.
     """
 
-    def blame_avoidable_by_tool(self) -> dict[str, int]:
+    def test_no_rules_file_at_default_location_uses_default_rules(self):
         self.write_usage()
         with tempfile.TemporaryDirectory() as home:
-            self.fake_home = Path(home)
-            with mock.patch.object(Path, "home", return_value=self.fake_home):
+            with mock.patch.object(Path, "home", return_value=Path(home)):
                 rows = self.run_json(["blame"], with_rules=False)
-        return {r["key"]: r["avoidable_calls"] for r in rows}
-
-    def test_no_rules_file_at_default_location_uses_default_rules(self):
-        avoidable = self.blame_avoidable_by_tool()
+            self.assertFalse((Path(home) / ".telemetry-transcripts").exists())
+        avoidable = {r["key"]: r["avoidable_calls"] for r in rows}
         self.assertEqual(avoidable, {"Bash": 3, "Read": 0})
-        self.assertFalse((self.fake_home / ".telemetry-transcripts").exists())
 
     def test_default_location_rules_file_is_honoured(self):
         self.write_usage()
@@ -348,10 +340,25 @@ class TestDefaultRulesLocation(_CliCase):
         avoidable = {r["key"]: r["avoidable_calls"] for r in rows}
         self.assertEqual(avoidable, {"Bash": 1, "Read": 0})
 
-    def test_tips_without_rules_reads_default_location(self):
+    def tip_reasons(self, override: dict | None) -> list[str]:
         self.write_usage()
         with tempfile.TemporaryDirectory() as home:
+            if override is not None:
+                rules_dir = Path(home) / ".telemetry-transcripts"
+                rules_dir.mkdir()
+                (rules_dir / "rules.yaml").write_text(yaml.safe_dump(override))
             with mock.patch.object(Path, "home", return_value=Path(home)):
                 rc, out, err = self.run_cli(["tips", "--format", "json"], with_rules=False)
         self.assertEqual(rc, 0, msg=err)
-        self.assertIsInstance(json.loads(out), list)
+        return [t["waste_reason"] for t in json.loads(out)]
+
+    def test_tips_without_rules_file_use_default_rules(self):
+        self.assertIn("bash-as-grep", self.tip_reasons(None))
+
+    def test_tips_honour_default_location_rules_file(self):
+        override = {"avoidable": {"bash-as-grep": {"enabled": False}}}
+        self.assertNotIn("bash-as-grep", self.tip_reasons(override))
+
+
+if __name__ == "__main__":
+    unittest.main()

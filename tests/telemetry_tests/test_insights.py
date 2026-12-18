@@ -18,6 +18,7 @@ from telemetry.insights import (
     BlameRow,
     CompareRow,
     TipRow,
+    _keys_by_workflow,
     annotate_sessions,
     blame_rows,
     compare_rows,
@@ -194,6 +195,15 @@ class TestWorkflowName(unittest.TestCase):
         rows = blame_rows([session([first, broken, after])], BASH_RULES, "workflow", SINCE)
         self.assertEqual(by_key(rows)["alpha"].calls, 1)
         self.assertEqual(by_key(rows)[MISSING_KEY].calls, 2)
+
+    def test_workflow_call_with_unknown_target_does_not_inherit_previous_label(self):
+        events = [
+            tool_evt("Bash", {"command": "./bin/workflow run workflows/alpha.yaml"}),
+            tool_evt("Bash", {"command": "./bin/workflow run $WF"}),
+            tool_evt("Bash", {"command": "ls"}),
+        ]
+        keyed = _keys_by_workflow(session(events), SINCE)
+        self.assertEqual([k for k, _ in keyed], ["alpha", MISSING_KEY, MISSING_KEY])
 
     def test_unparseable_unrelated_command_keeps_previous_label(self):
         first = tool_evt("Bash", {"command": "./bin/workflow run workflows/alpha.yaml"})

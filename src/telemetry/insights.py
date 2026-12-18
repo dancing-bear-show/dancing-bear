@@ -256,14 +256,14 @@ def workflow_name(evt: SessionEvent) -> str | None:
     return Path(target).stem if target else None
 
 
-def _unparseable_workflow_call(evt: SessionEvent) -> bool:
-    """True when a tool_use plausibly calls a workflow but its text cannot be tokenised."""
+def _is_workflow_call(evt: SessionEvent) -> bool:
+    """True when a tool_use plausibly invokes a workflow, whether or not its target resolves."""
     source = _label_source(evt)
     if source is None:
         return False
     finder, text = source
     pattern = _SKILL_CALL if finder is _skill_workflow else _BASH_CALL
-    return bool(pattern.search(text)) and _split_words(text) is None
+    return bool(pattern.search(text))
 
 
 def repo_key(project_path: str) -> str:
@@ -288,16 +288,14 @@ def _keys_by_repo(session: BilledSession, since: datetime) -> _KeyedEvents:
 def _keys_by_workflow(session: BilledSession, since: datetime) -> _KeyedEvents:
     """Attribute each tool_use to the latest workflow named at or before it.
 
-    A workflow call whose text cannot be tokenised ends the previous label
-    rather than inheriting it: its true workflow is unknown.
+    A workflow call whose label does not resolve (unparseable text or an
+    unknown target such as ``$WF``) ends the previous label rather than
+    inheriting it: its true workflow is unknown.
     """
     active = MISSING_KEY
     labels: dict[int, str] = {}
     for e in session.events:
-        if _unparseable_workflow_call(e):
-            active = MISSING_KEY
-        else:
-            active = workflow_name(e) or active
+        active = workflow_name(e) or (MISSING_KEY if _is_workflow_call(e) else active)
         labels[id(e)] = active
     return [(labels.get(id(e), MISSING_KEY), e) for e in _window_tools(session, since)]
 
