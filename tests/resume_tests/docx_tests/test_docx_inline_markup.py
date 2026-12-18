@@ -344,3 +344,84 @@ class TestChromeIgnoresMarkup(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@mock_docx_modules
+class TestMalformedAndEmptyInputs(unittest.TestCase):
+    """Degenerate input renders nothing or literal text instead of failing."""
+
+    def _render(self, renderer_class, candidate: dict):
+        from tests.fakes.docx import FakeDocument
+
+        doc = FakeDocument()
+        lines = renderer_class(doc).render(Resume.from_dict(candidate), None)
+        return lines, doc
+
+    def test_bullet_renderer_unterminated_bold_markup_stays_literal(self):
+        from resume.docx_bullets import BulletRenderer
+
+        renderer, doc = make_fake_renderer(BulletRenderer)
+        renderer.add_bullet_line("Led **the team", glyph="•")
+        self.assertEqual(
+            runs_of(doc.paragraphs[0]),
+            [("• ", False, False), ("Led **the team", False, False)],
+        )
+
+    def test_bullet_renderer_named_bullet_without_description_emits_only_bold_name(self):
+        from resume.docx_bullets import BulletRenderer
+
+        renderer, doc = make_fake_renderer(BulletRenderer)
+        renderer.add_named_bullet("**Name**", "")
+        self.assertEqual(
+            runs_of(doc.paragraphs[0]),
+            [("• ", False, False), ("Name", True, False)],
+        )
+
+    def test_bullet_renderer_resolve_glyph_ignores_non_dict_bullets_config(self):
+        from resume.docx_bullets import BulletRenderer
+
+        renderer, _ = make_fake_renderer(BulletRenderer)
+        self.assertEqual(renderer.resolve_glyph({"bullets": "yes"}), "•")
+        self.assertEqual(renderer.resolve_glyph({"bullets": {"glyph": ""}}), "•")
+
+    def test_interests_blank_entries_render_nothing(self):
+        from resume.docx_sections_simple import InterestsSectionRenderer
+
+        lines, doc = self._render(InterestsSectionRenderer, {"interests": ["  ", ""]})
+        self.assertEqual((lines, len(doc.paragraphs)), ([], 0))
+
+    def test_teaching_empty_list_renders_nothing(self):
+        from resume.docx_sections_simple import TeachingSectionRenderer
+
+        lines, doc = self._render(TeachingSectionRenderer, {"teaching": []})
+        self.assertEqual((lines, len(doc.paragraphs)), ([], 0))
+
+    def test_languages_entry_without_name_is_skipped(self):
+        from resume.docx_sections_simple import LanguagesSectionRenderer
+
+        lines, doc = self._render(LanguagesSectionRenderer, {"languages": [{"level": "native"}]})
+        self.assertEqual((lines, len(doc.paragraphs)), ([], 0))
+
+    def test_coursework_entry_with_empty_name_is_skipped(self):
+        from resume.docx_sections_simple import CourseworkSectionRenderer
+
+        lines, doc = self._render(CourseworkSectionRenderer, {"coursework": [{"name": ""}]})
+        self.assertEqual((lines, len(doc.paragraphs)), ([], 0))
+
+    def test_certifications_empty_name_is_skipped_but_valid_entry_kept(self):
+        from resume.docx_sections_simple import CertificationsSectionRenderer
+
+        lines, doc = self._render(
+            CertificationsSectionRenderer,
+            {"certifications": [{"name": "CKA", "year": 2021}, {"name": ""}]},
+        )
+        self.assertEqual((lines, len(doc.paragraphs)), (["CKA — 2021"], 1))
+
+    def test_presentations_empty_entries_skipped_and_link_only_entry_kept(self):
+        from resume.docx_sections_simple import PresentationsSectionRenderer
+
+        lines, doc = self._render(
+            PresentationsSectionRenderer,
+            {"presentations": [{}, "  ", {"link": "example.com/x"}]},
+        )
+        self.assertEqual((lines, len(doc.paragraphs)), (["example.com/x"], 1))
