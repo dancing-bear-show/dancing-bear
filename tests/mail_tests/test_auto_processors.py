@@ -184,6 +184,22 @@ class TestClassifyLowInterest(unittest.TestCase):
         self.assertEqual(result["from"], "sender@example.com")
         self.assertEqual(result["subject"], "Promo inside")
 
+    def test_classify_low_interest_empty_message_returns_none(self):
+        self.assertIsNone(classify_low_interest({}))
+
+    def test_classify_low_interest_null_label_ids_returns_none(self):
+        msg = {"labelIds": None, "payload": {"headers": [{"name": "From", "value": "friend@example.com"}]}}
+        self.assertIsNone(classify_low_interest(msg))
+
+    def test_classify_low_interest_null_label_ids_still_classifies_by_header(self):
+        msg = {
+            "labelIds": None,
+            "payload": {"headers": [{"name": "Precedence", "value": "bulk"}]},
+        }
+        result = classify_low_interest(msg)
+        self.assertEqual(result["reasons"], ["bulk"])
+        self.assertEqual(result["ts"], 0)
+
 
 class TestIsProtected(unittest.TestCase):
     """Tests for is_protected_sender."""
