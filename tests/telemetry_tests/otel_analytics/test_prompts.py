@@ -247,6 +247,28 @@ class TestProcessApiRequestPrompts(unittest.TestCase):
         _process_api_request(_make_api_request_event(), acc)
         self.assertIsNotNone(acc.first_ts)
 
+    def test_process_api_request_non_numeric_tokens_counted_as_zero(self):
+        acc = _PromptAccumulator()
+        event = _make_event(
+            "api_request",
+            [
+                _attr("model", "claude-sonnet-4-6"),
+                _attr("input_tokens", "abc"),
+                _attr("output_tokens", "n/a"),
+                _attr("cache_creation_input_tokens", "x"),
+            ],
+        )
+        _process_api_request(event, acc)
+        self.assertEqual(
+            (acc.api_calls, acc.input_tokens, acc.output_tokens, acc.cache_creation_tokens, acc.cost),
+            (1, 0, 0, 0, 0.0),
+        )
+
+    def test_process_api_request_missing_token_attrs_adds_no_tokens_or_cost(self):
+        acc = _PromptAccumulator()
+        _process_api_request(_make_event("api_request", [_attr("model", "claude-haiku-4-5")]), acc)
+        self.assertEqual((acc.api_calls, acc.input_tokens, acc.output_tokens, acc.cost), (1, 0, 0, 0.0))
+
 
 # ---------------------------------------------------------------------------
 # _process_tool_result (prompts version)
