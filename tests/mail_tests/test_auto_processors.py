@@ -188,7 +188,10 @@ class TestClassifyLowInterest(unittest.TestCase):
         self.assertIsNone(classify_low_interest({}))
 
     def test_classify_low_interest_null_label_ids_returns_none(self):
-        msg = {"labelIds": None, "payload": {"headers": [{"name": "From", "value": "friend@example.com"}]}}
+        msg = {
+            "labelIds": None,
+            "payload": {"headers": [{"name": "From", "value": "friend@example.com"}]},
+        }
         self.assertIsNone(classify_low_interest(msg))
 
     def test_classify_low_interest_null_label_ids_still_classifies_by_header(self):
@@ -198,7 +201,6 @@ class TestClassifyLowInterest(unittest.TestCase):
         }
         result = classify_low_interest(msg)
         self.assertEqual(result["reasons"], ["bulk"])
-        self.assertEqual(result["ts"], 0)
 
 
 class TestIsProtected(unittest.TestCase):

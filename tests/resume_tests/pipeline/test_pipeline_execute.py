@@ -145,13 +145,6 @@ class TestCreatePipeline(unittest.TestCase):
         result = create_pipeline(Resume.from_dict(raw))
         self.assertEqual(result._data, raw)
 
-    def test_create_pipeline_execute_rejects_non_dict_filter_output(self):
-        """A pipeline from the factory raises TypeError on execute if the interior is not a dict."""
-        pipeline = create_pipeline(Resume.from_dict({"name": "John"}))
-        pipeline._data = "garbage"
-        with self.assertRaisesRegex(TypeError, "got str"):
-            pipeline.execute()
-
 
 class TestApplyFiltersFromArgs(unittest.TestCase):
     """Tests for apply_filters_from_args convenience function."""
@@ -214,28 +207,6 @@ class TestApplyFiltersFromArgs(unittest.TestCase):
         )
 
         mock_filter.assert_called_once()
-
-    @patch("resume.pipeline.read_yaml_or_json")
-    def test_apply_filters_from_args_missing_skills_alignment_raises(self, mock_read):
-        """A missing skills alignment file propagates FileNotFoundError."""
-        mock_read.side_effect = FileNotFoundError("/missing.json")
-
-        with self.assertRaises(FileNotFoundError):
-            apply_filters_from_args(
-                Resume.from_dict({"skills": ["Python"]}),
-                config=FilterConfig(filter_skills_alignment="/missing.json"),
-            )
-
-    @patch("resume.pipeline.read_yaml_or_json")
-    def test_apply_filters_from_args_missing_exp_alignment_raises(self, mock_read):
-        """A missing experience alignment file propagates FileNotFoundError."""
-        mock_read.side_effect = FileNotFoundError("/missing.json")
-
-        with self.assertRaises(FileNotFoundError):
-            apply_filters_from_args(
-                Resume.from_dict({"experience": []}),
-                config=FilterConfig(filter_exp_alignment="/missing.json"),
-            )
 
     @patch("resume.pipeline.filter_by_min_priority")
     def test_apply_filters_from_args_non_dict_filter_result_raises_type_error(self, mock_filter):

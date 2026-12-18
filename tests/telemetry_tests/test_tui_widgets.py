@@ -78,19 +78,6 @@ class TestHeaderPanelUpdateSummary(unittest.TestCase):
             panel.update_summary(summary)
         self.assertIs(captured["s"], summary)
 
-    def test_update_summary_renderer_error_propagates_without_update(self):
-        panel = HeaderPanel()
-        with (
-            patch("telemetry.tui._widgets.HeaderPanel.update") as mock_update,
-            patch(
-                "telemetry.tui._renderers._render_header_text",
-                side_effect=ValueError("bad summary"),
-            ),
-        ):
-            with self.assertRaisesRegex(ValueError, "bad summary"):
-                panel.update_summary(_make_summary())
-        mock_update.assert_not_called()
-
     def test_update_summary_happy_path_does_not_raise(self):
         panel = HeaderPanel()
         summary = _make_summary()

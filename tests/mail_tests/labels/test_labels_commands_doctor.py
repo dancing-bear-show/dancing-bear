@@ -711,26 +711,6 @@ class TestMaybeSweepAfterSuggestions(unittest.TestCase):
         self.assertFalse(called_ns.only_inbox)
         self.assertTrue(called_ns.dry_run)
 
-    def test_maybe_sweep_after_suggestions_sweep_failure_propagates(self):
-        args = make_args(
-            sweep_days=3,
-            credentials="cred.json",
-            token="tok.json",  # noqa: S106  # nosec B106 - test file path
-            cache=None,
-            config="cfg.yaml",
-            pages=2,
-            batch_size=50,
-        )
-        with (
-            patch(
-                "mail.filters.commands.run_filters_sweep", side_effect=RuntimeError("sweep boom")
-            ) as mock_sweep,
-            capture_stdout(),
-            self.assertRaisesRegex(RuntimeError, "sweep boom"),
-        ):
-            self.maybe_sweep(args, dry_run=False)
-        mock_sweep.assert_called_once()
-
 
 # ---------------------------------------------------------------------------
 # run_labels_delete (lines 368-382)

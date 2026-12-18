@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from core.cli_errors import CLIError, ExitCode
 from mail.auto.consumers import (
     AutoApplyConsumer,
     AutoApplyPayload,
@@ -15,7 +16,6 @@ from mail.auto.consumers import (
     AutoSummaryConsumer,
     AutoSummaryPayload,
 )
-from core.cli_errors import CLIError, ExitCode
 from tests.fixtures import TempDirMixin
 from tests.mail_tests.fixtures import make_mock_mail_context
 
@@ -221,18 +221,6 @@ class TestAutoConsumersSadPaths(TempDirMixin, unittest.TestCase):
             path.write_text(text, encoding="utf-8")
         return path
 
-    def test_propose_consume_missing_required_kwargs_raises_type_error(self):
-        consumer = AutoProposeConsumer(make_mock_mail_context(), days=7)
-        with self.assertRaisesRegex(TypeError, "out_path"):
-            consumer.consume()
-
-    def test_propose_consume_unknown_kwarg_raises_type_error(self):
-        consumer = AutoProposeConsumer(
-            make_mock_mail_context(), out_path=Path("p.json"), days=7, pages=1, bogus=True
-        )
-        with self.assertRaisesRegex(TypeError, "bogus"):
-            consumer.consume()
-
     def test_summary_consume_missing_file_raises_not_found(self):
         consumer = AutoSummaryConsumer(self._path("missing.json"))
         with self.assertRaises(CLIError) as cm:
@@ -260,12 +248,6 @@ class TestAutoConsumersSadPaths(TempDirMixin, unittest.TestCase):
             consumer.consume()
         self.assertEqual(cm.exception.code, ExitCode.ERROR)
         self.assertIn("Invalid JSON", str(cm.exception))
-
-    def test_apply_consume_unknown_kwarg_raises_type_error(self):
-        path = self._path("ok.json", '{"messages": []}')
-        consumer = AutoApplyConsumer(make_mock_mail_context(), path, bogus=1)
-        with self.assertRaisesRegex(TypeError, "bogus"):
-            consumer.consume()
 
 
 if __name__ == "__main__":

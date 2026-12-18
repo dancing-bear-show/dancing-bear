@@ -342,10 +342,6 @@ class TestChromeIgnoresMarkup(unittest.TestCase):
         self.assertIn("**Languages**", all_text(doc))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 @mock_docx_modules
 class TestMalformedAndEmptyInputs(unittest.TestCase):
     """Degenerate input renders nothing or literal text instead of failing."""
@@ -425,3 +421,7 @@ class TestMalformedAndEmptyInputs(unittest.TestCase):
             {"presentations": [{}, "  ", {"link": "example.com/x"}]},
         )
         self.assertEqual((lines, len(doc.paragraphs)), (["example.com/x"], 1))
+
+
+if __name__ == "__main__":
+    unittest.main()

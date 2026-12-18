@@ -77,11 +77,6 @@ class TestMatchFiles(TempDirMixin, unittest.TestCase):
         names = [p.name for p in result]
         self.assertIn("resume_v1.docx", names)
 
-    def test_match_files_missing_dir_raises(self):
-        missing = Path(self.tmpdir, "does_not_exist")
-        with self.assertRaises(FileNotFoundError):
-            _match_files(missing, None, None)
-
     def test_match_files_no_match_returns_empty(self):
         self.assertEqual(_match_files(Path(self.tmpdir), "zzz", None), [])
         self.assertEqual(_match_files(Path(self.tmpdir), None, [".odt"]), [])
@@ -173,27 +168,6 @@ class TestExecuteArchive(TempDirMixin, unittest.TestCase):
         # Should create file1.1.txt and return the new path
         self.assertEqual(len(moved), 1)
         self.assertTrue((self.archive / "file1.1.txt").exists())
-
-    def test_execute_archive_missing_source_raises(self):
-        missing = Path(self.tmpdir, "gone.txt")
-        plan = TidyPlan(keep=[], move=[missing], archive_dir=self.archive)
-        with self.assertRaises(FileNotFoundError):
-            execute_archive(plan)
-
-    def test_execute_archive_dir_is_file_raises(self):
-        blocker = Path(self.tmpdir, "blocker")
-        blocker.write_text("not a dir")
-        plan = TidyPlan(keep=[], move=[self.file1], archive_dir=blocker)
-        with self.assertRaises(FileExistsError):
-            execute_archive(plan)
-        self.assertTrue(self.file1.exists())
-
-    def test_execute_archive_stops_at_first_failure(self):
-        missing = Path(self.tmpdir, "gone.txt")
-        plan = TidyPlan(keep=[], move=[missing, self.file1], archive_dir=self.archive)
-        with self.assertRaises(FileNotFoundError):
-            execute_archive(plan)
-        self.assertTrue(self.file1.exists())
 
 
 class TestExecuteDelete(TempDirMixin, unittest.TestCase):

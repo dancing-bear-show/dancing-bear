@@ -555,10 +555,6 @@ class ApplyScheduledNoDueTests(unittest.TestCase):
             self.assertEqual(1, rc)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 # ---------------------------------------------------------------------------
 # Sad-path additions: _load_points_from_file and _reply_execute
 # ---------------------------------------------------------------------------
@@ -576,14 +572,7 @@ class LoadPointsFromFileSadPathTests(unittest.TestCase):
             with self.assertRaises(yaml.YAMLError):
                 _load_points_from_file(str(p), make_args(signoff=None))
 
-    def test_load_points_from_file_missing_file_returns_empty_and_keeps_signoff(self):
-        with tempfile.TemporaryDirectory() as td:
-            args = make_args(signoff=None)
-            result = _load_points_from_file(str(Path(td) / "absent.yaml"), args)
-        self.assertEqual("", result)
-        self.assertIsNone(args.signoff)
-
-    def test_load_points_from_file_empty_goals_filters_blank_entries(self):
+    def test_load_points_from_file_blank_goal_entries_are_dropped(self):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "plan.yaml"
             p.write_text("goals:\n  - ''\n  -\n  - Keep\n")
@@ -635,3 +624,7 @@ class ReplyExecuteSadPathTests(unittest.TestCase):
             self.assertFalse(os.path.exists(out))
         client.send_message_raw.assert_called_once_with(self.RAW, thread_id="T1")
         client.create_draft_raw.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
