@@ -366,6 +366,27 @@ class TestSignaturesSyncProcessor(unittest.TestCase):
         self.assertIsNotNone(result.payload.outlook_note_written)
 
 
+class TestSignaturesSyncProcessorErrors(unittest.TestCase):
+    """Sad-path tests for SignaturesSyncProcessor.process."""
+
+    def test_sync_process_returns_error_when_asset_dir_unwritable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            blocker = Path(tmp) / "blocker"
+            blocker.write_text("not a directory", encoding="utf-8")
+            payload = SignaturesSyncPayload(
+                context=FakeMailContext(gmail_client=FakeGmailClient()),
+                config={"signatures": {"default_html": "<p>Hi</p>"}},
+                dry_run=True,
+            )
+            with patch("mail.signatures.processors.output_dir", return_value=blocker):
+                result = SignaturesSyncProcessor().process(payload)
+
+        self.assertEqual(result.status, "error")
+        self.assertIsNone(result.payload)
+        self.assertEqual(result.diagnostics["code"], 1)
+        self.assertIn("blocker", result.diagnostics["error"])
+
+
 class TestSignaturesNormalizeProcessor(unittest.TestCase):
     """Tests for SignaturesNormalizeProcessor."""
 
