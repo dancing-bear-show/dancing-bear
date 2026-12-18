@@ -557,3 +557,81 @@ class ApplyScheduledNoDueTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------------
+# Sad-path additions: _load_points_from_file and _reply_execute
+# ---------------------------------------------------------------------------
+
+
+class LoadPointsFromFileSadPathTests(unittest.TestCase):
+    """Failure and edge inputs for _load_points_from_file."""
+
+    def test_load_points_from_file_malformed_yaml_raises_yaml_error(self):
+        import yaml
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "plan.yaml"
+            p.write_text("goals: [unclosed\n")
+            with self.assertRaises(yaml.YAMLError):
+                _load_points_from_file(str(p), make_args(signoff=None))
+
+    def test_load_points_from_file_missing_file_returns_empty_and_keeps_signoff(self):
+        with tempfile.TemporaryDirectory() as td:
+            args = make_args(signoff=None)
+            result = _load_points_from_file(str(Path(td) / "absent.yaml"), args)
+        self.assertEqual("", result)
+        self.assertIsNone(args.signoff)
+
+    def test_load_points_from_file_empty_goals_filters_blank_entries(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "plan.yaml"
+            p.write_text("goals:\n  - ''\n  -\n  - Keep\n")
+            result = _load_points_from_file(str(p), make_args(signoff=None))
+        self.assertEqual("- Keep", result)
+
+
+class ReplyExecuteSadPathTests(unittest.TestCase):
+    """Failure and edge inputs for _reply_execute."""
+
+    RAW = b"From: a@b\nTo: c@d\n\nHi"
+
+    def test_reply_execute_send_failure_propagates_and_prints_nothing(self):
+        client = MagicMock()
+        client.send_message_raw.side_effect = RuntimeError("send failed")
+        args = make_args(apply=True, create_draft=False, draft_out=None)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            with self.assertRaisesRegex(RuntimeError, "send failed"):
+                _reply_execute(args, client, self.RAW, "T1", "c@d")
+        self.assertEqual("", buf.getvalue())
+
+    def test_reply_execute_draft_failure_propagates_and_prints_nothing(self):
+        client = MagicMock()
+        client.create_draft_raw.side_effect = RuntimeError("draft failed")
+        args = make_args(apply=False, create_draft=True, draft_out=None)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            with self.assertRaisesRegex(RuntimeError, "draft failed"):
+                _reply_execute(args, client, self.RAW, None, "c@d")
+        self.assertEqual("", buf.getvalue())
+
+    def test_reply_execute_draft_without_id_reports_unavailable(self):
+        client = MagicMock()
+        client.create_draft_raw.return_value = None
+        args = make_args(apply=False, create_draft=True, draft_out=None)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            _reply_execute(args, client, self.RAW, None, "c@d")
+        self.assertEqual("Created Gmail draft id=(draft id unavailable)\n", buf.getvalue())
+
+    def test_reply_execute_apply_takes_precedence_over_draft_flags(self):
+        client = MagicMock()
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "reply.eml")
+            args = make_args(apply=True, create_draft=True, draft_out=out)
+            with redirect_stdout(io.StringIO()):
+                _reply_execute(args, client, self.RAW, "T1", "c@d")
+            self.assertFalse(os.path.exists(out))
+        client.send_message_raw.assert_called_once_with(self.RAW, thread_id="T1")
+        client.create_draft_raw.assert_not_called()
