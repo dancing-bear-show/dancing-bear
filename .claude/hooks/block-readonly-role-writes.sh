@@ -120,6 +120,7 @@ READONLY_ROLES=(
   "unit-validator"
   "cross-unit-validator"
   "haiku-reviewer"
+  "form-spec-author"
 )
 
 # No agent_type means the main session, not a subagent. Allow.

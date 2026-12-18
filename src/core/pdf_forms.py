@@ -1,11 +1,12 @@
 """AcroForm field filling helpers for PDF templates.
 
-Government and insurance PDF templates ship with a single default font size
-applied to every text widget, sized for the widest field on the form. Narrow
-cells -- the three-part phone number, the yyyy/mm/dd date triples -- then
-render with their contents pressed against the cell walls, or clipped
-outright, while wide name fields look fine. The fix is per-field sizing:
-shrink only the fields whose cells are narrow, and leave the rest alone.
+Many PDF templates ship with a single default font size applied to every text
+widget, sized for the widest field on the form. Narrow cells -- a three-part
+phone number, a yyyy/mm/dd date triple -- then render with their contents
+pressed against the cell walls, or clipped outright, while wide name fields
+look fine. The fix is per-field sizing: shrink only the fields whose cells are
+narrow, and leave the rest alone. The caller supplies the size table; this
+module carries no knowledge of any particular form.
 
 PyMuPDF is imported lazily so importing this module never requires it.
 """
@@ -16,63 +17,46 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
-    import fitz
+    import pymupdf
 
 __all__ = [
-    "DEFAULT_FONT_SIZES",
     "FALLBACK_FONT_SIZE",
     "fill_text_fields",
     "font_size_for",
     "format_da",
     "pdf_string",
     "set_checkbox",
+    "set_checkbox_xref",
     "set_text_field",
+    "set_text_xref",
 ]
 
-# Field-name prefix -> point size. Derived from Sun Life EHC/HSA claim forms,
-# where the template default of 9pt overflows the narrow cells.
-#
-# The mapping is by prefix rather than exact name because these forms number
-# their repeated rows ("4.DOB.year", "4.DOB.year2", ...) and a prefix covers
-# every row without enumerating them.
-DEFAULT_FONT_SIZES: dict[str, int] = {
-    # Narrow single-purpose cells: date components and phone number segments.
-    # 7pt is the largest size that leaves visible margin on a 3-digit cell.
-    "dateOfBirth": 7,
-    "2.day_phone.": 7,
-    "4.DOB.": 7,
-    "5.date.": 7,
-    # Currency fields: wider than a date cell but still tight once a
-    # thousands separator and two decimals are present.
-    "3.total_claimed": 8,
-}
-
-# Applied to any field not matched by the size map: the template's own
-# default, which suits the wide free-text fields (names, address, member ID).
+# Generic template default, applied to any field the caller's size table does
+# not match. It has no meaning for any particular form.
 FALLBACK_FONT_SIZE = 9
 
 
 def font_size_for(
     field_name: str,
-    sizes: Mapping[str, int] | None = None,
+    sizes: Mapping[str, int],
     fallback: int = FALLBACK_FONT_SIZE,
 ) -> int:
     """Return the point size for ``field_name`` by longest matching prefix.
 
-    Longest-prefix wins, so a specific rule such as ``"4.DOB.year"`` overrides
-    a broader ``"4."`` without depending on mapping order.
+    ``sizes`` maps field-name prefixes to point sizes; there is no default
+    table. Longest-prefix wins, so a specific rule such as ``"row.year"``
+    overrides a broader ``"row."`` without depending on mapping order.
 
-    >>> font_size_for("2.day_phone.area")
+    >>> font_size_for("row.year2", {"row.": 9, "row.year": 7})
     7
-    >>> font_size_for("lastName")
+    >>> font_size_for("name", {"row.": 7})
     9
     """
-    table = DEFAULT_FONT_SIZES if sizes is None else sizes
     match = ""
-    for prefix in table:
+    for prefix in sizes:
         if field_name.startswith(prefix) and len(prefix) > len(match):
             match = prefix
-    return table[match] if match else fallback
+    return sizes[match] if match else fallback
 
 
 def pdf_string(value: str) -> str:
@@ -115,7 +99,7 @@ def format_da(size: int, font: str = "Helv", color: str = "0 g") -> str:
     return pdf_string(f"{color} /{font} {size} Tf")
 
 
-def _widget_index(doc: fitz.Document) -> list[tuple[str, int, str, list[str]]]:
+def _widget_index(doc: pymupdf.Document) -> list[tuple[str, int, str, list[str]]]:
     """Snapshot (field_name, xref, field_type, on_states) for every widget.
 
     Collected once up front because ``xref_set_key`` invalidates the live
@@ -144,46 +128,69 @@ def _on_states(widget: Any) -> list[str]:
     return [s for s in normal if s != "Off"]
 
 
+def set_text_xref(doc: pymupdf.Document, xref: int, value: str, size: int) -> None:
+    """Write ``/V``, ``/DA`` and ``/AP null`` for one text widget ``xref``.
+
+    ``/V`` is escaped through :func:`pdf_string` and ``/DA`` is built by
+    :func:`format_da`. The cached appearance stream is dropped so the viewer
+    regenerates it from the value and ``/DA`` just written.
+    """
+    doc.xref_set_key(xref, "V", pdf_string(value))
+    doc.xref_set_key(xref, "DA", format_da(size))
+    doc.xref_set_key(xref, "AP", "null")
+
+
+def set_checkbox_xref(doc: pymupdf.Document, xref: int, state: str | None) -> None:
+    """Write ``/AS``, ``/V`` and ``/AP null`` for one checkbox widget ``xref``.
+
+    ``state=None`` (or ``"Off"``) clears the box. With ``/AP`` dropped the
+    output no longer exposes the widget's on-states, so a reader that must
+    verify the state reads the on-states from the blank template instead.
+    """
+    target = state if state and state != "Off" else "Off"
+    doc.xref_set_key(xref, "AS", f"/{target}")
+    doc.xref_set_key(xref, "V", f"/{target}" if target != "Off" else "null")
+    doc.xref_set_key(xref, "AP", "null")
+
+
 def set_text_field(
-    doc: fitz.Document,
+    doc: pymupdf.Document,
     field_name: str,
     value: str,
     *,
-    sizes: Mapping[str, int] | None = None,
+    sizes: Mapping[str, int],
     index: Iterable[tuple[str, int, str, list[str]]] | None = None,
 ) -> int:
     """Set every text widget named ``field_name`` to ``value``, sized to fit.
 
-    Returns the number of widgets written. Zero means the name matched
-    nothing -- worth asserting on, since a renamed field on a new template
-    version fails silently otherwise.
+    ``sizes`` is required: a field it does not match uses
+    ``FALLBACK_FONT_SIZE``. Returns the number of widgets written. Zero means
+    the name matched nothing -- worth asserting on, since a renamed field on a
+    new template version fails silently otherwise.
     """
     widgets = list(index) if index is not None else _widget_index(doc)
-    da = format_da(font_size_for(field_name, sizes))
+    size = font_size_for(field_name, sizes)
     written = 0
     for name, xref, ftype, _states in widgets:
         if name != field_name or ftype not in ("Text", "ComboBox"):
             continue
-        doc.xref_set_key(xref, "V", pdf_string(value))
-        doc.xref_set_key(xref, "DA", da)
-        # Drop the cached appearance stream so the viewer regenerates it
-        # from the value and /DA we just wrote.
-        doc.xref_set_key(xref, "AP", "null")
+        set_text_xref(doc, xref, value, size)
         written += 1
     return written
 
 
 def fill_text_fields(
-    doc: fitz.Document,
+    doc: pymupdf.Document,
     values: Mapping[str, str],
     *,
-    sizes: Mapping[str, int] | None = None,
+    sizes: Mapping[str, int],
     require_all: bool = True,
 ) -> dict[str, int]:
     """Fill many text fields, returning ``{field_name: widgets_written}``.
 
-    With ``require_all`` (the default), a field that matched no widget raises
-    ``KeyError`` rather than being skipped quietly.
+    ``sizes`` is required (see :func:`set_text_field`). With ``require_all``
+    (the default), a field that matched no widget raises ``KeyError`` rather
+    than being skipped quietly.
     """
     index = _widget_index(doc)
     counts = {
@@ -198,7 +205,7 @@ def fill_text_fields(
 
 
 def set_checkbox(
-    doc: fitz.Document,
+    doc: pymupdf.Document,
     field_name: str,
     on_state: str | None,
     *,
@@ -206,15 +213,15 @@ def set_checkbox(
 ) -> int:
     """Tick the widget whose on-state is ``on_state``; clear its siblings.
 
-    Yes/No pairs on these forms share one field name and are distinguished
-    only by their on-state, so setting the *field* ticks both boxes at once.
-    Writing each widget's xref individually is what keeps that from happening.
+    Yes/No pairs often share one field name and are distinguished only by
+    their on-state, so setting the *field* ticks both boxes at once. Writing
+    each widget's xref individually is what keeps that from happening.
 
     Pass ``on_state=None`` to clear every widget with this name.
 
-    Note the on-state name is not a label: on the Sun Life forms the widget
-    whose on-state is ``Yes`` sits beside the printed **No** for
-    ``2.member_another_plan``. Confirm against a render, not the name.
+    Note the on-state name is not a label: a template can place the widget
+    whose on-state is ``Yes`` beside the printed **No**. Confirm against a
+    render or the printed label, not the name.
     """
     widgets = list(index) if index is not None else _widget_index(doc)
     written = 0
@@ -222,9 +229,7 @@ def set_checkbox(
         if name != field_name or ftype != "CheckBox":
             continue
         state = states[0] if states else None
-        target = state if (on_state is not None and state == on_state) else "Off"
-        doc.xref_set_key(xref, "AS", f"/{target}")
-        doc.xref_set_key(xref, "V", f"/{target}" if target != "Off" else "null")
-        doc.xref_set_key(xref, "AP", "null")
+        target = state if (on_state is not None and state == on_state) else None
+        set_checkbox_xref(doc, xref, target)
         written += 1
     return written

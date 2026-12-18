@@ -217,13 +217,13 @@ param wiring, and agent definition quality.
 - **severity**: major
 - **check**: Verify that every key declared in `trigger.params` is interpolated as `{param}` in at least one stage body. A declared-but-unreferenced param is dead configuration: callers can set it, the run silently ignores it, and the workflow does something other than what the param name promises.
 - **triggers**: A `trigger.params` key whose `{name}` appears in no stage `description`, `writes_to`, or `when:`; params added in a diff without a matching interpolation site; a param documented in the header comment but absent from the DAG.
-- **example**: `pdffill-domain-build.yaml` declared `branch` and described it as the branch implementation agents work on, but `{branch}` appeared nowhere and no stage checked a branch out — the run used whatever branch happened to be active, contradicting the merge instructions in its own human gate. Fix: interpolate the param where it belongs, or delete it from `trigger.params`.
+- **example**: `pdffill-domain-build.yaml` (v1.0, since renamed `forms-domain-build.yaml`) declared `branch` and described it as the branch implementation agents work on, but `{branch}` appeared nowhere and no stage checked a branch out — the run used whatever branch happened to be active, contradicting the merge instructions in its own human gate. Fix: interpolate the param where it belongs, or delete it from `trigger.params`.
 
 ### workflow-spec-missing-prerequisite-artifact
 - **severity**: major
 - **check**: When a stage instructs writing a file that imports or invokes another artifact, verify some stage also instructs creating that artifact. A spec that prescribes the consumer but not the producer fails at first invocation.
 - **triggers**: A stage writing a `bin/` wrapper with `from <pkg>.__main__ import main` where no stage writes `src/<pkg>/__main__.py`; verify stages invoking an entry point whose module was never specified; test stages importing a module no stage creates.
-- **example**: `pdffill-domain-build.yaml` instructed writing `bin/pdffill` importing `pdffill.__main__`, and a later stage ran `./bin/pdffill --help` — but no stage ever wrote `src/pdffill/__main__.py`, so the verify stage hit `ModuleNotFoundError`. Fix: add the missing producer stage ahead of every consumer.
+- **example**: `pdffill-domain-build.yaml` (v1.0, since renamed `forms-domain-build.yaml`) instructed writing `bin/pdffill` importing `pdffill.__main__`, and a later stage ran `./bin/pdffill --help` — but no stage ever wrote `src/pdffill/__main__.py`, so the verify stage hit `ModuleNotFoundError`. Fix: add the missing producer stage ahead of every consumer.
 
 ### workflow-log-pii-exposure
 - **severity**: major

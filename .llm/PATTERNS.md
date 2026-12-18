@@ -20,7 +20,7 @@ Use Existing Commands First
 ./bin/mail --agentic --agentic-format json
 ./bin/mail --agentic --agentic-format json --agentic-compact
 ./bin/mail --agentic --agentic-format json --agentic-domain labels
-# Works for all 24 apps. `./bin/llm inventory --stdout` prints the exact
+# Works for all 25 apps. `./bin/llm inventory --stdout` prints the exact
 # invocation for each, since ./bin/<app> is wrong for three:
 #   apple-music -> ./bin/apple-music-assistant
 #   qlty        -> ./bin/qlty-assistant
@@ -502,8 +502,8 @@ import fitz  # PyMuPDF
 from core.pdf_forms import fill_text_fields, set_checkbox
 
 doc = fitz.open(template)
-fill_text_fields(doc, {"<field_name>": "value"})  # names are template-specific; KeyError if one matches no widget
+fill_text_fields(doc, {"<field_name>": "value"}, sizes=spec_sizes)  # names are template-specific; KeyError if one matches no widget
 set_checkbox(doc, "2.member_another_plan", "Yes")  # on-state, not label: confirm against a render
 doc.save(out_path)
-# Narrow cells get smaller fonts via DEFAULT_FONT_SIZES (prefix -> pt); override with sizes=
+# sizes (prefix -> pt) come from the form spec, not a built-in table; `./bin/forms` builds from a spec
 ```

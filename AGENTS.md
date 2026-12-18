@@ -2,7 +2,7 @@
 
 This repository hosts personal assistants (mail, calendar, schedule, phone, resume, whatsapp,
 wifi, desk, apple_music, maker, charts, diagrams, slides, sheets, qlty, workflow, worker,
-telemetry, agent-helpers, claims).
+telemetry, agent-helpers, claims, forms).
 
 ## Quick Start for Agents
 
@@ -54,6 +54,7 @@ memory/            Claude auto-memory list/validate/consolidate/export
 agent_helpers/     agent-facing checks (tests, validators, patch analysis)
 monitor_poll/      poll a condition until it resolves or times out
 drive/             Google Drive upload (no conversion by default), mkdir, share, list
+forms/             AcroForm PDF fill toolkit (inspect, preflight, validate, build)
 claims/            insurance statement reconciliation (receipts vs statements, caps)
 workflow/          YAML DAG engine (27 subcommands)
 worker/            background job queue and daemon; qwen_patch job type (Ollama)

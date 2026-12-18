@@ -368,6 +368,7 @@ agent failure rather than a missing table row.
 | `haiku-reviewer` | `haiku-reviewer` |
 | `thread-fixer` | `thread-fixer` |
 | `workflow-author` | `workflow-author` |
+| `form-spec-author` | `form-spec-author` |
 
 `Plan`, `thread-fixer`, and `workflow-author` were missing here while live
 stages already used them — `plan-remediation` in

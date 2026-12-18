@@ -53,6 +53,7 @@ APPS = {
     "claims": [["./bin/claims"]],
     "desk": [["./bin/desk"]],
     "diagrams": [["./bin/diagrams"]],
+    "forms": [["./bin/forms"]],
     "drive": [["./bin/drive"]],
     "github": [["./bin/github"]],
     "agent-helpers": [["./bin/agent-helpers"]],

@@ -41,6 +41,7 @@ python:
   drive: {module: drive, doc: "Google Drive CLI - upload without conversion by default; mkdir; share; list."}
   memory: {module: memory, doc: "Claude auto-memory CLI — list, validate, consolidate, export/import, backup."}
   claims: {module: claims, doc: "Insurance claim statement reconciliation CLI."}
+  forms: {module: forms, doc: "AcroForm PDF fill toolkit: inspect, preflight, validate, build."}
   agent-helpers: {module: agent_helpers, doc: "Structured checks for agent sessions: run tests/lint/typecheck, validate imports/AST/JSON, analyze patches, git ops."}
 
   # Metals utilities

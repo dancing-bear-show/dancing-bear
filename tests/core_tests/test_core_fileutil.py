@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
@@ -354,6 +355,13 @@ class TestAtomicBytesAndCopy(unittest.TestCase):
             file_sha256(f),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
         )
+
+    def test_file_sha256_multi_chunk_matches_hashlib(self):
+        f = self.dir / "big"
+        data = bytes(range(256)) * 600  # 153,600 bytes: more than two 64 KiB chunks
+        f.write_bytes(data)
+        self.assertGreater(len(data), 2 * 65536)
+        self.assertEqual(file_sha256(f), hashlib.sha256(data).hexdigest())
 
 
 if __name__ == "__main__":

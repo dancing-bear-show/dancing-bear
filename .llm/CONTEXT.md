@@ -45,6 +45,7 @@ src/
   memory/       # Claude auto-memory list/validate/consolidate/export/backup
   monitor_poll/  # poll a condition until it resolves or times out
   drive/  # Google Drive upload (no conversion by default), mkdir, share, list
+  forms/        # AcroForm PDF fill toolkit (inspect, preflight, validate, build)
   claims/       # insurance statement reconciliation (import, match receipts, caps)
 bin/            # entry wrappers and helper scripts
 tests/          # lightweight unittest suite
