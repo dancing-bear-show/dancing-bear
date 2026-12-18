@@ -377,5 +377,33 @@ class TestSuppressBulletNoPPr(unittest.TestCase):
         self.assertEqual(len(bu_nones), 1)
 
 
+class TestSadPathStyling(unittest.TestCase):
+    """Edge-input behaviour for _apply_native_bullet and _add_text_to_paragraph."""
+
+    def setUp(self) -> None:
+        self.mixin = _Concrete()
+        self.nsmap = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+
+    def test_apply_native_bullet_level_beyond_table_falls_back_to_level_0(self) -> None:
+        """A level past the bullet/margin tables uses the level-0 char and margin."""
+        para = _make_paragraph()
+        self.mixin._apply_native_bullet(para, 7)
+        p_pr = para._p.find("a:pPr", self.nsmap)
+        self.assertEqual(p_pr.get("lvl"), "7")
+        self.assertEqual(p_pr.get("marL"), "457200")
+        self.assertEqual(p_pr.find("a:buChar", self.nsmap).get("char"), "•")
+
+    def test_add_text_to_paragraph_highlight_absent_from_text_adds_single_unhighlighted_run(
+        self,
+    ) -> None:
+        """A highlight term not present in the text yields one run with the full text."""
+        para = _make_paragraph()
+        run = _make_run()
+        para.add_run.return_value = run
+        self.mixin._add_text_to_paragraph(para, "hello world", TextStyle(highlights=["zzz"]))
+        self.assertEqual(para.add_run.call_count, 1)
+        self.assertEqual(run.text, "hello world")
+
+
 if __name__ == "__main__":
     unittest.main()
