@@ -93,6 +93,23 @@ class TestXKey(unittest.TestCase):
         result = _x_key(None)
         self.assertEqual(result, "None")
 
+    def test_x_key_infinity_string_falls_back_to_str_on_overflow(self):
+        from charts.renderer_bar import _x_key
+
+        # float("inf") parses, but int(inf) raises OverflowError, which is caught
+        self.assertEqual(_x_key("inf"), "inf")
+
+    def test_x_key_nan_string_falls_back_to_str(self):
+        from charts.renderer_bar import _x_key
+
+        # float("nan") parses, but int(nan) raises ValueError, which is caught
+        self.assertEqual(_x_key("nan"), "nan")
+
+    def test_x_key_unparseable_object_falls_back_to_str(self):
+        from charts.renderer_bar import _x_key
+
+        self.assertEqual(_x_key(["a", 1]), "['a', 1]")
+
 
 # ---------------------------------------------------------------------------
 # _render_stacked_bars
