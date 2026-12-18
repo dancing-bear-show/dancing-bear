@@ -542,5 +542,63 @@ class TestOrphanedMasterSkipped(unittest.TestCase):
         self.assertEqual(provider.skipped[0]["reason"], "orphaned_master")
 
 
+class _RaisingSvc(_FakeSvc):
+    """Fake whose create calls fail like a Graph error would."""
+
+    def create_event(self, params) -> dict[str, Any]:
+        raise RuntimeError("graph create_event failed")
+
+    def create_recurring_event(self, params) -> dict[str, Any]:
+        raise RuntimeError("graph create_recurring_event failed")
+
+
+class TestAddEventServiceFailure(unittest.TestCase):
+    """add_event propagates service errors rather than returning a partial event."""
+
+    def _event(self, **kwargs):
+        from calendars.gmail_types import CalendarEvent
+
+        return CalendarEvent(
+            id="",
+            subject="Synthetic Failing Event",
+            start="2026-04-15T14:00:00",
+            end="2026-04-15T15:00:00",
+            calendar="Work",
+            **kwargs,
+        )
+
+    def test_add_event_single_propagates_service_error(self):
+        from calendars.importer.outlook_provider import OutlookCalendarProvider
+
+        provider = OutlookCalendarProvider(svc=_RaisingSvc())
+        with self.assertRaisesRegex(RuntimeError, "graph create_event failed"):
+            provider.add_event(self._event())
+
+    def test_add_event_recurring_propagates_service_error(self):
+        from calendars.importer.outlook_provider import OutlookCalendarProvider
+
+        provider = OutlookCalendarProvider(svc=_RaisingSvc())
+        with self.assertRaisesRegex(RuntimeError, "graph create_recurring_event failed"):
+            provider.add_event(self._event(repeat="weekly", byday=["MO"]))
+
+
+class TestMissingIntervalSkipped(unittest.TestCase):
+    """A series master with no recurrence interval is skipped, not guessed."""
+
+    def test_missing_interval_master_skipped(self):
+        from calendars.importer.outlook_provider import OutlookCalendarProvider
+
+        master = _weekly_master("m-noint", "Synthetic No Interval", ["monday"], "2026-01-05", "2026-03-30")
+        del master["recurrence"]["pattern"]["interval"]
+        svc = _FakeSvc(events=[_occurrence("Synthetic No Interval", "m-noint")], masters={"m-noint": master})
+        provider = OutlookCalendarProvider(svc=svc)
+        events = provider.list_events(("2026-01-01", "2026-12-31"))
+
+        self.assertEqual(events, [])
+        self.assertEqual(len(provider.skipped), 1)
+        self.assertEqual(provider.skipped[0]["reason"], "missing_interval")
+        self.assertEqual(provider.skipped[0]["seriesMasterId"], "m-noint")
+
+
 if __name__ == "__main__":
     unittest.main()
