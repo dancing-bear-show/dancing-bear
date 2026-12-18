@@ -31,6 +31,7 @@ APP_MODULES: dict[str, str] = {
     "agent-helpers": "agent_helpers.__main__",
     "monitor-poll": "monitor_poll.__main__",
     "drive": "drive.__main__",
+    "forms": "forms.__main__",
     "claims": "claims.__main__",
 }
 

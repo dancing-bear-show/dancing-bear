@@ -69,6 +69,9 @@ run BLOCK fact-checker "src/telemetry/cli.py"
 run BLOCK unit-validator "src/mail/meta.py"
 run BLOCK cross-unit-validator "src/mail/meta.py"
 run BLOCK haiku-reviewer "src/mail/meta.py"
+run BLOCK form-spec-author "src/forms/spec.py"
+run BLOCK form-spec-author "tests/forms_tests/test_spec.py"
+run BLOCK form-spec-author "workflows/forms/new-form-spec.yaml"
 run BLOCK Explore "src/mail/meta.py"
 
 echo
@@ -94,6 +97,8 @@ run ALLOW researcher "/tmp/run-workspace/analysis/findings.json"
 run ALLOW researcher "/private/tmp/claude-501/scratchpad/probe.json"
 run ALLOW Plan "/tmp/ws/design/plan.md"
 run ALLOW Plan "/tmp/ws/design/work-packages.json"
+run ALLOW form-spec-author "/tmp/ws/outputs/spec-result.json"
+run ALLOW form-spec-author "/Users/example/.config/dancing-bear/forms/sample-form.yaml"
 run ALLOW researcher "out/report.json"
 run ALLOW researcher "analysis/domain-inventory.json"
 

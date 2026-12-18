@@ -2,15 +2,15 @@
 
 ## Project Context
 
-This is a Python 3.11 monorepo containing personal assistant CLIs. It ships **25
+This is a Python 3.11 monorepo containing personal assistant CLIs. It ships **26
 packages** under `src/` — `agent_helpers`, `apple_music`, `calendars`, `charts`,
-`claims`, `core`, `desk`, `diagrams`, `drive`, `github_assistant`, `mail`, `maker`,
+`claims`, `core`, `desk`, `diagrams`, `drive`, `forms`, `github_assistant`, `mail`, `maker`,
 `memory`, `monitor_poll`, `phone`, `qlty`, `resume`, `schedule`, `sheets`, `slides`,
-`telemetry`, `whatsapp`, `wifi`, `worker`, `workflow` — of which **24 are agentic-schema apps** (`core` is the
+`telemetry`, `whatsapp`, `wifi`, `worker`, `workflow` — of which **25 are agentic-schema apps** (`core` is the
 shared library). The codebase follows a
 pipeline architecture with Consumer/Processor/Producer patterns.
 
-All 24 apps support `--agentic --agentic-format json` (added in #291). Agents are
+All 25 apps support `--agentic --agentic-format json` (added in #291). Agents are
 instructed to prefer capsules over `--help`, which makes a wrong command in a
 capsule a machine-readable instruction to run something broken — not a stale
 comment. `tests/core_tests/test_capsule_parser_drift.py` (#293) resolves every

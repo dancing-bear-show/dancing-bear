@@ -373,9 +373,9 @@ stages:
               "3.total_claimed": 8,
               "dateOfBirth": 7,
             }
-            # Migration note: these were previously in core.pdf_forms.DEFAULT_FONT_SIZES.
-            # core.pdf_forms keeps only a generic default; insurer-specific sizes live here.
-            # font_size_for() accepts a sizes= override; pass CLAIM_FONT_SIZES explicitly.
+            # core.pdf_forms has no font-size table (DEFAULT_FONT_SIZES was removed);
+            # insurer-specific sizes live here.  font_size_for / set_text_field /
+            # fill_text_fields require sizes=; pass CLAIM_FONT_SIZES explicitly.
 
             fill_claim_form(template_path: str, receipt: Receipt, claimant: str,
                             out_path: str) -> None
@@ -573,15 +573,14 @@ stages:
       - validation/critique-decision.md
 
   # ===========================================================================
-  # S2: Migrate font sizes -- move insurer constants OUT of core.pdf_forms
+  # S2: Font sizes -- already migrated out of core.pdf_forms
   # ===========================================================================
   #
-  # The Sun Life field-size prefixes currently in core.pdf_forms.DEFAULT_FONT_SIZES
-  # are insurer-specific and belong in claims/forms.py.  font_size_for() already
-  # accepts a sizes= override.  This stage performs the migration BEFORE the
-  # parallel implementation stages so they build against the corrected interface.
-  #
-  # This must not regress existing callers of DEFAULT_FONT_SIZES.
+  # core.pdf_forms.DEFAULT_FONT_SIZES has been removed: font_size_for /
+  # set_text_field / fill_text_fields require a sizes= mapping, and the Sun Life
+  # field-size prefixes live in the consumer (claims/forms.py).  Parallel
+  # implementation stages build against that interface; none of them may
+  # reintroduce a default table in core.
 
   - name: implement-pdf-read
     kind: execute
@@ -1238,11 +1237,12 @@ stages:
         Any hit is a BLOCKING violation.
 
       Step 3 -- (claims font-size checks deferred to claims-domain-build)
-        Confirm core.pdf_forms.DEFAULT_FONT_SIZES is UNCHANGED by this workflow.
-        This workflow must not touch pdf_forms at all:
+        Confirm DEFAULT_FONT_SIZES is absent from core.pdf_forms (it has been
+        removed; sizes= is required):
+          grep -rn "DEFAULT_FONT_SIZES" src bin
+        The grep must print nothing.  This workflow must not touch pdf_forms:
           git diff --name-only main...HEAD -- src/core/pdf_forms.py
-        Any output is a BLOCKING finding -- the font-size migration belongs to
-        the claims workflow, not this one.
+        Any output from either command is a BLOCKING finding.
 
       Step 3c -- verify pyproject.toml carries both edits.
         Neither is optional, and each was written by a different stage:
@@ -1735,8 +1735,7 @@ stages:
 
         ### What Was Built
         - src/core/pdf_read.py      -- PdfDocument + PdfParser ABC (OCR fallback)
-        - src/core/pdf_forms.py     -- MIGRATED: DEFAULT_FONT_SIZES emptied;
-                                       Sun Life constants moved to claims/forms.py
+        - src/core/pdf_forms.py     -- generic: no font-size table, sizes= required
         - src/receipts/models.py    -- Receipt, LineItem dataclasses
         - src/receipts/sidecar.py   -- .amount.json fallback (last resort)
         - src/receipts/parsers/     -- jane, costco, generic

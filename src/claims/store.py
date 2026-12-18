@@ -8,15 +8,15 @@ reconcile dedupes by statement identity.
 
 from __future__ import annotations
 
-import hashlib
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from core.fileutil import file_sha256
+
 STATEMENT_PREFIX = "Claim Statement"
 PDF_SUFFIX = ".pdf"  # compared case-insensitively, as statement_files() does
 PDF_MAGIC = b"%PDF"
-_CHUNK = 1 << 16
 NOT_A_PDF = "not a PDF"
 SYMLINK = "symlink skipped"
 
@@ -34,14 +34,6 @@ class ImportResult:
     skipped: list[SkippedFile] = field(default_factory=list)
     dest: str = ""
     dry_run: bool = False
-
-
-def file_hash(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        while chunk := fh.read(_CHUNK):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def _is_pdf_name(path: Path) -> bool:
@@ -77,7 +69,7 @@ def import_statements(src: Path, dest: Path, *, dry_run: bool = False) -> Import
     """Copy new ``Claim Statement*.pdf`` files (any suffix case) from ``src`` into ``dest``."""
     result = ImportResult(dest=str(dest), dry_run=dry_run)
     have = (
-        {file_hash(p) for p in dest.iterdir() if _is_pdf_name(p) and p.is_file()}
+        {file_sha256(p) for p in dest.iterdir() if _is_pdf_name(p) and p.is_file()}
         if dest.is_dir()
         else set()
     )
@@ -87,7 +79,7 @@ def import_statements(src: Path, dest: Path, *, dry_run: bool = False) -> Import
         if reason:
             result.skipped.append(SkippedFile(p.name, reason))
             continue
-        h = file_hash(p)
+        h = file_sha256(p)
         if h in have:
             result.duplicate.append(p.name)
             continue

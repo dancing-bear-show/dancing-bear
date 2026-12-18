@@ -32,6 +32,7 @@ KNOWN_ROLES: frozenset[str] = frozenset(
         "haiku-reviewer",
         "workflow-author",
         "thread-fixer",
+        "form-spec-author",
         "code-writer-opus",
         "tester-opus",
         "code-writer-haiku-scaffold",

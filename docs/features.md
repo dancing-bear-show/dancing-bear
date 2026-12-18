@@ -107,7 +107,7 @@ See `workflow-engine.md` for stage kinds, gates, and authoring.
 
 ## 4. Every CLI describes itself to agents
 
-All 24 apps emit a machine-readable schema derived from the actual argparse
+All 25 apps emit a machine-readable schema derived from the actual argparse
 parser, so it cannot drift from the real CLI the way hand-written docs do.
 Agents read the schema instead of guessing at flags.
 
@@ -246,8 +246,8 @@ Two ways to write PDFs today:
 - **DOCX → PDF.** `resume export-pdf` converts a rendered resume through
   LibreOffice and checks that the PDF actually exists before reporting success.
 - **Fill AcroForm templates.** `core/pdf_forms.py` fills text fields and
-  checkboxes on government and insurance forms. It sizes each field's font to
-  fit its cell, ticks one box of a Yes/No pair without ticking the other, and
+  checkboxes on government and insurance forms. It sizes each field's font from a
+  caller-supplied table (the `forms` spec supplies it), ticks one box of a Yes/No pair without ticking the other, and
   raises when a field name matches no widget.
 
 ```bash
@@ -255,8 +255,7 @@ Two ways to write PDFs today:
 # pdf_forms needs PyMuPDF from the [pdf] extra; make venv installs it
 ```
 
-There's no CLI for form filling yet. A `pdffill` domain, plus `claims` and
-`receipts` built on it, are planned; their build workflows are in
+Spec-driven form filling is `./bin/forms` (inspect, preflight, validate, build from a form spec). `receipts` is planned; its build workflow is in
 `workflows/code/*-domain-build.yaml`.
 
 ---

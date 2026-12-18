@@ -1,0 +1,206 @@
+name: forms-fill-form
+version: "1.0"
+description: >
+  Fill a PDF form from a reviewed fill file: validate the fill, show it to a
+  human for review, build the PDF, read it back, render a few field regions to
+  PNG for a visual spot-check, and report. The fill file is the reviewed
+  artifact. Reports name fields and pass/fail/warn only; no value ever appears
+  in a report, log line or final message.
+
+trigger:
+  source: manual
+  params:
+    fill_file: /path/to/fill.yaml
+    out_pdf: /path/to/out.pdf
+  param_rules:
+    fill_file: '[A-Za-z0-9._/+@%=,:~-]+'
+    out_pdf: '[A-Za-z0-9._/+@%=,:~-]+'
+  required: [fill_file, out_pdf]
+
+stages:
+  - name: validate-fill
+    kind: gather
+    description: >
+      First, if {fill_file} is the unset default /path/to/fill.yaml or {out_pdf}
+      is /path/to/out.pdf, write FAIL and "params not set" to the verdict file
+      and stop. Otherwise this is the pre-build check of the fill file. Run:
+        ./bin/forms validate {fill_file} --strict --format json
+      Write stdout to {workspace}/validation/pre-validate.json. Write
+      {workspace}/validation/pre-validate-verdict.txt with a first line of PASS
+      (exit 0) or FAIL (any other exit), the exit code on the second line, and
+      one line per finding naming the field and the finding code only. The
+      CLI reports names only; if any line you are about to write contains a
+      fill value, drop the value. Never print values in your final message.
+    agent:
+      role: researcher
+      tools: [Bash, Read, Write]
+      access: read-write
+    required: true
+    outputs:
+      - name: pre_validate
+        mode: generate
+        description: >
+          Pre-build validation at {workspace}/validation/pre-validate.json and
+          verdict at {workspace}/validation/pre-validate-verdict.txt.
+    writes_to:
+      - validation/pre-validate.json
+      - validation/pre-validate-verdict.txt
+
+  - name: review-fill
+    kind: execute
+    human_gate: true
+    description: >
+      Human review of the fill file; the fill file itself is the reviewed
+      artifact.
+
+      Read {workspace}/validation/pre-validate-verdict.txt. Then Read
+      {fill_file} and display it to the user in full in this conversation so
+      they can check every value. Do not copy it anywhere and do not write any
+      of its values to a file. State the pre-build verdict and its findings
+      (field names and codes only). Say plainly that approving builds the PDF
+      at {out_pdf} and that the output carries the filled values.
+
+      Ask for explicit approval and wait. Silence is not approval. If the
+      verdict is FAIL, say so prominently and recommend rejecting. Write
+      {workspace}/validation/fill-review-decision.md: first line APPROVED or
+      REJECTED (anything unclear is REJECTED), then a timestamp. Do not
+      quote the user's reply if it repeats any fill value.
+    agent:
+      role: doc-writer
+      tools: [Read, Write]
+      access: read-write
+    depends_on: [validate-fill]
+    reads_from: [validate-fill]
+    required: true
+    outputs:
+      - name: decision
+        mode: generate
+        description: >
+          Human decision at {workspace}/validation/fill-review-decision.md.
+    writes_to:
+      - validation/fill-review-decision.md
+
+  - name: build-pdf
+    kind: execute
+    description: >
+      Build the PDF. Always write {workspace}/outputs/build-result.json as a
+      single JSON object with the keys status (built, skipped or failed),
+      exit_code and reason, on every path.
+
+      If {workspace}/validation/fill-review-decision.md does not start with
+      APPROVED, write status skipped and stop. Otherwise run:
+        mkdir -p {workspace}/outputs/render
+        ./bin/forms build {fill_file} --out {out_pdf} --strict --render-dir {workspace}/outputs/render --format json
+      The --render-dir option writes a PNG spot-check of mapped fields. Record
+      the exit code. Write the build's stdout to
+      {workspace}/outputs/build-report.json after confirming it holds no fill
+      values (the CLI prints names only); replace anything value-like with
+      "redacted". Never print values, and never flatten the PDF (do not pass
+      --flatten). The built PDF and the PNGs contain filled values: leave them
+      where the CLI wrote them and do not copy or open them in this stage.
+    agent:
+      role: code-writer
+      tools: [Bash, Read, Write]
+      access: read-write
+    depends_on: [review-fill]
+    reads_from: [review-fill]
+    required: true
+    outputs:
+      - name: build_result
+        mode: generate
+        description: >
+          Build outcome at {workspace}/outputs/build-result.json and report at
+          {workspace}/outputs/build-report.json.
+    writes_to:
+      - outputs/build-result.json
+      - outputs/build-report.json
+
+  - name: validate-built
+    kind: gather
+    description: >
+      Post-build read-back. If {workspace}/outputs/build-result.json does not
+      have status built, write a verdict of SKIPPED and stop. Otherwise run:
+        ./bin/forms validate {fill_file} {out_pdf} --strict --format json
+      Write stdout to {workspace}/validation/post-validate.json. Write
+      {workspace}/validation/post-validate-verdict.txt with a first line of
+      PASS (exit 0), FAIL (any other exit) or SKIPPED, the exit code on the
+      second line, and one line per finding naming the field and the finding
+      code only. Never print values.
+    agent:
+      role: researcher
+      tools: [Bash, Read, Write]
+      access: read-write
+    depends_on: [build-pdf]
+    reads_from: [build-pdf]
+    required: true
+    outputs:
+      - name: post_validate
+        mode: generate
+        description: >
+          Post-build validation at {workspace}/validation/post-validate.json
+          and verdict at {workspace}/validation/post-validate-verdict.txt.
+    writes_to:
+      - validation/post-validate.json
+      - validation/post-validate-verdict.txt
+
+  - name: spot-check
+    kind: execute
+    description: >
+      Visual spot-check of a few field regions. The render option is
+      --render-dir on ./bin/forms build; the PNGs it wrote are in
+      {workspace}/outputs/render. Always write
+      {workspace}/validation/spot-check.json, on every path.
+
+      If the build status in {workspace}/outputs/build-result.json is not
+      built, write a single object with status SKIPPED. Otherwise list the PNG
+      files, pick up to five that cover different pages or field types, and
+      Read each as an image. For each one record the field name (from the file
+      name) and a verdict of pass (text sits inside the box, nothing clipped
+      or overlapping), warn or fail, with a reason about layout only, such as
+      clipped or overflowing. Never transcribe what a field says; if the
+      image shows a value, do not record it. Never write any value anywhere.
+    agent:
+      role: reviewer
+      tools: [Read, Write, Bash, Glob]
+      access: read-write
+    depends_on: [validate-built]
+    reads_from: [build-pdf, validate-built]
+    required: true
+    outputs:
+      - name: spot_check
+        mode: generate
+        description: >
+          Spot-check verdicts at {workspace}/validation/spot-check.json.
+    writes_to:
+      - validation/spot-check.json
+
+  - name: report
+    kind: execute
+    description: >
+      Write the run report to {workspace}/outputs/fill-run-report.md. Read
+      {workspace}/validation/pre-validate-verdict.txt,
+      {workspace}/validation/fill-review-decision.md,
+      {workspace}/outputs/build-result.json,
+      {workspace}/validation/post-validate-verdict.txt and
+      {workspace}/validation/spot-check.json.
+
+      The report has one line per stage with PASS, FAIL, WARN or SKIPPED, then
+      a table of any findings with columns field name, code and verdict, then
+      a spot-check table of field name and verdict. It names fields only. It
+      must contain no fill values, no review quotes and no PDF text. Before
+      finishing, grep your own report for anything that looks like a value
+      and remove it. The overall result is PASS only if every stage passed.
+    agent:
+      role: doc-writer
+      tools: [Read, Write, Grep]
+      access: read-write
+    depends_on: [spot-check]
+    reads_from: [validate-fill, review-fill, build-pdf, validate-built, spot-check]
+    required: true
+    outputs:
+      - name: report
+        mode: generate
+        description: >
+          Value-free run report at {workspace}/outputs/fill-run-report.md.
+    writes_to:
+      - outputs/fill-run-report.md

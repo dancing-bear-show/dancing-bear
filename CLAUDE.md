@@ -39,6 +39,7 @@ src/                      # all Python source packages (installable via package-
   whatsapp/               # local-only ChatStorage search
   desk/                   # desktop/workspace tooling
   maker/                  # utility generators
+  forms/                  # AcroForm PDF fill toolkit: inspect, preflight, validate, build from a form spec
   claims/                 # insurance statement reconciliation: import, match receipts, caps
   charts/                 # render time-series charts from JSON (line/bar/area/dual)
   diagrams/               # Mermaid diagram generation (flowchart/sequence/gantt/pie; telemetry cost/token pies)
@@ -93,8 +94,8 @@ All CLIs use argparse with positional subcommand dispatch. Arguments are passed 
 - Flags (`--dry-run`, `--profile`, `--format`) always follow the subcommand
 - The `assistant` dispatcher strips the app name and passes remaining argv directly to the app's `main()`
 - The workflow engine (`src/workflow/compiler.py`) inserts `--` before flags for most skills; `llm` and `docs` CLIs are exempt (`_NO_SEPARATOR_CLIS`). `docs` is reserved for a planned external documentation CLI — no `bin/docs` ships today
-- `--` separator is now **optional** for all CLIApp-based CLIs (mail, calendar, schedule, resume, phone, whatsapp, desk, wifi, maker, apple_music, workflow, worker, slides, sheets, telemetry, qlty, charts, diagrams, github, memory, agent-helpers, monitor-poll, claims); `src/core/cli_framework.py` strips bare `--` tokens automatically. The workflow engine's `_NO_SEPARATOR_CLIS` exemption for `llm`/`docs` remains unchanged.
-- Auto-derived agentic schema: **all 24 apps** support `--agentic --agentic-format json` to emit a machine-readable parser schema that never drifts from the real CLI; add `--agentic-compact` to strip low-value fields; add `--agentic-domain <prefix>` to filter to one subcommand group. Run `./bin/llm inventory --stdout` for the authoritative list — it prints the exact invocation per app, because `./bin/<app>` is wrong for three of them (`apple-music` and `qlty` use `-assistant` wrappers, and `resume` goes through `./bin/assistant resume`).
+- `--` separator is now **optional** for all CLIApp-based CLIs (mail, calendar, schedule, resume, phone, whatsapp, desk, wifi, maker, apple_music, workflow, worker, slides, sheets, telemetry, qlty, charts, diagrams, github, memory, agent-helpers, monitor-poll, claims, forms); `src/core/cli_framework.py` strips bare `--` tokens automatically. The workflow engine's `_NO_SEPARATOR_CLIS` exemption for `llm`/`docs` remains unchanged.
+- Auto-derived agentic schema: **all 25 apps** support `--agentic --agentic-format json` to emit a machine-readable parser schema that never drifts from the real CLI; add `--agentic-compact` to strip low-value fields; add `--agentic-domain <prefix>` to filter to one subcommand group. Run `./bin/llm inventory --stdout` for the authoritative list — it prints the exact invocation per app, because `./bin/<app>` is wrong for three of them (`apple-music` and `qlty` use `-assistant` wrappers, and `resume` goes through `./bin/assistant resume`).
 - Most apps get this via `CLIApp.run_with_assistant()`. Four wire it manually to preserve legacy no-subcommand exit codes: charts (1) and diagrams (0) call `assistant.add_agentic_flags(parser)` then `maybe_emit_agentic(...)` before their `cmd_func is None` branch; worker (1) and workflow (2) pass `on_no_command=` through `run_with_assistant()`.
 
 ## Development Rules
@@ -793,6 +794,7 @@ Never use a bare `sleep` loop in a Bash tool call to wait for a condition.
 | `haiku-reviewer` | Haiku | Concern-sweep fan-out stages; writes JSON findings, no Bash |
 | `workflow-author` | Sonnet | Authoring and editing workflow YAML DAGs |
 | `thread-fixer` | Sonnet | One PR review thread per agent; fixes only what that thread asked, never resolves it |
+| `form-spec-author` | Sonnet | Drafts and revises forms specs from a blank template; writes spec YAML only |
 
 **Spawn teammates** for multi-file changes, test writing, code review, research. Use `isolation: "worktree"` for agents that write code (`code-writer`, `tester`, `ci-fixer`). Read-only agents (`reviewer`, `researcher`, `Explore`, `Plan`, `fact-checker`, validators) do not need isolation.
 
