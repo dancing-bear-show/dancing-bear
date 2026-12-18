@@ -6,6 +6,7 @@ import os
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from resume.cleanup import (
     TidyPlan,
@@ -75,6 +76,20 @@ class TestMatchFiles(TempDirMixin, unittest.TestCase):
         result = _match_files(Path(self.tmpdir), None, [".DOCX"])
         names = [p.name for p in result]
         self.assertIn("resume_v1.docx", names)
+
+    def test_match_files_missing_dir_raises(self):
+        missing = Path(self.tmpdir, "does_not_exist")
+        with self.assertRaises(FileNotFoundError):
+            _match_files(missing, None, None)
+
+    def test_match_files_no_match_returns_empty(self):
+        self.assertEqual(_match_files(Path(self.tmpdir), "zzz", None), [])
+        self.assertEqual(_match_files(Path(self.tmpdir), None, [".odt"]), [])
+
+    def test_match_files_skips_directories(self):
+        Path(self.tmpdir, "resume_dir").mkdir()
+        names = [p.name for p in _match_files(Path(self.tmpdir), "resume_dir", None)]
+        self.assertEqual(names, [])
 
 
 class TestBuildTidyPlan(TempDirMixin, unittest.TestCase):
@@ -159,6 +174,27 @@ class TestExecuteArchive(TempDirMixin, unittest.TestCase):
         self.assertEqual(len(moved), 1)
         self.assertTrue((self.archive / "file1.1.txt").exists())
 
+    def test_execute_archive_missing_source_raises(self):
+        missing = Path(self.tmpdir, "gone.txt")
+        plan = TidyPlan(keep=[], move=[missing], archive_dir=self.archive)
+        with self.assertRaises(FileNotFoundError):
+            execute_archive(plan)
+
+    def test_execute_archive_dir_is_file_raises(self):
+        blocker = Path(self.tmpdir, "blocker")
+        blocker.write_text("not a dir")
+        plan = TidyPlan(keep=[], move=[self.file1], archive_dir=blocker)
+        with self.assertRaises(FileExistsError):
+            execute_archive(plan)
+        self.assertTrue(self.file1.exists())
+
+    def test_execute_archive_stops_at_first_failure(self):
+        missing = Path(self.tmpdir, "gone.txt")
+        plan = TidyPlan(keep=[], move=[missing, self.file1], archive_dir=self.archive)
+        with self.assertRaises(FileNotFoundError):
+            execute_archive(plan)
+        self.assertTrue(self.file1.exists())
+
 
 class TestExecuteDelete(TempDirMixin, unittest.TestCase):
     """Tests for execute_delete function."""
@@ -217,6 +253,19 @@ class TestPurgeTempFiles(TempDirMixin, unittest.TestCase):
         removed = purge_temp_files(self.tmpdir)
         names = [p.name for p in removed]
         self.assertIn("~$other.docx", names)
+
+    def test_purge_temp_files_unlink_failure_is_skipped(self):
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError("denied")):
+            removed = purge_temp_files(self.tmpdir)
+        self.assertEqual(removed, [])
+        self.assertTrue(Path(self.tmpdir, "~$resume.docx").exists())
+        self.assertTrue(Path(self.tmpdir, ".DS_Store").exists())
+
+    def test_purge_temp_files_no_temp_files_returns_empty(self):
+        clean = Path(self.tmpdir, "clean")
+        clean.mkdir()
+        Path(clean, "keep.txt").touch()
+        self.assertEqual(purge_temp_files(clean), [])
 
 
 if __name__ == "__main__":
