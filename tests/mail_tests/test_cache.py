@@ -141,5 +141,50 @@ class MailCachePathTests(TempDirMixin, unittest.TestCase):
         self.assertTrue(path.endswith(".json"))
 
 
+class MailCacheSadPathTests(TempDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.cache = MailCache(self.tmpdir)
+
+    def test_mailcache_init_root_is_a_file_raises_oserror(self):
+        blocker = os.path.join(self.tmpdir, "not-a-dir")
+        with open(blocker, "w", encoding="utf-8") as fh:
+            fh.write("x")
+        with self.assertRaises(OSError):
+            MailCache(blocker)
+
+    def test_put_meta_unserializable_data_raises_typeerror(self):
+        with self.assertRaisesRegex(TypeError, "not JSON serializable"):
+            self.cache.put_meta("m-bad", {"labels": {"a", "b"}})
+
+    def test_put_meta_unserializable_data_leaves_no_file(self):
+        with self.assertRaises(TypeError):
+            self.cache.put_meta("m-bad2", {"labels": {"a"}})
+        self.assertFalse(os.path.exists(self.cache._path("meta", "m-bad2")))
+        self.assertIsNone(self.cache.get_meta("m-bad2"))
+
+    def test_put_meta_unserializable_data_keeps_previous_entry(self):
+        self.cache.put_meta("m-keep", {"v": 1})
+        with self.assertRaises(TypeError):
+            self.cache.put_meta("m-keep", {"v": object()})
+        self.assertEqual(self.cache.get_meta("m-keep"), {"v": 1})
+
+    def test_put_full_unserializable_data_raises_typeerror(self):
+        with self.assertRaisesRegex(TypeError, "not JSON serializable"):
+            self.cache.put_full("f-bad", {"payload": {"a", "b"}})
+
+    def test_put_full_unserializable_data_leaves_no_file(self):
+        with self.assertRaises(TypeError):
+            self.cache.put_full("f-bad2", {"payload": {"a"}})
+        self.assertFalse(os.path.exists(self.cache._path("full", "f-bad2")))
+        self.assertIsNone(self.cache.get_full("f-bad2"))
+
+    def test_put_full_unserializable_data_keeps_previous_entry(self):
+        self.cache.put_full("f-keep", {"v": 1})
+        with self.assertRaises(TypeError):
+            self.cache.put_full("f-keep", {"v": object()})
+        self.assertEqual(self.cache.get_full("f-keep"), {"v": 1})
+
+
 if __name__ == "__main__":
     unittest.main()
