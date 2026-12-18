@@ -280,6 +280,22 @@ class TestRunLabelsDoctor(unittest.TestCase):
         mock_redir.assert_called_once_with(client, ["OldLabel=NewLabel"])
         self.assertIn("Applied 2 change", buf.getvalue())
 
+    def test_run_labels_doctor_authenticate_failure_propagates_before_report(self):
+        client = ExtendedFakeGmailClient(labels=[make_user_label("Work", "L1")])
+        args = make_args(set_visibility=True, imap_redirect=None, imap_delete=None)
+        with (
+            patch("mail.utils.cli_helpers.gmail_provider_from_args", return_value=client),
+            patch.object(client, "authenticate", side_effect=RuntimeError("auth failed")),
+            patch("mail.labels.commands_plan._analyze_labels") as mock_analyze,
+            capture_stdout() as buf,
+        ):
+            from mail.labels.commands_doctor import run_labels_doctor
+
+            with self.assertRaisesRegex(RuntimeError, "auth failed"):
+                run_labels_doctor(args)
+        mock_analyze.assert_not_called()
+        self.assertEqual(buf.getvalue(), "")
+
 
 # ---------------------------------------------------------------------------
 # _prune_one_label (lines 138-148)
@@ -694,6 +710,26 @@ class TestMaybeSweepAfterSuggestions(unittest.TestCase):
         self.assertEqual(called_ns.days, 7)
         self.assertFalse(called_ns.only_inbox)
         self.assertTrue(called_ns.dry_run)
+
+    def test_maybe_sweep_after_suggestions_sweep_failure_propagates(self):
+        args = make_args(
+            sweep_days=3,
+            credentials="cred.json",
+            token="tok.json",  # noqa: S106  # nosec B106 - test file path
+            cache=None,
+            config="cfg.yaml",
+            pages=2,
+            batch_size=50,
+        )
+        with (
+            patch(
+                "mail.filters.commands.run_filters_sweep", side_effect=RuntimeError("sweep boom")
+            ) as mock_sweep,
+            capture_stdout(),
+            self.assertRaisesRegex(RuntimeError, "sweep boom"),
+        ):
+            self.maybe_sweep(args, dry_run=False)
+        mock_sweep.assert_called_once()
 
 
 # ---------------------------------------------------------------------------
