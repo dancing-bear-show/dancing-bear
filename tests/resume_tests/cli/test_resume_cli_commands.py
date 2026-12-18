@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
 import tempfile
 import unittest
 
-from tests.fixtures import run, temp_yaml_file
+from core.cli_errors import CLIError, ExitCode
+from tests.fixtures import TempDirMixin, run, temp_yaml_file
 
 
 def _run_experience_overlay_render(case, tmpdir, profile, template):
@@ -1299,6 +1301,126 @@ class TestResumeCLIExportPdf(unittest.TestCase):
                     "This is the silent-overwrite bug from BLOCKER 3."
                 ),
             )
+
+
+class TestResumeCLIDirectCommandSadPaths(TempDirMixin, unittest.TestCase):
+    """Sad paths for command functions called directly (no subprocess)."""
+
+    def _write(self, name: str, text: str) -> str:
+        path = os.path.join(self.tmpdir, name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def _args(self, **kw):
+        ns = argparse.Namespace(profile=None, out=None, out_dir=self.tmpdir)
+        for k, v in kw.items():
+            setattr(ns, k, v)
+        return ns
+
+    def _assert_not_dict_usage_error(self, call):
+        with self.assertRaises(CLIError) as ctx:
+            call()
+        self.assertEqual(ctx.exception.code, ExitCode.USAGE)
+        self.assertIn("candidate data must be a dict", str(ctx.exception))
+        self.assertIn("list", str(ctx.exception))
+
+    def test_cmd_align_rejects_non_dict_data_file(self):
+        from resume.cli.cmd_align import cmd_align
+
+        data = self._write("data.yaml", "- one\n- two\n")
+        job = self._write("job.yaml", "title: x\n")
+        out = os.path.join(self.tmpdir, "al.json")
+        args = self._args(data=data, job=job, tailored=None, out=out)
+        self._assert_not_dict_usage_error(lambda: cmd_align(args))
+        self.assertFalse(os.path.exists(out))
+
+    def test_cmd_align_missing_job_file_raises_file_not_found(self):
+        from resume.cli.cmd_align import cmd_align
+
+        data = self._write("data.yaml", "name: A\n")
+        out = os.path.join(self.tmpdir, "al.json")
+        args = self._args(data=data, job=os.path.join(self.tmpdir, "nope.yaml"), tailored=None, out=out)
+        with self.assertRaises(FileNotFoundError):
+            cmd_align(args)
+        self.assertFalse(os.path.exists(out))
+
+    def test_cmd_align_rejects_path_traversal_profile(self):
+        from resume.cli.cmd_align import cmd_align
+
+        data = self._write("data.yaml", "name: A\n")
+        job = self._write("job.yaml", "title: x\n")
+        args = self._args(data=data, job=job, tailored=None, profile="../evil")
+        with self.assertRaises(CLIError) as ctx:
+            cmd_align(args)
+        self.assertEqual(ctx.exception.code, ExitCode.USAGE)
+
+    def test_cmd_summarize_rejects_non_dict_data_file(self):
+        from resume.cli.cmd_summarize import cmd_summarize
+
+        data = self._write("data.yaml", "- one\n- two\n")
+        out = os.path.join(self.tmpdir, "sum.md")
+        args = self._args(data=data, seed=None, out=out)
+        self._assert_not_dict_usage_error(lambda: cmd_summarize(args))
+        self.assertFalse(os.path.exists(out))
+
+    def test_cmd_summarize_missing_data_file_raises_file_not_found(self):
+        from resume.cli.cmd_summarize import cmd_summarize
+
+        args = self._args(data=os.path.join(self.tmpdir, "nope.yaml"), seed=None)
+        with self.assertRaises(FileNotFoundError):
+            cmd_summarize(args)
+
+    def test_cmd_candidate_init_rejects_non_dict_data_file(self):
+        from resume.cli.cmd_align import cmd_candidate_init
+
+        data = self._write("data.yaml", "- one\n- two\n")
+        out = os.path.join(self.tmpdir, "cand.yaml")
+        args = self._args(data=data, include_experience=False, max_bullets=3, out=out)
+        self._assert_not_dict_usage_error(lambda: cmd_candidate_init(args))
+        self.assertFalse(os.path.exists(out))
+
+    def test_cmd_candidate_init_rejects_path_traversal_profile(self):
+        from resume.cli.cmd_align import cmd_candidate_init
+
+        data = self._write("data.yaml", "name: A\n")
+        args = self._args(data=data, include_experience=False, max_bullets=3, profile="a/b")
+        with self.assertRaises(CLIError) as ctx:
+            cmd_candidate_init(args)
+        self.assertEqual(ctx.exception.code, ExitCode.USAGE)
+
+    def test_cmd_style_build_rejects_path_traversal_profile_even_with_out(self):
+        from resume.cli.cmd_style import cmd_style_build
+
+        out = os.path.join(self.tmpdir, "style.json")
+        args = self._args(corpus_dir=self.tmpdir, profile="../evil", out=out)
+        with self.assertRaises(CLIError) as ctx:
+            cmd_style_build(args)
+        self.assertEqual(ctx.exception.code, ExitCode.USAGE)
+        self.assertFalse(os.path.exists(out))
+
+    def test_cmd_structure_without_python_docx_raises_runtime_error(self):
+        from unittest import mock
+
+        from resume.cli.cmd_render import cmd_structure
+
+        out = os.path.join(self.tmpdir, "struct.json")
+        args = self._args(source="ref.docx", out=out)
+        with mock.patch("resume.structure.safe_import", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "requires python-docx"):
+                cmd_structure(args)
+        self.assertFalse(os.path.exists(out))
+
+    def test_cmd_structure_rejects_path_traversal_profile(self):
+        from unittest import mock
+
+        from resume.cli.cmd_render import cmd_structure
+
+        args = self._args(source="ref.docx", profile="../evil")
+        with mock.patch("resume.cli.cmd_render.infer_structure_from_docx", return_value={}):
+            with self.assertRaises(CLIError) as ctx:
+                cmd_structure(args)
+        self.assertEqual(ctx.exception.code, ExitCode.USAGE)
 
 
 if __name__ == "__main__":
