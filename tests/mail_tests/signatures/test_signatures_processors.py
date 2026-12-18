@@ -376,7 +376,7 @@ class TestSignaturesSyncProcessorErrors(unittest.TestCase):
             payload = SignaturesSyncPayload(
                 context=FakeMailContext(gmail_client=FakeGmailClient()),
                 config={"signatures": {"default_html": "<p>Hi</p>"}},
-                dry_run=True,
+                dry_run=False,
             )
             with patch("mail.signatures.processors.output_dir", return_value=blocker):
                 result = SignaturesSyncProcessor().process(payload)

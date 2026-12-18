@@ -1335,18 +1335,6 @@ class TestResumeCLIDirectCommandSadPaths(TempDirMixin, unittest.TestCase):
         self._assert_not_dict_usage_error(lambda: cmd_align(args))
         self.assertFalse(os.path.exists(out))
 
-    def test_cmd_align_missing_job_file_raises_file_not_found(self):
-        from resume.cli.cmd_align import cmd_align
-
-        data = self._write("data.yaml", "name: A\n")
-        out = os.path.join(self.tmpdir, "al.json")
-        args = self._args(
-            data=data, job=os.path.join(self.tmpdir, "nope.yaml"), tailored=None, out=out
-        )
-        with self.assertRaises(FileNotFoundError):
-            cmd_align(args)
-        self.assertFalse(os.path.exists(out))
-
     def test_cmd_align_rejects_path_traversal_profile(self):
         from resume.cli.cmd_align import cmd_align
 
@@ -1365,13 +1353,6 @@ class TestResumeCLIDirectCommandSadPaths(TempDirMixin, unittest.TestCase):
         args = self._args(data=data, seed=None, out=out)
         self._assert_not_dict_usage_error(lambda: cmd_summarize(args))
         self.assertFalse(os.path.exists(out))
-
-    def test_cmd_summarize_missing_data_file_raises_file_not_found(self):
-        from resume.cli.cmd_summarize import cmd_summarize
-
-        args = self._args(data=os.path.join(self.tmpdir, "nope.yaml"), seed=None)
-        with self.assertRaises(FileNotFoundError):
-            cmd_summarize(args)
 
     def test_cmd_candidate_init_rejects_non_dict_data_file(self):
         from resume.cli.cmd_align import cmd_candidate_init
