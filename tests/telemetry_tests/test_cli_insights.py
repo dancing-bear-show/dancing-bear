@@ -315,3 +315,43 @@ class TestRegistration(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDefaultRulesLocation(_CliCase):
+    """Without --rules the rules come from ``~/.telemetry-transcripts/rules.yaml``.
+
+    ``Path.home`` is redirected to a temp dir so the real home is never read.
+    """
+
+    def blame_avoidable_by_tool(self) -> dict[str, int]:
+        self.write_usage()
+        with tempfile.TemporaryDirectory() as home:
+            self.fake_home = Path(home)
+            with mock.patch.object(Path, "home", return_value=self.fake_home):
+                rows = self.run_json(["blame"], with_rules=False)
+        return {r["key"]: r["avoidable_calls"] for r in rows}
+
+    def test_no_rules_file_at_default_location_uses_default_rules(self):
+        avoidable = self.blame_avoidable_by_tool()
+        self.assertEqual(avoidable, {"Bash": 3, "Read": 0})
+        self.assertFalse((self.fake_home / ".telemetry-transcripts").exists())
+
+    def test_default_location_rules_file_is_honoured(self):
+        self.write_usage()
+        with tempfile.TemporaryDirectory() as home:
+            rules_dir = Path(home) / ".telemetry-transcripts"
+            rules_dir.mkdir()
+            override = {"avoidable": {"bash-as-grep": {"enabled": False}}}
+            (rules_dir / "rules.yaml").write_text(yaml.safe_dump(override))
+            with mock.patch.object(Path, "home", return_value=Path(home)):
+                rows = self.run_json(["blame"], with_rules=False)
+        avoidable = {r["key"]: r["avoidable_calls"] for r in rows}
+        self.assertEqual(avoidable, {"Bash": 1, "Read": 0})
+
+    def test_tips_without_rules_reads_default_location(self):
+        self.write_usage()
+        with tempfile.TemporaryDirectory() as home:
+            with mock.patch.object(Path, "home", return_value=Path(home)):
+                rc, out, err = self.run_cli(["tips", "--format", "json"], with_rules=False)
+        self.assertEqual(rc, 0, msg=err)
+        self.assertIsInstance(json.loads(out), list)

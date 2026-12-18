@@ -201,6 +201,112 @@ class TestWorkflowName(unittest.TestCase):
         rows = blame_rows([session([first, broken])], BASH_RULES, "workflow", SINCE)
         self.assertEqual(by_key(rows)["alpha"].calls, 2)
 
+    def _labels_after(self, broken_command: str, tool: str = "Bash", key: str = "command") -> dict:
+        first = tool_evt("Bash", {"command": "./bin/workflow run workflows/alpha.yaml"})
+        broken = tool_evt(tool, {key: broken_command})
+        return by_key(blame_rows([session([first, broken])], BASH_RULES, "workflow", SINCE))
+
+    def test_untokenisable_text_merely_mentioning_workflow_keeps_label(self):
+        for command in (
+            "cat <<'EOF'\nthe workflow's design\nEOF",
+            "cat <<'EOF'\nworkflows don't run\nEOF",
+            "echo it's in workflows/foo.yaml",
+        ):
+            with self.subTest(command=command):
+                rows = self._labels_after(command)
+                self.assertEqual(rows["alpha"].calls, 2)
+                self.assertNotIn(MISSING_KEY, rows)
+
+    def test_untokenisable_workflow_invocation_still_resets_label(self):
+        for command in (
+            './bin/workflow run "x.yaml',
+            'workflow --verbose run "x.yaml',
+            'sudo workflow run "x.yaml',
+        ):
+            with self.subTest(command=command):
+                rows = self._labels_after(command)
+                self.assertEqual(rows["alpha"].calls, 1)
+                self.assertEqual(rows[MISSING_KEY].calls, 1)
+
+    def test_untokenisable_skill_workflow_flag_resets_label(self):
+        rows = self._labels_after('--workflow "x', tool="Skill", key="args")
+        self.assertEqual(rows[MISSING_KEY].calls, 1)
+
+    def test_untokenisable_skill_text_without_flag_keeps_label(self):
+        rows = self._labels_after("the workflow's plan", tool="Skill", key="args")
+        self.assertEqual(rows["alpha"].calls, 2)
+
+    def _bash_label(self, command: str) -> str | None:
+        return workflow_name(tool_evt("Bash", {"command": command}))
+
+    def test_wrapped_workflow_run_is_detected(self):
+        for command in (
+            "sudo workflow run x.yaml",
+            "sudo -u root workflow run x.yaml",
+            "timeout 5 workflow run x.yaml",
+            "timeout --foreground -s KILL 5 ./bin/workflow run x.yaml",
+            "env FOO=1 workflow run x.yaml",
+            "env -u HOME FOO=1 workflow run x.yaml",
+            "nohup ./bin/workflow run x.yaml &",
+            "time ./bin/workflow run x.yaml",
+            "nice -n 5 workflow run x.yaml",
+            "uv run workflow run x.yaml",
+            "uv run --with yaml workflow run x.yaml",
+            "sudo nohup timeout 9 env A=b ./bin/workflow run x.yaml",
+            "/usr/bin/env workflow run x.yaml",
+            "bash -c 'workflow run x.yaml'",
+            'sh -c "cd /r && ./bin/workflow run x.yaml"',
+            "sudo bash -lc 'workflow run x.yaml'",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self._bash_label(command), "x")
+
+    def test_global_flags_between_workflow_and_run_are_skipped(self):
+        for command in (
+            "workflow --verbose run x.yaml",
+            "./bin/workflow --agentic-format json run x.yaml",
+            "workflow -h --agentic run x.yaml",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self._bash_label(command), "x")
+
+    def test_wrapper_text_that_is_not_a_wrapped_workflow_is_none(self):
+        for command in (
+            "echo sudo workflow run x",
+            "timeout 5 cat workflow.log",
+            "timeout 5 workflow list run x",
+            "sudo",
+            "timeout 5",
+            "uv pip workflow run x.yaml",
+            "uv",
+            "bash -c",
+            "bash -c 'echo \"x'",
+            "bash -c 'echo workflow run x'",
+            "bash script.sh workflow run x",
+            "workflow --verbose",
+            "workflow --verbose list run x",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self._bash_label(command))
+
+    def test_empty_token_is_a_positional_not_a_separator(self):
+        self.assertEqual(self._bash_label('workflow run "" x.yaml'), "x")
+        self.assertEqual(self._bash_label('workflow run --params "" x.yaml'), "x")
+        self.assertIsNone(self._bash_label('workflow run ""'))
+
+    def test_shell_variable_target_is_unknown(self):
+        for command in (
+            "workflow run $WF",
+            "workflow run ${DIR}/x.yaml",
+            "workflow run $WF x.yaml",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self._bash_label(command))
+
+    def test_leading_and_trailing_operators_do_not_hide_the_command(self):
+        self.assertEqual(self._bash_label("; workflow run x.yaml;"), "x")
+        self.assertEqual(self._bash_label("echo hi;; workflow run x.yaml"), "x")
+
 
 class TestRepoKey(unittest.TestCase):
     def test_worktree_path_folds_into_parent_repo(self):

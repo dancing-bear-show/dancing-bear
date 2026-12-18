@@ -4,6 +4,7 @@ Pure and rich-free: no I/O and no printing. Callers pass ``BilledSession``
 lists from ``TranscriptProvider.get_billed_sessions`` and format the rows.
 """
 
+import re
 import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -28,6 +29,23 @@ _WORKFLOW_PROGRAM = "workflow"
 _SEPARATOR_CHARS = frozenset("();<>|&")
 # `workflow run` options that consume the next token (see `./bin/workflow run --help`).
 _RUN_VALUE_FLAGS = frozenset({"--workspace", "--params", "--run-id", "--format", "-f"})
+# Top-level `workflow` options that consume the next token (see `./bin/workflow --help`).
+_GLOBAL_VALUE_FLAGS = frozenset({"--agentic-format", "--agentic-domain"})
+# Wrapper commands skipped before the program word: name -> (value-taking flags, positionals).
+_WRAPPERS: dict[str, tuple[frozenset[str], int]] = {
+    "sudo": (frozenset({"-u", "-g"}), 0),
+    "env": (frozenset({"-u"}), 0),
+    "nohup": (frozenset(), 0),
+    "time": (frozenset(), 0),
+    "nice": (frozenset({"-n"}), 0),
+    "timeout": (frozenset({"-s", "-k"}), 1),
+    "uv": (frozenset({"--with", "--python", "-p"}), 0),
+}
+_SHELLS = frozenset({"bash", "sh", "zsh"})
+_SHELL_SCRIPT_FLAGS = frozenset({"-c", "-lc", "-ic"})
+# A call plausibly invoking the program: a `workflow` word (bare or `.../workflow`) then `run`.
+_BASH_CALL = re.compile(r"(?:^|[\s;&|(/])workflow(?:\s+-\S+)*\s+run\b")
+_SKILL_CALL = re.compile(r"--workflow\b")
 
 _KeyedEvents = list[tuple[str, SessionEvent]]
 
@@ -95,7 +113,7 @@ def _skill_workflow(tokens: list[str]) -> str | None:
 
 
 def _is_separator(tok: str) -> bool:
-    return all(c in _SEPARATOR_CHARS for c in tok)
+    return bool(tok) and all(c in _SEPARATOR_CHARS for c in tok)
 
 
 def _is_assignment(tok: str) -> bool:
@@ -117,29 +135,97 @@ def _simple_commands(tokens: list[str]) -> list[list[str]]:
     return commands
 
 
+def _skip_options(args: list[str], value_flags: frozenset[str], positionals: int = 0) -> list[str]:
+    """Drop leading flags (and values of *value_flags*), ``VAR=x`` words and *positionals* args."""
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if tok in value_flags:
+            i += 2
+        elif tok.startswith("-") or _is_assignment(tok):
+            i += 1
+        elif positionals:
+            positionals -= 1
+            i += 1
+        else:
+            break
+    return args[i:]
+
+
 def _run_target(args: list[str]) -> str | None:
-    """Return the first positional of ``workflow run`` args, skipping flags and their values."""
+    """Return the first positional of ``workflow run`` args, skipping flags and their values.
+
+    An empty token is not a positional; a shell variable is an unknown target (None).
+    """
     skip_value = False
     for tok in args:
         if skip_value:
             skip_value = False
         elif tok in _RUN_VALUE_FLAGS:
             skip_value = True
-        elif not tok.startswith("-"):
-            return tok
+        elif tok and not tok.startswith("-"):
+            return None if "$" in tok else tok
     return None
+
+
+def _strip_wrapper(cmd: list[str]) -> list[str] | None:
+    """Return *cmd* without its wrapper command (sudo, env, timeout ...), or None."""
+    name = Path(cmd[0]).name
+    spec = _WRAPPERS.get(name)
+    args = cmd[1:]
+    if spec is None:
+        return None
+    if name == "uv":
+        if args[:1] != ["run"]:
+            return None
+        args = args[1:]
+    return _skip_options(args, spec[0], spec[1])
+
+
+def _command_words(cmd: list[str]) -> list[str]:
+    """Return *cmd* with every leading wrapper command removed."""
+    while cmd:
+        rest = _strip_wrapper(cmd)
+        if rest is None:
+            break
+        cmd = rest
+    return cmd
+
+
+def _shell_script(cmd: list[str]) -> str | None:
+    """Return the script of ``bash -c '<script>'`` (also sh, zsh), or None."""
+    if Path(cmd[0]).name not in _SHELLS:
+        return None
+    for i, tok in enumerate(cmd[1:], start=1):
+        if tok in _SHELL_SCRIPT_FLAGS:
+            return cmd[i + 1] if i + 1 < len(cmd) else None
+    return None
+
+
+def _command_workflow(cmd: list[str]) -> str | None:
+    """Return X when one simple command is ``[wrappers] workflow [flags] run X``."""
+    cmd = _command_words(cmd)
+    if not cmd:
+        return None
+    script = _shell_script(cmd)
+    if script is not None:
+        return _bash_workflow(_split_words(script) or [])
+    if Path(cmd[0]).name != _WORKFLOW_PROGRAM:
+        return None
+    rest = _skip_options(cmd[1:], _GLOBAL_VALUE_FLAGS)
+    return _run_target(rest[1:]) if rest[:1] == ["run"] else None
 
 
 def _bash_workflow(tokens: list[str]) -> str | None:
     """Return X from a ``<path>/workflow run X`` command in *tokens*.
 
     Only a command word counts: ``echo workflow run foo`` names no workflow.
+    Wrappers (sudo, env, nohup, timeout, time, nice, uv run, bash -c) are skipped.
     """
     for cmd in _simple_commands(tokens):
-        if len(cmd) >= 3 and Path(cmd[0]).name == _WORKFLOW_PROGRAM and cmd[1] == "run":
-            target = _run_target(cmd[2:])
-            if target:
-                return target
+        target = _command_workflow(cmd)
+        if target:
+            return target
     return None
 
 
@@ -171,12 +257,13 @@ def workflow_name(evt: SessionEvent) -> str | None:
 
 
 def _unparseable_workflow_call(evt: SessionEvent) -> bool:
-    """True when a tool_use mentions a workflow but its text cannot be tokenised."""
+    """True when a tool_use plausibly calls a workflow but its text cannot be tokenised."""
     source = _label_source(evt)
     if source is None:
         return False
-    text = source[1]
-    return _WORKFLOW_PROGRAM in text and _split_words(text) is None
+    finder, text = source
+    pattern = _SKILL_CALL if finder is _skill_workflow else _BASH_CALL
+    return bool(pattern.search(text)) and _split_words(text) is None
 
 
 def repo_key(project_path: str) -> str:
