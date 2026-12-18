@@ -588,9 +588,13 @@ class TestMissingIntervalSkipped(unittest.TestCase):
     def test_missing_interval_master_skipped(self):
         from calendars.importer.outlook_provider import OutlookCalendarProvider
 
-        master = _weekly_master("m-noint", "Synthetic No Interval", ["monday"], "2026-01-05", "2026-03-30")
+        master = _weekly_master(
+            "m-noint", "Synthetic No Interval", ["monday"], "2026-01-05", "2026-03-30"
+        )
         del master["recurrence"]["pattern"]["interval"]
-        svc = _FakeSvc(events=[_occurrence("Synthetic No Interval", "m-noint")], masters={"m-noint": master})
+        svc = _FakeSvc(
+            events=[_occurrence("Synthetic No Interval", "m-noint")], masters={"m-noint": master}
+        )
         provider = OutlookCalendarProvider(svc=svc)
         events = provider.list_events(("2026-01-01", "2026-12-31"))
 

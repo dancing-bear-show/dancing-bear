@@ -1340,7 +1340,9 @@ class TestResumeCLIDirectCommandSadPaths(TempDirMixin, unittest.TestCase):
 
         data = self._write("data.yaml", "name: A\n")
         out = os.path.join(self.tmpdir, "al.json")
-        args = self._args(data=data, job=os.path.join(self.tmpdir, "nope.yaml"), tailored=None, out=out)
+        args = self._args(
+            data=data, job=os.path.join(self.tmpdir, "nope.yaml"), tailored=None, out=out
+        )
         with self.assertRaises(FileNotFoundError):
             cmd_align(args)
         self.assertFalse(os.path.exists(out))
