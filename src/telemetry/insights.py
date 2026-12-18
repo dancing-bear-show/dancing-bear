@@ -46,8 +46,25 @@ _SHELL_SCRIPT_FLAGS = frozenset({"-c", "-lc", "-ic"})
 # A call plausibly invoking the program: a `workflow` word (bare or `.../workflow`) then `run`.
 _BASH_CALL = re.compile(r"(?:^|[\s;&|(/])workflow(?:\s+-\S+)*\s+run\b")
 _SKILL_CALL = re.compile(r"--workflow\b")
+_YAML_SUFFIXES = (".yaml", ".yml")
 
 _KeyedEvents = list[tuple[str, SessionEvent]]
+
+
+@dataclass(frozen=True)
+class _WorkflowRun:
+    """A workflow invocation; *target* is None when it does not resolve (e.g. ``$WF``)."""
+
+    target: str | None
+
+
+@dataclass(frozen=True)
+class _LabelSource:
+    """Text of a tool_use that can name a workflow, with how to read it."""
+
+    finder: Callable[[list[str]], _WorkflowRun | None]
+    pattern: re.Pattern[str]
+    text: str
 
 
 @dataclass(frozen=True)
@@ -102,14 +119,32 @@ def _split_words(text: str) -> list[str] | None:
         return None
 
 
-def _skill_workflow(tokens: list[str]) -> str | None:
-    """Return the value of ``--workflow X`` / ``--workflow=X`` in *tokens*."""
-    for i, tok in enumerate(tokens):
-        if tok == _WORKFLOW_FLAG and i + 1 < len(tokens):
-            return tokens[i + 1]
-        if tok.startswith(_WORKFLOW_FLAG + "="):
-            return tok.split("=", 1)[1] or None
+def _positional_workflow(tokens: list[str]) -> _WorkflowRun | None:
+    """Return the run named by a leading positional ``*.yaml`` / ``*.yml`` token, if any."""
+    skip_value = False
+    for tok in tokens:
+        if skip_value:
+            skip_value = False
+        elif tok in _RUN_VALUE_FLAGS:
+            skip_value = True
+        elif tok and not tok.startswith("-"):
+            if not tok.lower().endswith(_YAML_SUFFIXES):
+                return None
+            return _WorkflowRun(None if "$" in tok else tok)
     return None
+
+
+def _skill_workflow(tokens: list[str]) -> _WorkflowRun | None:
+    """Return the run named by Skill args: ``--workflow X``, ``--workflow=X`` or a positional yaml.
+
+    A ``--workflow`` flag with no value is a run with an unknown target.
+    """
+    for i, tok in enumerate(tokens):
+        if tok == _WORKFLOW_FLAG:
+            return _WorkflowRun(tokens[i + 1] if i + 1 < len(tokens) else None)
+        if tok.startswith(_WORKFLOW_FLAG + "="):
+            return _WorkflowRun(tok.split("=", 1)[1] or None)
+    return _positional_workflow(tokens)
 
 
 def _is_separator(tok: str) -> bool:
@@ -202,8 +237,8 @@ def _shell_script(cmd: list[str]) -> str | None:
     return None
 
 
-def _command_workflow(cmd: list[str]) -> str | None:
-    """Return X when one simple command is ``[wrappers] workflow [flags] run X``."""
+def _command_workflow(cmd: list[str]) -> _WorkflowRun | None:
+    """Return the run when one simple command is ``[wrappers] workflow [flags] run [X]``."""
     cmd = _command_words(cmd)
     if not cmd:
         return None
@@ -213,57 +248,60 @@ def _command_workflow(cmd: list[str]) -> str | None:
     if Path(cmd[0]).name != _WORKFLOW_PROGRAM:
         return None
     rest = _skip_options(cmd[1:], _GLOBAL_VALUE_FLAGS)
-    return _run_target(rest[1:]) if rest[:1] == ["run"] else None
+    return _WorkflowRun(_run_target(rest[1:])) if rest[:1] == ["run"] else None
 
 
-def _bash_workflow(tokens: list[str]) -> str | None:
-    """Return X from a ``<path>/workflow run X`` command in *tokens*.
+def _bash_workflow(tokens: list[str]) -> _WorkflowRun | None:
+    """Return the run of a ``<path>/workflow run X`` command in *tokens*, preferring a resolved one.
 
-    Only a command word counts: ``echo workflow run foo`` names no workflow.
+    Only a command word counts: ``echo workflow run foo`` is no run.
     Wrappers (sudo, env, nohup, timeout, time, nice, uv run, bash -c) are skipped.
     """
-    for cmd in _simple_commands(tokens):
-        target = _command_workflow(cmd)
-        if target:
-            return target
-    return None
+    runs = [run for cmd in _simple_commands(tokens) if (run := _command_workflow(cmd))]
+    return next((r for r in runs if r.target), runs[0] if runs else None)
 
 
-def _label_source(evt: SessionEvent) -> tuple[Callable[[list[str]], str | None], str] | None:
-    """Return (finder, text) for a tool_use that can carry a workflow label."""
+def _label_source(evt: SessionEvent) -> _LabelSource | None:
+    """Return the label source for a tool_use that can carry a workflow label."""
     inp = evt.tool_input or {}
     if evt.tool_name == "Skill":
-        finder, text = _skill_workflow, inp.get("args")
+        finder, pattern, text = _skill_workflow, _SKILL_CALL, inp.get("args")
     elif evt.tool_name == "Bash":
-        finder, text = _bash_workflow, inp.get("command")
+        finder, pattern, text = _bash_workflow, _BASH_CALL, inp.get("command")
     else:
         return None
-    return (finder, text) if isinstance(text, str) else None
+    return _LabelSource(finder, pattern, text) if isinstance(text, str) else None
+
+
+def _workflow_run(evt: SessionEvent) -> _WorkflowRun | None:
+    """Return the workflow run a tool_use invokes, or None.
+
+    Tokenisable text is judged by the token parser alone, so prose that merely
+    mentions ``workflow run`` is no run. Text that cannot be tokenised falls
+    back to the raw-text pattern, as an unknown-target run.
+    """
+    source = _label_source(evt)
+    if source is None:
+        return None
+    tokens = _split_words(source.text)
+    if tokens is None:
+        return _WorkflowRun(None) if source.pattern.search(source.text) else None
+    return source.finder(tokens)
 
 
 def workflow_name(evt: SessionEvent) -> str | None:
     """Return the workflow label a tool_use names, or None.
 
-    Reads Skill args (``--workflow X``) and Bash commands
-    (``./bin/workflow run X``); the label is ``Path(X).stem``.
+    Reads Skill args (``--workflow X`` or a positional ``X.yaml``) and Bash
+    commands (``./bin/workflow run X``); the label is ``Path(X).stem``.
     """
-    source = _label_source(evt)
-    if source is None:
-        return None
-    finder, text = source
-    tokens = _split_words(text)
-    target = finder(tokens) if tokens else None
-    return Path(target).stem if target else None
+    run = _workflow_run(evt)
+    return Path(run.target).stem if run and run.target else None
 
 
 def _is_workflow_call(evt: SessionEvent) -> bool:
-    """True when a tool_use plausibly invokes a workflow, whether or not its target resolves."""
-    source = _label_source(evt)
-    if source is None:
-        return False
-    finder, text = source
-    pattern = _SKILL_CALL if finder is _skill_workflow else _BASH_CALL
-    return bool(pattern.search(text))
+    """True when a tool_use invokes a workflow, whether or not its target resolves."""
+    return _workflow_run(evt) is not None
 
 
 def repo_key(project_path: str) -> str:

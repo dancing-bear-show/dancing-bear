@@ -34,12 +34,14 @@ from tests.telemetry_tests.shared_fixtures import (
     BASH_RULES,
     TempProjectsDirMixin,
     _write_jsonl,
+    make_assistant_record,
     make_tool_use_block,
 )
 from tests.telemetry_tests.test_transcript_billed_sessions import (
     NOW,
     PROJECT,
     block_turn_records,
+    iso,
     three_tool_blocks,
 )
 
@@ -245,6 +247,62 @@ class TestWorkflowName(unittest.TestCase):
     def test_untokenisable_skill_text_without_flag_keeps_label(self):
         rows = self._labels_after("the workflow's plan", tool="Skill", key="args")
         self.assertEqual(rows["alpha"].calls, 2)
+
+    def test_tokenisable_prose_mentioning_workflow_run_keeps_label(self):
+        for command in (
+            "git commit -m 'docs: explain workflow run semantics'",
+            'echo "workflow run x"',
+        ):
+            with self.subTest(command=command):
+                rows = self._labels_after(command)
+                self.assertEqual(rows["alpha"].calls, 2)
+                self.assertNotIn(MISSING_KEY, rows)
+
+    def test_tokenisable_unresolved_workflow_run_resets_label(self):
+        for command in ("sudo workflow run $WF", "bash -c 'workflow run $WF'"):
+            with self.subTest(command=command):
+                rows = self._labels_after(command)
+                self.assertEqual(rows["alpha"].calls, 1)
+                self.assertEqual(rows[MISSING_KEY].calls, 1)
+
+    def test_unparseable_bin_workflow_run_resets_label(self):
+        rows = self._labels_after('./bin/workflow run "x')
+        self.assertEqual(rows["alpha"].calls, 1)
+        self.assertEqual(rows[MISSING_KEY].calls, 1)
+
+    def test_skill_workflow_flag_without_value_resets_label(self):
+        for args in ("--workflow", "--workflow="):
+            with self.subTest(args=args):
+                rows = self._labels_after(args, tool="Skill", key="args")
+                self.assertEqual(rows["alpha"].calls, 1)
+                self.assertEqual(rows[MISSING_KEY].calls, 1)
+
+    def _skill_label(self, args: str) -> str | None:
+        return workflow_name(tool_evt("Skill", {"skill": "workflow", "args": args}))
+
+    def test_skill_positional_yaml_is_labelled(self):
+        self.assertEqual(self._skill_label("workflows/foo.yaml --execute"), "foo")
+        self.assertEqual(self._skill_label("workflows/foo.yml"), "foo")
+        self.assertEqual(self._skill_label("--params a=b workflows/foo.yaml"), "foo")
+        self.assertEqual(self._skill_label("workflows/foo.yaml --params a=b"), "foo")
+
+    def test_skill_non_yaml_first_positional_is_not_a_label(self):
+        for args in (
+            "list",
+            "--execute list workflows/foo.yaml",
+            "--params workflows/foo.yaml",
+            "",
+        ):
+            with self.subTest(args=args):
+                self.assertIsNone(self._skill_label(args))
+
+    def test_skill_workflow_flag_wins_over_positional(self):
+        self.assertEqual(self._skill_label("workflows/foo.yaml --workflow bar.yaml"), "bar")
+
+    def test_skill_positional_with_shell_variable_resets_label(self):
+        rows = self._labels_after("$DIR/foo.yaml", tool="Skill", key="args")
+        self.assertEqual(rows["alpha"].calls, 1)
+        self.assertEqual(rows[MISSING_KEY].calls, 1)
 
     def _bash_label(self, command: str) -> str | None:
         return workflow_name(tool_evt("Bash", {"command": command}))
@@ -579,6 +637,30 @@ class TestBlameCompareReconcile(TempProjectsDirMixin, unittest.TestCase):
         current = by_key(compare_rows(sessions, "period", NOW, DAYS))["current"]
         self.assertGreater(current.cost, 0.0)
         self.assertAlmostEqual(blame_total, current.cost)
+
+    def test_text_only_billed_call_counts_in_compare_but_not_in_blame(self):
+        tool_turn = block_turn_records(
+            session_id="sess-a",
+            at=NOW - timedelta(days=1),
+            message_id="msg-1",
+            request_id="req-1",
+            blocks=three_tool_blocks(),
+        )
+        text_turn = [
+            make_assistant_record(
+                session_id="sess-a",
+                timestamp=iso(NOW - timedelta(days=1)),
+                message_id="msg-2",
+                request_id="req-2",
+            )
+        ]
+        _write_jsonl(self.project_dir(PROJECT), "sess-a.jsonl", tool_turn + text_turn)
+        sessions = self.provider.get_billed_sessions(since=NOW - timedelta(days=2 * DAYS))
+        blame_total = sum(r.cost for r in blame_rows(sessions, BASH_RULES, "tool", SINCE))
+        current = by_key(compare_rows(sessions, "period", NOW, DAYS))["current"]
+        self.assertEqual(current.calls, 2)
+        self.assertGreater(current.cost, blame_total)
+        self.assertGreater(blame_total, 0.0)
 
     def test_blame_by_workflow_over_real_transcript_labels_stage_cost(self):
         blocks = [

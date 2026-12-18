@@ -40,6 +40,7 @@ works without it.
 ```
 
 Notes on `blame` / `tips` / `compare`:
+- `blame` attributes only billed API calls that contain tool_use blocks; `compare` totals every billed call, so text-only calls appear in `compare` but not in `blame`.
 - Repo path decoding is lossy; `.claude/worktrees/<name>` dirs fold into the parent repo.
 - `tool_use` events without a message key are not deduplicated.
 - Stage agents in subagent transcripts land in `(none)` for `--by workflow`.

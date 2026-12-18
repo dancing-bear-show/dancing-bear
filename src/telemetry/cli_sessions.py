@@ -254,7 +254,10 @@ def cmd_agents(args: argparse.Namespace) -> int:
     return 0
 
 
-@app.command("blame", help="Attribute tool calls and cost by tool, repo or workflow.")
+@app.command(
+    "blame",
+    help="Attribute tool-call cost by tool, repo or workflow (calls without tools are excluded).",
+)
 @app.argument("-d", "--days", type=int, default=7, help="Number of past days to include.")
 @app.argument(
     "--by",
