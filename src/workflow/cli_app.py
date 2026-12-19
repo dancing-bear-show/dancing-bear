@@ -17,6 +17,10 @@ from core.cli_output import emit_one
 from core.yamlio import dump_yaml_text
 from workflow.meta import META
 
+# Shared with the cli_commands* registration modules and the cli_dispatch*
+# and cli_compile handlers.
+__all__ = ["_PATH_HELP", "_emit_one", "_format_kwargs", "_lazy_agentic", "app", "assistant"]
+
 _PATH_HELP = "Path to workflow YAML file"
 
 

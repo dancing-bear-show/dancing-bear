@@ -12,8 +12,9 @@ from memory.staleness import DEFAULT_THRESHOLDS, stale_candidates
 
 
 def _check_staleness(
-    store: MemoryStore, ctx: _CheckContext
-) -> tuple[CheckResult, ...]:  # NOSONAR - ctx is required by the Check registry signature
+    store: MemoryStore,
+    ctx: _CheckContext,  # NOSONAR - ctx is required by the Check registry signature
+) -> tuple[CheckResult, ...]:
     candidates = stale_candidates(store, thresholds=DEFAULT_THRESHOLDS)
     return tuple(
         CheckResult(
@@ -31,8 +32,9 @@ def _check_staleness(
 
 
 def _check_index_orphan(
-    store: MemoryStore, ctx: _CheckContext
-) -> tuple[CheckResult, ...]:  # NOSONAR - ctx is required by the Check registry signature
+    store: MemoryStore,
+    ctx: _CheckContext,  # NOSONAR - ctx is required by the Check registry signature
+) -> tuple[CheckResult, ...]:
     indexed_targets = {e.target for e in store.index_entries}
     return tuple(
         CheckResult(
@@ -48,8 +50,9 @@ def _check_index_orphan(
 
 
 def _check_index_dangling(
-    store: MemoryStore, ctx: _CheckContext
-) -> tuple[CheckResult, ...]:  # NOSONAR - ctx is required by the Check registry signature
+    store: MemoryStore,
+    ctx: _CheckContext,  # NOSONAR - ctx is required by the Check registry signature
+) -> tuple[CheckResult, ...]:
     memories_by_filename = {f"{m.slug}.md" for m in store.memories}
     return tuple(
         CheckResult(
@@ -65,8 +68,9 @@ def _check_index_dangling(
 
 
 def _check_index_duplicate_entry(
-    store: MemoryStore, ctx: _CheckContext
-) -> tuple[CheckResult, ...]:  # NOSONAR - ctx is required by the Check registry signature
+    store: MemoryStore,
+    ctx: _CheckContext,  # NOSONAR - ctx is required by the Check registry signature
+) -> tuple[CheckResult, ...]:
     seen: set[str] = set()
     results = []
     for entry in store.index_entries:
@@ -130,8 +134,9 @@ def _tokenize(text: str) -> set[str]:
 
 
 def _check_index_hook_drift(
-    store: MemoryStore, ctx: _CheckContext
-) -> tuple[CheckResult, ...]:  # NOSONAR - ctx is required by the Check registry signature
+    store: MemoryStore,
+    ctx: _CheckContext,  # NOSONAR - ctx is required by the Check registry signature
+) -> tuple[CheckResult, ...]:
     by_target = {e.target: e for e in store.index_entries}
     results = []
     for memory in store.memories:

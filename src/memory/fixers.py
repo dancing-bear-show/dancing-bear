@@ -12,6 +12,9 @@ from memory.checks_schema import _has_unterminated_frontmatter
 from memory.index import append_entry, merge_duplicate_sections, remove_entry
 from memory.models import MemoryStore, MemoryType
 
+# Shared with memory.validation (the --fix dispatch) and the tests.
+__all__ = ["_FIXERS", "_rewrite_frontmatter_type", "_write_backup"]
+
 _ARCHIVE_DIRNAME = "_archive"
 
 

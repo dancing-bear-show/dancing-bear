@@ -20,8 +20,9 @@ from memory.parser import normalize_slug
 
 
 def _check_ref_broken_wikilink(
-    store: MemoryStore, ctx: _CheckContext
-) -> tuple[CheckResult, ...]:  # NOSONAR - ctx is required by the Check registry signature
+    store: MemoryStore,
+    ctx: _CheckContext,  # NOSONAR - ctx is required by the Check registry signature
+) -> tuple[CheckResult, ...]:
     known_slugs = {normalize_slug(m.slug) for m in store.memories}
     results = []
     for m in store.memories:

@@ -11,8 +11,9 @@ from memory.parser import normalize_slug
 
 
 def _check_schema_no_frontmatter(
-    store: MemoryStore, ctx: _CheckContext
-) -> tuple[CheckResult, ...]:  # NOSONAR - ctx is required by the Check registry signature
+    store: MemoryStore,
+    ctx: _CheckContext,  # NOSONAR - ctx is required by the Check registry signature
+) -> tuple[CheckResult, ...]:
     return tuple(
         CheckResult(
             check_id="schema-no-frontmatter",
@@ -48,8 +49,9 @@ def _shape_of_path(path_str: str) -> SchemaShape | None:
 
 
 def _check_schema_unparseable(
-    store: MemoryStore, ctx: _CheckContext
-) -> tuple[CheckResult, ...]:  # NOSONAR - ctx is required by the Check registry signature
+    store: MemoryStore,
+    ctx: _CheckContext,  # NOSONAR - ctx is required by the Check registry signature
+) -> tuple[CheckResult, ...]:
     from memory.parser import parse_frontmatter
 
     results = []
@@ -82,8 +84,9 @@ def _is_unterminated_file(path_str: str) -> bool:
 
 
 def _check_schema_missing_type(
-    store: MemoryStore, ctx: _CheckContext
-) -> tuple[CheckResult, ...]:  # NOSONAR - ctx is required by the Check registry signature
+    store: MemoryStore,
+    ctx: _CheckContext,  # NOSONAR - ctx is required by the Check registry signature
+) -> tuple[CheckResult, ...]:
     return tuple(
         CheckResult(
             check_id="schema-missing-type",
@@ -98,8 +101,9 @@ def _check_schema_missing_type(
 
 
 def _check_schema_ambiguous(
-    store: MemoryStore, ctx: _CheckContext
-) -> tuple[CheckResult, ...]:  # NOSONAR - ctx is required by the Check registry signature
+    store: MemoryStore,
+    ctx: _CheckContext,  # NOSONAR - ctx is required by the Check registry signature
+) -> tuple[CheckResult, ...]:
     results = []
     for m in store.memories:
         node_type_ok = m.frontmatter.node_type == "memory"
@@ -119,8 +123,9 @@ def _check_schema_ambiguous(
 
 
 def _check_schema_flat_dialect(
-    store: MemoryStore, ctx: _CheckContext
-) -> tuple[CheckResult, ...]:  # NOSONAR - ctx is required by the Check registry signature
+    store: MemoryStore,
+    ctx: _CheckContext,  # NOSONAR - ctx is required by the Check registry signature
+) -> tuple[CheckResult, ...]:
     return tuple(
         CheckResult(
             check_id="schema-flat-dialect",
@@ -135,8 +140,9 @@ def _check_schema_flat_dialect(
 
 
 def _check_schema_unknown_key(
-    store: MemoryStore, ctx: _CheckContext
-) -> tuple[CheckResult, ...]:  # NOSONAR - ctx is required by the Check registry signature
+    store: MemoryStore,
+    ctx: _CheckContext,  # NOSONAR - ctx is required by the Check registry signature
+) -> tuple[CheckResult, ...]:
     return tuple(
         CheckResult(
             check_id="schema-unknown-key",
