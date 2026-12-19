@@ -798,5 +798,21 @@ class TestGmailSweepTopProducerBranches(unittest.TestCase):
             self.assertIn("news@example.com", buf.getvalue())
 
 
+class TestNormalizeSubjectEmptyInputs(unittest.TestCase):
+    """_normalize_subject edge inputs: missing, blank, or separator-only text."""
+
+    def setUp(self):
+        self.processor = GmailReceiptsProcessor()
+
+    def test_normalize_subject_none_raw_returns_empty_string(self):
+        self.assertEqual(self.processor._normalize_subject(None, None), "")
+
+    def test_normalize_subject_blank_raw_returns_empty_string(self):
+        self.assertEqual(self.processor._normalize_subject("   ", "Elgin West Pool"), "")
+
+    def test_normalize_subject_single_s_with_empty_location_yields_sports(self):
+        self.assertEqual(self.processor._normalize_subject("s", ""), "Sports")
+
+
 if __name__ == "__main__":
     unittest.main()
