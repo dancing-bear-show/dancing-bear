@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import MagicMock
 
+_TZ = "America/Toronto"
+
 # ---------------------------------------------------------------------------
 # Fake service helpers
 # ---------------------------------------------------------------------------
@@ -35,8 +37,8 @@ def _make_occurrence(subject: str, master_id: str) -> dict[str, Any]:
         "type": "occurrence",
         "subject": subject,
         "seriesMasterId": master_id,
-        "start": {"dateTime": "2026-01-06T18:00:00", "timeZone": "America/Toronto"},
-        "end": {"dateTime": "2026-01-06T19:00:00", "timeZone": "America/Toronto"},
+        "start": {"dateTime": "2026-01-06T18:00:00", "timeZone": _TZ},
+        "end": {"dateTime": "2026-01-06T19:00:00", "timeZone": _TZ},
         "location": {},
     }
 
@@ -74,8 +76,8 @@ def _make_unsupported_master(subject: str, pattern_type: str) -> dict[str, Any]:
     return {
         "type": "seriesMaster",
         "subject": subject,
-        "start": {"dateTime": "2026-01-06T10:00:00", "timeZone": "America/Toronto"},
-        "end": {"dateTime": "2026-01-06T11:00:00", "timeZone": "America/Toronto"},
+        "start": {"dateTime": "2026-01-06T10:00:00", "timeZone": _TZ},
+        "end": {"dateTime": "2026-01-06T11:00:00", "timeZone": _TZ},
         "location": {},
         "recurrence": {
             "pattern": {
@@ -98,7 +100,7 @@ DOCTOR_ONEOFF = _make_singleinstance(
     subject="Doctor",
     start_dt="2026-03-10T09:00:00",
     end_dt="2026-03-10T10:00:00",
-    tz="America/Toronto",
+    tz=_TZ,
 )
 
 SWIM_OCCURRENCE = _make_occurrence("Swim", "master-weekly-1")
@@ -109,8 +111,8 @@ UNSUPPORTED_OCCURRENCE = {
     "type": "occurrence",
     "subject": "Monthly standup",
     "seriesMasterId": "master-monthly-1",
-    "start": {"dateTime": "2026-01-06T10:00:00", "timeZone": "America/Toronto"},
-    "end": {"dateTime": "2026-01-06T11:00:00", "timeZone": "America/Toronto"},
+    "start": {"dateTime": "2026-01-06T10:00:00", "timeZone": _TZ},
+    "end": {"dateTime": "2026-01-06T11:00:00", "timeZone": _TZ},
     "location": {},
 }
 
@@ -120,7 +122,7 @@ SWIM_MASTER = _make_weekly_master(
     interval=1,
     start_date="2026-01-06",
     end_date="2026-06-30",
-    tz="America/Toronto",
+    tz=_TZ,
 )
 
 MONTHLY_MASTER = _make_unsupported_master("Monthly standup", "relativeMonthly")
@@ -136,7 +138,7 @@ def _make_fake_service(events: list[dict[str, Any]]) -> MagicMock:
     """Build a fake Outlook service that returns the given events and mocked masters."""
     svc = MagicMock()
     svc.list_events_in_range.return_value = events
-    svc.get_mailbox_timezone.return_value = "America/Toronto"
+    svc.get_mailbox_timezone.return_value = _TZ
 
     def _get_event(event_id: str):
         return _MASTERS.get(event_id)
