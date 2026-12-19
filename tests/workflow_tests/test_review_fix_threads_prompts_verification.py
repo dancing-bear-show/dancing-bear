@@ -1,4 +1,10 @@
-"""review-fix-threads prompts: unbacked verification, fail-closed sweep, pr-describe amend."""
+"""review-fix-threads prompts: unbacked verification, fail-closed sweep, pr-describe amend.
+
+Four read-through reviews of this workflow missed what one live run found.
+These render the real YAML through the engine, as an agent would receive it,
+and pin the defects that run exposed in the prose no unit test otherwise
+reaches.
+"""
 
 from __future__ import annotations
 

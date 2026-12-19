@@ -1,4 +1,11 @@
-"""Executes the rendered update-review-concerns jq lines against a fixture workspace."""
+"""Executes the rendered update-review-concerns jq lines against a fixture workspace.
+
+These render the real YAML through the engine, as an agent would receive it,
+and execute the rendered jq lines against a fixture workspace. The rereview
+stages are shell-heavy and gate the run on exit status, so a read-through is
+not enough: the commands have to be shown to pass on good data and fail on
+empty or partial data.
+"""
 
 from __future__ import annotations
 

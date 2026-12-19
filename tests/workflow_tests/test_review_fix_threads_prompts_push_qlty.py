@@ -1,4 +1,10 @@
-"""review-fix-threads prompts: push verification, edit gates and qlty paths."""
+"""review-fix-threads prompts: push verification, edit gates and qlty paths.
+
+Four read-through reviews of this workflow missed what one live run found.
+These render the real YAML through the engine, as an agent would receive it,
+and pin the defects that run exposed in the prose no unit test otherwise
+reaches.
+"""
 
 from __future__ import annotations
 
