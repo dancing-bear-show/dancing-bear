@@ -34,7 +34,6 @@ from telemetry.tui._renderers import (  # noqa: F401
 )
 from telemetry.tui._summary import (  # noqa: F401
     SummaryConfig,
-    _build_tool_stats,
     _latest_model,
     compute_summary,
 )
