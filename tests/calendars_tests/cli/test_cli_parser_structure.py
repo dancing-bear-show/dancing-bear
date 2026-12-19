@@ -13,6 +13,8 @@ stay independent of that bug.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import unittest
 
 from calendars.cli.main import app
@@ -53,6 +55,40 @@ class TestCLIParserSubcommands(unittest.TestCase):
 
     def test_gmail_scan_classes_exists(self):
         self.assertTrue(_has_subcommand(self.parser, ["gmail", "scan-classes"]))
+
+
+class TestCLIParserChoiceRejection(unittest.TestCase):
+    """Repo-declared `choices=` on the built parser reject unknown values."""
+
+    RECURRING = [
+        "outlook", "add-recurring", "--subject", "S", "--range-start", "2025-01-01",
+        "--start-time", "09:00", "--end-time", "10:00",
+    ]  # fmt: skip
+
+    def setUp(self) -> None:
+        self.parser = app.build_parser()
+
+    def _parse_error(self, argv):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+            self.parser.parse_args(argv)
+        return ctx.exception.code, err.getvalue()
+
+    def test_add_recurring_accepts_valid_repeat(self):
+        args = self.parser.parse_args([*self.RECURRING, "--repeat", "weekly"])
+        self.assertEqual(args.repeat, "weekly")
+
+    def test_add_recurring_rejects_unknown_repeat(self):
+        code, msg = self._parse_error([*self.RECURRING, "--repeat", "yearly"])
+        self.assertEqual(code, 2)
+        self.assertIn("invalid choice: 'yearly'", msg)
+
+    def test_schedule_import_rejects_unknown_kind(self):
+        code, msg = self._parse_error(
+            ["outlook", "schedule-import", "--source", "x.csv", "--kind", "docx"]
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("invalid choice: 'docx'", msg)
 
 
 if __name__ == "__main__":  # pragma: no cover
