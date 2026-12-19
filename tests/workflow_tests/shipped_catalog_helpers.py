@@ -192,12 +192,22 @@ _NEGATIVE_COMMIT_RE = re.compile(r"(never|do not|don't|must not)\s+commit", re.I
 # stale one, so this table cannot silently fall out of step with the catalog.
 _CLI_EXPANSION_BUILD = "workflows/code/cli-expansion-build.yaml"
 _SCAFFOLD_IMPL = "workflows/code/scaffold-impl.yaml"
+_FILL_FORM = "workflows/forms/fill-form.yaml"
+_NEW_FORM_SPEC = "workflows/forms/new-form-spec.yaml"
+_TEMPLATE_DRIFT = "workflows/forms/template-drift.yaml"
 
 _REQUIRED_PARAM_SAMPLES: dict[tuple[str, str], str] = {
     (_CLI_EXPANSION_BUILD, "feature"): "gcal-parity",
     (_CLI_EXPANSION_BUILD, "source_root"): "src/calendars/",
     (_CLI_EXPANSION_BUILD, "test_path"): "tests/calendars_tests/",
     ("workflows/code/review-fix-threads.yaml", "pr_number"): "391",
+    (_FILL_FORM, "fill_file"): "/data/forms/fill.yaml",
+    (_FILL_FORM, "out_pdf"): "/data/forms/out.pdf",
+    (_NEW_FORM_SPEC, "template"): "/data/forms/blank.pdf",
+    (_NEW_FORM_SPEC, "spec_out"): "/data/forms/spec.yaml",
+    (_NEW_FORM_SPEC, "form_id"): "example-form",
+    (_TEMPLATE_DRIFT, "spec"): "/data/forms/spec.yaml",
+    (_TEMPLATE_DRIFT, "new_template"): "/data/forms/new.pdf",
     ("workflows/code/optimize-code.yaml", "domain_slug"): "src-mail",
     (_SCAFFOLD_IMPL, "task"): "add a widget module",
     (_SCAFFOLD_IMPL, "source_root"): "src/widget",
