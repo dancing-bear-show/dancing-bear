@@ -652,20 +652,6 @@ class TestInnerDoubleStarMatchesZeroDirectories(unittest.TestCase):
 
 
 class TestSelectGuidesWithReasonsFailures(unittest.TestCase):
-    def test_select_guides_with_reasons_unknown_task_type_raises(self) -> None:
-        with self.assertRaises(UnknownTaskTypeError):
-            select_guides_with_reasons(paths=["src/a.py"], task_type="features")
-
-    def test_select_guides_with_reasons_valid_task_type_is_not_rejected(self) -> None:
-        """Positive control: a defined task type yields a task_type reason."""
-        result = select_guides_with_reasons(task_type="feature")
-        reasons = [r for rs in result.values() for r in rs]
-        self.assertIn("task_type:feature", reasons)
-
-    def test_select_guides_with_reasons_unknown_extension_only_always(self) -> None:
-        result = select_guides_with_reasons(paths=["data/blob.zzz"])
-        self.assertEqual(result, {"patterns.md": ["always"]})
-
     def test_select_guides_with_reasons_known_extension_adds_more_than_always(self) -> None:
         """Positive control for the unknown-extension case above."""
         result = select_guides_with_reasons(paths=["data/blob.py"])

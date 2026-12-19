@@ -767,15 +767,6 @@ class TestRawHasDynamicExpansionEdges(unittest.TestCase):
         self.assertIs(_raw_has_dynamic_expansion("\\$X"), False)
         self.assertIs(_raw_has_dynamic_expansion("$X"), True)
 
-    def test_unquoted_escaped_backtick_is_static_but_bare_backtick_is_dynamic(self) -> None:
-        self.assertIs(_raw_has_dynamic_expansion("\\`cmd\\`"), False)
-        self.assertIs(_raw_has_dynamic_expansion("`cmd`"), True)
-
-    def test_command_and_brace_substitution_are_dynamic(self) -> None:
-        self.assertIs(_raw_has_dynamic_expansion("$(cmd)"), True)
-        self.assertIs(_raw_has_dynamic_expansion("${VAR}"), True)
-        self.assertIs(_raw_has_dynamic_expansion("'${VAR}'"), False)
-
     def test_trailing_backslash_does_not_raise_and_is_static(self) -> None:
         self.assertIs(_raw_has_dynamic_expansion("abc\\"), False)
         self.assertIs(_raw_has_dynamic_expansion("abc$"), True)

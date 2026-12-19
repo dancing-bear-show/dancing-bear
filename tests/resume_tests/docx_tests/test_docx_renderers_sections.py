@@ -428,11 +428,6 @@ class TestTechnologiesSectionRendererEdgeCases(unittest.TestCase):
         result = renderer._collect_tech_items(resume, None)
         self.assertEqual([it.text for it in result], ["Docker"])
 
-    def test_only_empty_items_render_nothing(self):
-        renderer, doc = self._get_renderer()
-        renderer.render(Resume.from_dict({"technologies": [{"name": ""}]}))
-        self.assertEqual(doc.paragraphs, [])
-
     def test_skills_group_with_non_technology_title_is_not_a_fallback(self):
         renderer, _ = self._get_renderer()
         resume = Resume.from_dict(

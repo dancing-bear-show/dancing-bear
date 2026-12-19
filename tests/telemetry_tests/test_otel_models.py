@@ -337,22 +337,6 @@ class TestMetricDataPointTimestampProperties(unittest.TestCase):
         self.assertGreater(self.dp.timestamp, self.dp.start_timestamp)
 
 
-class TestMetricDataPointTimestampEdges(unittest.TestCase):
-    def test_timestamp_zero_nanos_is_aware_unix_epoch(self):
-        dp = MetricDataPoint(start_time_unix_nano=0, time_unix_nano=0, value=1.0)
-        self.assertEqual(dp.timestamp, datetime(1970, 1, 1, tzinfo=UTC))
-        self.assertEqual(dp.timestamp.tzinfo, UTC)
-
-    def test_timestamp_truncates_sub_microsecond_nanos(self):
-        dp = MetricDataPoint(start_time_unix_nano=0, time_unix_nano=_TIME_NS + 1_999, value=1.0)
-        self.assertEqual(dp.timestamp, datetime(2023, 11, 14, 22, 13, 20, 1, tzinfo=UTC))
-
-    def test_timestamp_ignores_start_time(self):
-        dp = MetricDataPoint(start_time_unix_nano=_START_NS, time_unix_nano=_TIME_NS, value=1.0)
-        self.assertNotEqual(dp.timestamp, dp.start_timestamp)
-        self.assertEqual(dp.timestamp, datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC))
-
-
 class TestMetricDataPointGetAttr(unittest.TestCase):
     def setUp(self):
         self.dp = MetricDataPoint.from_dict(

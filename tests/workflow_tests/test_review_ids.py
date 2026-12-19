@@ -217,9 +217,9 @@ class TestBodyFingerprint(unittest.TestCase):
 
     def test_zero_width_space_is_not_stripped(self) -> None:
         """U+200B is not whitespace to str.split, so it changes the fingerprint."""
-        self.assertNotEqual(body_fingerprint("a​b"), body_fingerprint("ab"))
-        self.assertNotEqual(body_fingerprint("a​"), body_fingerprint("a"))
-        self.assertEqual(body_fingerprint("a​ b"), body_fingerprint("a​  b"))
+        self.assertNotEqual(body_fingerprint("a\u200bb"), body_fingerprint("ab"))
+        self.assertNotEqual(body_fingerprint("a\u200b"), body_fingerprint("a"))
+        self.assertEqual(body_fingerprint("a\u200b b"), body_fingerprint("a\u200b  b"))
 
     def test_non_ascii_body_is_hashed_as_utf8(self) -> None:
         expected = hashlib.sha256("café".encode()).hexdigest()

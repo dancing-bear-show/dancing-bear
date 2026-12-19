@@ -98,6 +98,13 @@ class TestSizeMainEmptyDataDir(TempDirMixin, unittest.TestCase):
         self.assertIn("Total: 0 B", output)
         self.assertNotIn("metrics.jsonl", output)
 
+        # Positive control: the metric breakdown on the same dir lists file rows.
+        buf = io.StringIO()
+        with patch("sys.stdout", buf):
+            result = main(["--data-dir", self.tmpdir, "--breakdown", "metric"])
+        self.assertEqual(result, 0)
+        self.assertIn("metrics.jsonl", buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
