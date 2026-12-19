@@ -51,6 +51,10 @@ description: >
          |
     clear-markers
          |
+    [dc-find-oversized -> dc-decompose]  (decompose fragment: split files the run
+         |                            created or grew past 500/700 lines; runs after clear-markers
+         |                            because that stage rewrites scaffold-spec paths and would
+         |                            miss markers in split-out files)
     human-gate
 
   Wave 2 cost estimate: ~$0.003 per file at Haiku rates.
@@ -82,6 +86,10 @@ trigger:
                            # stub_ok=true, exercising the code-correct path in tests
     run_id: ""            # injected by the engine; if blank, workspace_dir collapses all runs
                           # into "{work_dir}/scaffold-impl-" -- always supply or rely on injection
+    # Consumed by the decompose fragment (dc-*); fragments share this namespace.
+    decompose_base: "main"             # git ref the branch is measured against
+    decompose_source_threshold: "500"  # lines: src/ files created or grown past this are split
+    decompose_test_threshold: "700"    # lines: tests/ files created or grown past this are split
   param_rules:
     source_root: '(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_./-]*'
     test_path: '(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_./-]*'
@@ -90,9 +98,25 @@ trigger:
     coverage_threshold: '100|[1-9]?[0-9]'
     inject_stubs: 'true|false'
     run_id: '([A-Za-z0-9_-]{1,64})?'
+    decompose_base: '[A-Za-z0-9][A-Za-z0-9._/-]*'
+    decompose_source_threshold: '[1-9][0-9]{2,4}'
+    decompose_test_threshold: '[1-9][0-9]{2,4}'
   required: [task, source_root, test_path]
 
 workspace_dir: "{work_dir}/scaffold-impl-{run_id}"
+
+include:
+  # Decompose pass: split files this run created or grew past the line
+  # thresholds, no re-export facades (preexisting monsters are only reported).
+  # Placed after clear-markers, not before it: clear-markers rewrites only the
+  # scaffold-spec paths, so files split out earlier would escape the marker
+  # recount. run-tests reads its file list from scaffold-spec.json, so nothing
+  # may move files before it.
+  # Injects: dc-find-oversized -> dc-decompose
+  - path: workflows/shared/decompose.yaml
+    prefix: dc
+    depends_on: [clear-markers]
+    reads_from: [clear-markers, verify-corrections]
 
 stages:
   # -- Wave 0: load concerns ---------------------------------------------------
@@ -1069,8 +1093,8 @@ stages:
 
   - name: human-gate
     kind: propose
-    depends_on: [clear-markers]
-    reads_from: [plan-scaffold, resolve-signatures, tighten, run-tests, code-validate, verify-corrections, clear-markers]
+    depends_on: [dc-decompose]
+    reads_from: [plan-scaffold, resolve-signatures, tighten, run-tests, code-validate, verify-corrections, clear-markers, dc-decompose]
     human_gate: true
     description: >
       Present a summary for human review before any PR is opened:
@@ -1088,7 +1112,9 @@ stages:
       6. Any remaining WARN findings that were not auto-corrected
       7. Open SONNET-REVIEW markers: count and list from marker-summary.json
          sonnet_review_open -- these are stubs or complexity regions that need
-         attention before the code is production-ready
+         attention before the code is production-ready. Files split out by
+         dc-decompose are not in scaffold-spec.json; read
+         validation/decompose-notes.md for them and for any file left oversized.
 
       Format as a concise markdown report. Do not open a PR -- wait for
       human approval before proceeding.
