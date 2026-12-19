@@ -1107,10 +1107,12 @@ stages:
       from {workspace}/validation/decompose-files.json, keeps existing .py paths
       (deleted originals are skipped), runs the same lint (qlty check) and
       per-file type check (mypy, as `make typecheck` does) used by run-tests,
-      and writes {workspace}/validation/decompose-verify.json. An empty
-      files_touched writes a skipped result and passes. A failing tool fails
-      this stage; there is no auto-fix here, human-gate reports it. Run from the
-      repo root (strip the common 8-space indent from the body):
+      installing mypy first via `make dev-deps` (a missing mypy is recorded as
+      typecheck.reason, not as a type error), and writes
+      {workspace}/validation/decompose-verify.json. An empty files_touched
+      writes a skipped result and passes. A failing tool fails this stage;
+      there is no auto-fix here, human-gate reports it. Run from the repo root
+      (strip the common 8-space indent from the body):
 
         python3 -I -S - "{workspace}" <<'PYEOF'
         import json, os, subprocess, sys
@@ -1145,15 +1147,27 @@ stages:
                 partial = (text(exc.stdout) + text(exc.stderr))[-20000:]
                 return dict(exit_code=124, output="TIMEOUT after %ds\n%s" % (timeout_s, partial))
 
+        def mypy_check():
+            # `make typecheck` gets mypy through its dev-deps prerequisite; a
+            # plain `make venv` lacks it. Install the same way, then probe, so a
+            # missing tool is reported as such and never as a type error.
+            deps = run(["make", "dev-deps"])
+            probe = run(["./bin/py", "-c", "import mypy"])
+            if probe["exit_code"] != 0:
+                return dict(passed=False, exit_code=None, reason="mypy not installed; make dev-deps did not provide it",
+                            output=(deps["output"] + probe["output"])[-20000:])
+            result = run(["./bin/py", "-m", "mypy", "--ignore-missing-imports"] + files)
+            return dict(passed=result["exit_code"] == 0, **result)
+
         if files:
             lint = run([os.path.expanduser("~/.qlty/bin/qlty"), "check"] + files)
-            typecheck = run(["./bin/py", "-m", "mypy", "--ignore-missing-imports"] + files)
             results = dict(
                 skipped=False, checked=files, not_checked=skipped,
                 lint=dict(passed=lint["exit_code"] == 0, **lint),
-                typecheck=dict(passed=typecheck["exit_code"] == 0, **typecheck),
+                typecheck=mypy_check(),
             )
-            failed = [n for n in ("lint", "typecheck") if not results[n]["passed"]]
+            failed = [n + (" (" + results[n]["reason"] + ")" if results[n].get("reason") else "")
+                      for n in ("lint", "typecheck") if not results[n]["passed"]]
         else:
             results = dict(skipped=True, checked=[], not_checked=skipped, reason="no existing .py files in files_touched")
             failed = []
