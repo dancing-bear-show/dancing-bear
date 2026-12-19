@@ -243,7 +243,81 @@ class MypyOutputGuardTests(unittest.TestCase):
         completed = mock.Mock(stdout="", stderr="", returncode=0)
         with mock.patch.object(mr.subprocess, "run", return_value=completed):
             with self.assertRaises(mr.MypyInvocationError):
-                mr._run_mypy(["src"])
+                mr._run_mypy(["src"], cache_dir=Path("c"))
+
+
+class CacheIsolationTests(unittest.TestCase):
+    """`changed` must never share an incremental cache with a full-scope run.
+
+    A partial-scope cache reused by a repo-wide run mis-resolves import cycles
+    and reports spurious attr-defined errors.
+    """
+
+    OK = "Success: no issues found in 1 source file"
+    BASE = {"total": 0, "packages": {}, "legacy_files": []}
+
+    def _changed(self) -> tuple[int, list[Path], list[bool]]:
+        import argparse
+
+        seen: list[Path] = []
+        existed: list[bool] = []
+
+        def fake(paths, *, cache_dir):
+            seen.append(Path(cache_dir))
+            existed.append(Path(cache_dir).is_dir())
+            return self.OK
+
+        with (
+            mock.patch.object(mr, "_changed_files", return_value=(["src/a.py"], "test")),
+            mock.patch.object(mr, "_load_baseline", return_value=self.BASE),
+            mock.patch.object(mr, "_run_mypy", side_effect=fake),
+        ):
+            rc = mr.cmd_changed(argparse.Namespace(base="origin/main"))
+        return rc, seen, existed
+
+    def _full(self, name: str) -> list[Path]:
+        import argparse
+
+        seen: list[Path] = []
+
+        def fake(paths, *, cache_dir):
+            seen.append(Path(cache_dir))
+            return self.OK
+
+        with (
+            mock.patch.object(mr, "_load_baseline", return_value=self.BASE),
+            mock.patch.object(mr, "_run_mypy", side_effect=fake),
+            mock.patch.object(mr, "_write_baseline"),
+        ):
+            getattr(mr, name)(argparse.Namespace())
+        return seen
+
+    def test_changed_uses_throwaway_cache_removed_afterwards(self):
+        _, seen, existed = self._changed()
+        (cache,) = seen
+        self.assertTrue(existed[0], "cache dir must exist while mypy runs")
+        self.assertFalse(cache.exists(), "throwaway cache must be cleaned up")
+        self.assertNotEqual(cache, mr.FULL_RUN_CACHE_DIR)
+        self.assertNotEqual(cache, REPO_ROOT / ".mypy_cache")
+
+    def test_ratchet_uses_dedicated_full_run_cache(self):
+        self.assertEqual(self._full("cmd_ratchet"), [mr.FULL_RUN_CACHE_DIR])
+
+    def test_update_baseline_uses_dedicated_full_run_cache(self):
+        self.assertEqual(self._full("cmd_update_baseline"), [mr.FULL_RUN_CACHE_DIR])
+
+    def test_changed_and_full_cache_dirs_differ(self):
+        """The invariant that prevents the poisoned-cache false failure."""
+        _, seen, _ = self._changed()
+        self.assertNotIn(mr.FULL_RUN_CACHE_DIR, seen)
+        self.assertNotEqual(seen[0], mr.FULL_RUN_CACHE_DIR)
+
+    def test_run_mypy_passes_cache_dir_flag(self):
+        completed = mock.Mock(stdout=self.OK, stderr="", returncode=0)
+        with mock.patch.object(mr.subprocess, "run", return_value=completed) as run:
+            mr._run_mypy(["src"], cache_dir=Path("/x/cache"))
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[argv.index("--cache-dir") + 1], "/x/cache")
 
 
 class WarnUnusedIgnoresTests(unittest.TestCase):
