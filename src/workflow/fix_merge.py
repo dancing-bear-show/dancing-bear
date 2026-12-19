@@ -3,7 +3,7 @@
 review-fix-threads retries every finding the regression sweep blocked, once.
 Both passes are aggregated by ``aggregate-fix-results`` against their own
 index (fix-index.json and refix-index.json), so both inputs share the
-:meth:`workflow.review_ids.FixResults.to_json` schema. This module combines
+:meth:`workflow.review_fix_results.FixResults.to_json` schema. This module combines
 them into fix-results-merged.json, the file every later stage reads.
 
 Neither input is trusted more than the other. Each is validated field by
@@ -31,7 +31,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from workflow.review_ids import (
+from workflow.review_fix_results import (
     _claimed_paths,
     _count_actions,
     _failed_test,

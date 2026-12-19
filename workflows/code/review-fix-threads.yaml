@@ -57,7 +57,7 @@
 # 1b re-asserts validity before anything is planned for posting and blocks
 # rather than guessing.
 # Both structural gates, the body fingerprint, the fix-index gate and the
-# result aggregation are tested code (src/workflow/review_ids.py, behind
+# result aggregation are tested code (src/workflow/review_*.py, behind
 # `./bin/workflow check-thread-ids`, `thread-fingerprints`, `check-fix-index`
 # and `aggregate-fix-results`), not snippets an agent re-types: three agents
 # re-implementing one hash can disagree, and nothing ever ran the embedded

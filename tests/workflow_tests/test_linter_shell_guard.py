@@ -11,7 +11,7 @@ from tests.workflow_tests.helpers.shell_lint import (
     _stage,
     _workflow,
 )
-from workflow.linter_shell import RULE_GUARD_REFUSED
+from workflow.linter_shell_stage import RULE_GUARD_REFUSED
 from workflow.shell_guard import _raw_has_dynamic_expansion
 
 # ---------------------------------------------------------------------------

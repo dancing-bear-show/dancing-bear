@@ -10,9 +10,12 @@ import sys
 import unittest
 from pathlib import Path
 
+import workflow.shell_classify as shell_classify
 import workflow.shell_lex as shell_lex
+import workflow.shell_model as shell_model
 import workflow.shell_parse as shell_parse
 import workflow.shell_text as shell_text
+import workflow.shell_wrappers as shell_wrappers
 
 
 class TestParseShell(unittest.TestCase):
@@ -123,7 +126,7 @@ class TestParseShell(unittest.TestCase):
             [(c.name, c.in_loop) for c in script.commands],
             [("rm", True), ("mv", False), ("read", False), (":", True)],
         )
-        self.assertEqual(script.loop_variables, (shell_parse.LoopVariable("f"),))
+        self.assertEqual(script.loop_variables, (shell_model.LoopVariable("f"),))
 
     def _scopes(self, text: str) -> list[tuple[str, tuple[int, int] | None]]:
         """(first assignment or program word, child-shell span) per command, in parse order."""
@@ -175,7 +178,7 @@ class TestParseShell(unittest.TestCase):
         script = shell_parse.parse_shell("( for V in a; do :; done ); for W in b; do :; done")
         self.assertEqual(
             script.loop_variables,
-            (shell_parse.LoopVariable("V", (0, 26)), shell_parse.LoopVariable("W")),
+            (shell_model.LoopVariable("V", (0, 26)), shell_model.LoopVariable("W")),
         )
 
     def test_redirect_classification(self) -> None:
@@ -200,16 +203,16 @@ class TestParseShell(unittest.TestCase):
         # find -exec hands on argv, not shell text: the program is still the
         # word after any wrappers, and env's assignments are recorded.
         words = shell_parse.parse_shell("env FOO=1 timeout 5 rm -f {}").commands[0].words
-        cmd = shell_parse.command_from_words(words, in_loop=True)
+        cmd = shell_wrappers.command_from_words(words, in_loop=True)
         self.assertEqual((cmd.name, cmd.args, cmd.in_loop), ("rm", ["-f", "{}"], True))
         self.assertEqual([tok.text for tok in cmd.assignments], ["FOO=1"])
         lookup = shell_parse.parse_shell("command -v rm").commands[0].words
-        self.assertEqual(shell_parse.command_from_words(lookup).name, "")
+        self.assertEqual(shell_wrappers.command_from_words(lookup).name, "")
 
     def test_every_wrapper_name_is_seen_through(self) -> None:
-        # WRAPPER_NAMES is the vocabulary shell_text uses to extract
+        # WRAPPER_NAMES is the vocabulary shell_classify uses to extract
         # wrapper-led lines; each name must really hand on to its command.
-        for name in sorted(shell_parse.WRAPPER_NAMES):
+        for name in sorted(shell_wrappers.WRAPPER_NAMES):
             head = f"{name} 5" if name.endswith("timeout") else name  # the duration operand
             with self.subTest(name=name):
                 self.assertEqual(self._names(f"{head} rm x"), ["rm"])
@@ -396,7 +399,9 @@ class TestParseDepth(unittest.TestCase):
         script = shell_parse.parse_shell("a $(b)", depth=shell_lex.MAX_DEPTH)
         self.assertTrue(script.too_deep)
         self.assertEqual([c.name for c in script.commands], ["a"])
-        self.assertEqual(shell_parse.command_from_words(script.commands[0].words, depth=5).depth, 5)
+        self.assertEqual(
+            shell_wrappers.command_from_words(script.commands[0].words, depth=5).depth, 5
+        )
 
     def test_escaped_backtick_nesting_counts_toward_the_depth(self) -> None:
         # Decoded backtick bodies nest one parser deeper per level, as in the guard.
@@ -407,7 +412,7 @@ class TestParseDepth(unittest.TestCase):
 
 
 class TestShellTextImports(unittest.TestCase):
-    """shell_text uses the parser under private names; it re-exports none of them."""
+    """shell_classify uses the parser under private names; shell_text re-exports none of them."""
 
     def test_parser_names_are_not_importable_from_shell_text(self) -> None:
         # PR #437 thread PRRT_kwDOQr1kjM6nV68O: `from workflow.shell_text
@@ -427,7 +432,12 @@ class TestShellTextImports(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("ImportError: cannot import name 'parse_shell'", result.stderr)
-        for name in (*shell_parse.__all__, *shell_lex.__all__):
+        for name in (
+            *shell_parse.__all__,
+            *shell_model.__all__,
+            *shell_wrappers.__all__,
+            *shell_lex.__all__,
+        ):
             with self.subTest(name=name):
                 self.assertFalse(hasattr(shell_text, name))
 
@@ -439,11 +449,11 @@ class TestShellTextImports(unittest.TestCase):
                 self.assertTrue(hasattr(shell_lex, name))
                 self.assertFalse(hasattr(shell_parse, name))
 
-    def test_shell_text_still_uses_the_parser_internally(self) -> None:
+    def test_shell_classify_still_uses_the_parser_internally(self) -> None:
         # The wrapper vocabulary and the parser behind it still drive extraction.
-        self.assertTrue(shell_text.is_command_line("env python3 runner"))
-        self.assertTrue(shell_text.is_command_line("timeout 5 ./bin/workflow lint x"))
-        self.assertFalse(shell_text.is_command_line("timeout to interrupt a handler"))
+        self.assertTrue(shell_classify.is_command_line("env python3 runner"))
+        self.assertTrue(shell_classify.is_command_line("timeout 5 ./bin/workflow lint x"))
+        self.assertFalse(shell_classify.is_command_line("timeout to interrupt a handler"))
 
 
 if __name__ == "__main__":
