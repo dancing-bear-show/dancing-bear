@@ -23,7 +23,6 @@ from types import ModuleType
 from typing import Any
 from unittest.mock import patch
 
-import worker
 from worker import queue_metrics, queue_ops, queue_transitions
 from worker._helpers import WORKER_STATE_DIR_ENV
 from worker.queue_ops import Job
@@ -32,7 +31,9 @@ from worker.queue_ops import Job
 def _queue_modules() -> list[ModuleType]:
     """Every ``worker.queue_*`` module, discovered so a new split cannot skip the check."""
     names = sorted(
-        m.name for m in pkgutil.iter_modules(worker.__path__) if m.name.startswith("queue_")
+        m.name
+        for m in pkgutil.iter_modules([str(Path(queue_ops.__file__).parent)])
+        if m.name.startswith("queue_")
     )
     return [importlib.import_module(f"worker.{name}") for name in names]
 

@@ -22,6 +22,23 @@ from worker import queue_transitions as qt
 
 logger = logging.getLogger(__name__)
 
+# Shared with worker.job_runtime and worker.job_processing (and their tests).
+__all__ = [
+    "_THREAD_DIED_REASON",
+    "_THREAD_START_FAILED_REASON",
+    "_claimable",
+    "_install_stop_handlers",
+    "_make_stop_handler",
+    "_mark_for_recovery",
+    "_processing_stems",
+    "_reap_stale_unowned",
+    "_recover_at_start",
+    "_release_unrun_claim",
+    "_remove_shutdown_timeout_marker",
+    "_restore_signal_handlers",
+    "_write_shutdown_timeout_marker",
+]
+
 # Signals that ask the daemon to stop. launchd stops an agent with SIGTERM,
 # so treating SIGTERM like Ctrl-C is what lets the drain run under launchd.
 _STOP_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGTERM, signal.SIGINT)
