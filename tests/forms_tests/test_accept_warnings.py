@@ -119,6 +119,29 @@ class TestBuildStrict(AcceptCase):
         self.assertFalse(fx.out().exists())
 
 
+class TestCheckStrict(AcceptCase):
+    """build.check() (the no-write dry run) must judge strict the same way build() does."""
+
+    def check(self, fx: Fixture) -> Report:
+        from forms.build import check
+        from forms.fillfile import load_fill
+        from forms.spec import load_spec
+
+        return check(load_spec(fx.spec), load_fill(fx.fill), strict=True)
+
+    def test_accepted_warning_passes_check_under_strict(self):
+        fx = self.fixture("flat")
+        self.edit(fx, NO_MAX_LEN, accept=("W_NO_MAX_LEN",))
+        report = self.check(fx)
+        self.assertEqual(report.errors(strict=True), [])
+        self.assertIn("W_NO_MAX_LEN", [f.code for f in report.warnings()])
+
+    def test_unaccepted_warning_fails_check_under_strict(self):
+        fx = self.fixture("flat")
+        self.edit(fx, NO_MAX_LEN, accept=("W_NO_LABEL",))
+        self.assertEqual([f.code for f in self.check(fx).errors(strict=True)], ["W_NO_MAX_LEN"])
+
+
 class TestSpecParsing(AcceptCase):
     BODY = "  a: {pdf: a, kind: text}"
 

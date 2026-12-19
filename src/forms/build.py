@@ -362,7 +362,7 @@ def _plan(
 
 def check(spec: FormSpec, fill: FillFile, *, strict: bool = False) -> Report:
     """Every check build() runs before it writes (preflight, PRE, fit gate); writes nothing."""
-    report = Report("build")
+    report = Report("build", accepted=spec.accept_warnings)
     _pre_checks(report, spec, fill)
     if report.errors(strict):
         return report
