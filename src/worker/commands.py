@@ -313,7 +313,7 @@ class PurgeCommand:
 def _purge_qwen_responses(older_than_sec: int, *, dry_run: bool) -> int:
     """Prune saved qwen_patch responses (or count them, with dry_run); a
     refused directory is a CLI error."""
-    from worker.qwen import prune_responses
+    from worker.qwen.responses import prune_responses
 
     try:
         return prune_responses(older_than_sec, dry_run=dry_run)

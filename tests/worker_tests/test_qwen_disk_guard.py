@@ -16,10 +16,10 @@ from pathlib import Path
 
 from tests.fixtures import TempDirMixin
 from tests.worker_tests.qwen_fixtures import QwenHandlerCase
-from worker import qwen
+from worker.qwen import guards as qwen_guards
 
 # Captured before QwenHandlerCase replaces the seam with a fixed value.
-_REAL_FREE_DISK_BYTES = qwen._free_disk_bytes
+_REAL_FREE_DISK_BYTES = qwen_guards._free_disk_bytes
 _LOW_FREE = 1024
 
 
@@ -49,7 +49,7 @@ class QwenFreeDiskBytesTests(TempDirMixin, unittest.TestCase):
         spy = _DiskUsageSpy()
 
         with mock.patch("shutil.disk_usage", side_effect=spy):
-            free = qwen._free_disk_bytes(target)
+            free = qwen_guards._free_disk_bytes(target)
 
         self.assertEqual(free, _LOW_FREE)
         self.assertEqual(spy.calls, [str(root)])
@@ -61,14 +61,14 @@ class QwenFreeDiskBytesTests(TempDirMixin, unittest.TestCase):
         spy = _DiskUsageSpy()
 
         with mock.patch("shutil.disk_usage", side_effect=spy):
-            self.assertEqual(qwen._free_disk_bytes(target), _LOW_FREE)
+            self.assertEqual(qwen_guards._free_disk_bytes(target), _LOW_FREE)
 
         self.assertEqual(spy.calls, [str(target)])
 
     def test_real_disk_usage_reads_a_missing_path(self) -> None:
         target = Path(self.tmpdir) / "x" / "y" / "z"
 
-        self.assertIsInstance(qwen._free_disk_bytes(target), int)
+        self.assertIsInstance(qwen_guards._free_disk_bytes(target), int)
         self.assertFalse((Path(self.tmpdir) / "x").exists())
 
     def test_unmeasurable_path_still_returns_none(self) -> None:
@@ -84,7 +84,7 @@ class QwenFreeDiskBytesTests(TempDirMixin, unittest.TestCase):
             ),
         ):
             with self.subTest(label), patcher:
-                self.assertIsNone(qwen._free_disk_bytes(target))
+                self.assertIsNone(qwen_guards._free_disk_bytes(target))
 
 
 class QwenFirstRunDiskGuardTests(QwenHandlerCase):
@@ -92,9 +92,11 @@ class QwenFirstRunDiskGuardTests(QwenHandlerCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self._start(mock.patch("worker.qwen._free_disk_bytes", side_effect=_REAL_FREE_DISK_BYTES))
+        self._start(
+            mock.patch("worker.qwen.guards._free_disk_bytes", side_effect=_REAL_FREE_DISK_BYTES)
+        )
         self.first_run_dir = Path(self.tmpdir) / "data-home" / "qwen" / "patches"
-        self._start(mock.patch("worker.qwen._patch_dir", return_value=self.first_run_dir))
+        self._start(mock.patch("worker.qwen.jobfiles._patch_dir", return_value=self.first_run_dir))
 
     def test_first_run_low_disk_defers(self) -> None:
         spy = _DiskUsageSpy()

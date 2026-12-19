@@ -9,7 +9,7 @@ per-test mock lists used to leave to chance:
   Errors are raised from urlopen itself, so they travel the real
   _ollama_request -> _call_ollama_generate translation path.
 * No telemetry egress. worker.qwen_telemetry._post is a recording stub,
-  and worker.qwen.export_job_span wraps the real function so span
+  and worker.qwen.jobtelemetry.export_job_span wraps the real function so span
   attributes can be asserted and the real OTLP document still gets built.
   The handler exports on a background thread; run_handler waits for it
   (qwen_telemetry.wait_for_exports), so telemetry assertions made after
@@ -36,7 +36,12 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 from tests.fixtures import TempDirMixin
-from worker import qwen, qwen_telemetry
+from worker import qwen_telemetry
+from worker.qwen import contract as qwen_contract
+from worker.qwen import deferral as qwen_deferral
+from worker.qwen import guards as qwen_guards
+from worker.qwen import handler as qwen_handler
+from worker.qwen import patchcheck as qwen_patchcheck
 
 MODEL = "qwen2.5-coder:14b"
 RUNNING_DIGEST = "9ec8897f747e246e970bc5cfdda85d22f1123dc2e3d34978a010a75968716849"
@@ -115,8 +120,8 @@ RESULT_SCHEMA_KEYS = frozenset(
 
 # The unpatched implementations, captured before any fixture replaces them,
 # for tests that need the real seam wrapped in a spy.
-REAL_GIT_APPLY_CHECK = qwen._git_apply_check
-REAL_LANE_DEPTH = qwen._lane_depth
+REAL_GIT_APPLY_CHECK = qwen_patchcheck._git_apply_check
+REAL_LANE_DEPTH = qwen_guards._lane_depth
 REAL_EXPORT_JOB_SPAN = qwen_telemetry.export_job_span
 REAL_EXPORT_JOB_METRICS = qwen_telemetry.export_job_metrics
 
@@ -204,23 +209,23 @@ class QwenHandlerCase(TempDirMixin, unittest.TestCase):
 
         self.post = self._start(mock.patch("worker.qwen_telemetry._post"))
         self.export = self._start(
-            mock.patch("worker.qwen.export_job_span", wraps=REAL_EXPORT_JOB_SPAN)
+            mock.patch("worker.qwen.jobtelemetry.export_job_span", wraps=REAL_EXPORT_JOB_SPAN)
         )
         self.export_metrics = self._start(
-            mock.patch("worker.qwen.export_job_metrics", wraps=REAL_EXPORT_JOB_METRICS)
+            mock.patch("worker.qwen.jobtelemetry.export_job_metrics", wraps=REAL_EXPORT_JOB_METRICS)
         )
         self.urlopen = self._start(mock.patch("urllib.request.urlopen", side_effect=self._route))
         for name, value in (
-            ("_repo_root", self.repo_root),
-            ("_git_apply_check", True),
-            ("_available_memory_bytes", 64 * GIB),
-            ("_free_disk_bytes", 64 * GIB),
-            ("_lane_depth", 0),
-            ("_lock_path", self.lock_path),
-            ("_patch_dir", self.patch_dir),
-            ("_response_dir", self.response_dir),
-            ("_deferral_dir", self.deferral_dir),
-            ("recorded_digest_path", self.digest_record),
+            ("jobfiles._repo_root", self.repo_root),
+            ("patchcheck._git_apply_check", True),
+            ("guards._available_memory_bytes", 64 * GIB),
+            ("guards._free_disk_bytes", 64 * GIB),
+            ("guards._lane_depth", 0),
+            ("jobfiles._lock_path", self.lock_path),
+            ("jobfiles._patch_dir", self.patch_dir),
+            ("jobfiles._response_dir", self.response_dir),
+            ("jobfiles._deferral_dir", self.deferral_dir),
+            ("pinning.recorded_digest_path", self.digest_record),
         ):
             self._start(mock.patch(f"worker.qwen.{name}", return_value=value))
 
@@ -294,7 +299,7 @@ class QwenHandlerCase(TempDirMixin, unittest.TestCase):
     def run_handler(
         self, payload: dict[str, object] | None = None, **overrides: object
     ) -> tuple[bool, object]:
-        result = qwen.handle_qwen_patch(self.job(payload, **overrides))
+        result = qwen_handler.handle_qwen_patch(self.job(payload, **overrides))
         self._wait_for_exports()
         return result
 
@@ -335,7 +340,7 @@ class QwenHandlerCase(TempDirMixin, unittest.TestCase):
 
     def seed_deferrals(self, count: int, reason: str, job_id: str = "qwen-test-job") -> None:
         for _ in range(count):
-            qwen._record_deferral(job_id, reason)
+            qwen_deferral._record_deferral(job_id, reason)
 
     def patch_files(self) -> list[Path]:
         return sorted(self.patch_dir.glob("*.patch")) if self.patch_dir.exists() else []
@@ -361,14 +366,14 @@ class PinRecordCase(TempDirMixin, unittest.TestCase):
         env = mock.patch.dict(os.environ, {"DANCING_BEAR_WORKER_STATE_DIR": str(self.state_dir)})
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop(qwen.OLLAMA_HOST_ENV, None)
+        os.environ.pop(qwen_contract.OLLAMA_HOST_ENV, None)
         self.tags_response: dict[str, object] = {
             "models": [{"name": MODEL, "digest": RUNNING_DIGEST}]
         }
         self.tags_error: BaseException | None = None
         self.tags_hosts: list[str] = []
         for patcher in (
-            mock.patch("worker.qwen._ollama_tags", side_effect=self._tags),
+            mock.patch("worker.qwen.ollama._ollama_tags", side_effect=self._tags),
             mock.patch(
                 "urllib.request.urlopen", side_effect=AssertionError("unexpected network egress")
             ),

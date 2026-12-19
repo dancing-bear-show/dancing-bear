@@ -33,12 +33,13 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from tests.worker_tests.qwen_fixtures import QwenHandlerCase, require
-from worker import qwen
+from worker.qwen import contract as qwen_contract
+from worker.qwen import modellock as qwen_modellock
 
 
 class QwenLockHeldTests(QwenHandlerCase):
     def test_lock_already_held_returns_exact_deferred_busy_prefix(self) -> None:
-        with mock.patch("worker.qwen._acquire_model_lock", return_value=False):
+        with mock.patch("worker.qwen.modellock._acquire_model_lock", return_value=False):
             ok, out = self.run_handler()
 
         self.assertEqual((ok, out), (False, "deferred-qwen-busy"))
@@ -51,9 +52,9 @@ class QwenLockHeldTests(QwenHandlerCase):
         self.lock_path.write_text(
             json.dumps({"pid": os.getpid(), "started_at": time.time()}), encoding="utf-8"
         )
-        fast = qwen.QwenThresholds(wait_ceiling_sec=0.05, lock_poll_interval_sec=0.01)
+        fast = qwen_contract.QwenThresholds(wait_ceiling_sec=0.05, lock_poll_interval_sec=0.01)
 
-        with mock.patch("worker.qwen.THRESHOLDS", fast):
+        with mock.patch("worker.qwen.contract.THRESHOLDS", fast):
             ok, out = self.run_handler()
 
         self.assertEqual((ok, out), (False, "deferred-qwen-busy"))
@@ -63,9 +64,9 @@ class QwenLockHeldTests(QwenHandlerCase):
 
 class QwenLockReleaseTests(QwenHandlerCase):
     def _assert_lock_free(self, message: str) -> None:
-        acquired = qwen._acquire_model_lock("job-2", wait_ceiling_sec=1)
+        acquired = qwen_modellock._acquire_model_lock("job-2", wait_ceiling_sec=1)
         if acquired:
-            qwen._release_model_lock("job-2", acquired)
+            qwen_modellock._release_model_lock("job-2", acquired)
         self.assertIsNotNone(acquired, message)
 
     def test_lock_released_after_successful_job_allows_second_job_to_acquire(self) -> None:
@@ -85,7 +86,7 @@ class QwenLockReleaseTests(QwenHandlerCase):
             with self.subTest(error=type(error).__name__):
                 self.generate_error = error
                 seam = (
-                    mock.patch("worker.qwen._ollama_request", side_effect=error)
+                    mock.patch("worker.qwen.ollama._ollama_request", side_effect=error)
                     if patch_seam
                     else contextlib.nullcontext()
                 )
@@ -109,7 +110,7 @@ class QwenLockAcquireTests(QwenHandlerCase):
             real_link(src, dst)
 
         with mock.patch("os.link", side_effect=checking_link):
-            self.assertTrue(qwen._try_acquire_lock(self.lock_path))
+            self.assertTrue(qwen_modellock._try_acquire_lock(self.lock_path))
 
         self.assertEqual(len(seen), 1)
         self.assertEqual(seen[0]["pid"], os.getpid())
@@ -117,10 +118,10 @@ class QwenLockAcquireTests(QwenHandlerCase):
         self.assertEqual(sorted(p.name for p in self.lock_path.parent.iterdir()), ["model.lock"])
 
     def test_second_acquire_fails_while_held_and_leaves_no_temp_files(self) -> None:
-        self.assertTrue(qwen._try_acquire_lock(self.lock_path))
+        self.assertTrue(qwen_modellock._try_acquire_lock(self.lock_path))
         before = self.lock_path.read_text(encoding="utf-8")
 
-        self.assertFalse(qwen._try_acquire_lock(self.lock_path))
+        self.assertFalse(qwen_modellock._try_acquire_lock(self.lock_path))
 
         self.assertEqual(self.lock_path.read_text(encoding="utf-8"), before)
         self.assertEqual(sorted(p.name for p in self.lock_path.parent.iterdir()), ["model.lock"])
@@ -136,15 +137,15 @@ class QwenStaleLockTests(QwenHandlerCase):
         )
 
     def _acquire(self, job_id: str) -> bool:
-        acquired = qwen._acquire_model_lock(job_id, wait_ceiling_sec=1)
+        acquired = qwen_modellock._acquire_model_lock(job_id, wait_ceiling_sec=1)
         if acquired:
-            qwen._release_model_lock(job_id, acquired)
+            qwen_modellock._release_model_lock(job_id, acquired)
         return acquired is not None
 
     def test_dead_holder_pid_is_reclaimed(self) -> None:
         self._write_lock(pid=999999, age_sec=5)
 
-        with mock.patch("worker.qwen._pid_alive", return_value=False):
+        with mock.patch("worker.qwen.modellock._pid_alive", return_value=False):
             self.assertTrue(
                 self._acquire("job-dead-holder"), "a lock held by a dead PID must be reclaimed"
             )
@@ -152,7 +153,7 @@ class QwenStaleLockTests(QwenHandlerCase):
     def test_alive_holder_within_stale_ceiling_is_not_reclaimed(self) -> None:
         self._write_lock(pid=1, age_sec=10)
 
-        with mock.patch("worker.qwen._pid_alive", return_value=True):
+        with mock.patch("worker.qwen.modellock._pid_alive", return_value=True):
             self.assertFalse(
                 self._acquire("job-active-holder"), "an active, fresh lock must not be reclaimed"
             )
@@ -162,9 +163,9 @@ class QwenStaleLockTests(QwenHandlerCase):
         self._write_lock(pid=1, age_sec=2500)
 
         with (
-            mock.patch("worker.qwen._pid_alive", return_value=True),
-            mock.patch("worker.qwen._pid_is_worker", return_value=True),
-            mock.patch("worker.qwen._lane_depth", return_value=1),
+            mock.patch("worker.qwen.modellock._pid_alive", return_value=True),
+            mock.patch("worker.qwen.modellock._pid_is_worker", return_value=True),
+            mock.patch("worker.qwen.guards._lane_depth", return_value=1),
         ):
             self.assertFalse(self._acquire("job-suspect-holder"))
 
@@ -172,9 +173,9 @@ class QwenStaleLockTests(QwenHandlerCase):
         self._write_lock(pid=1, age_sec=2500)
 
         with (
-            mock.patch("worker.qwen._pid_alive", return_value=True),
-            mock.patch("worker.qwen._pid_is_worker", return_value=False),
-            mock.patch("worker.qwen._lane_depth", return_value=3),
+            mock.patch("worker.qwen.modellock._pid_alive", return_value=True),
+            mock.patch("worker.qwen.modellock._pid_is_worker", return_value=False),
+            mock.patch("worker.qwen.guards._lane_depth", return_value=3),
         ):
             self.assertTrue(self._acquire("job-reclaim-non-worker"))
 
@@ -182,9 +183,9 @@ class QwenStaleLockTests(QwenHandlerCase):
         self._write_lock(pid=1, age_sec=2500)
 
         with (
-            mock.patch("worker.qwen._pid_alive", return_value=True),
-            mock.patch("worker.qwen._pid_is_worker", return_value=True),
-            mock.patch("worker.qwen._lane_depth", return_value=0),
+            mock.patch("worker.qwen.modellock._pid_alive", return_value=True),
+            mock.patch("worker.qwen.modellock._pid_is_worker", return_value=True),
+            mock.patch("worker.qwen.guards._lane_depth", return_value=0),
         ):
             self.assertTrue(self._acquire("job-reclaim-empty-lane"))
 
@@ -195,11 +196,12 @@ class QwenStaleLockTests(QwenHandlerCase):
                 self._write_lock(pid=1, age_sec=2500)
                 with (
                     mock.patch(
-                        "worker.qwen.THRESHOLDS", qwen.QwenThresholds(lock_poll_interval_sec=0.01)
+                        "worker.qwen.contract.THRESHOLDS",
+                        qwen_contract.QwenThresholds(lock_poll_interval_sec=0.01),
                     ),
-                    mock.patch("worker.qwen._pid_alive", return_value=True),
-                    mock.patch("worker.qwen._pid_is_worker", return_value=None),
-                    mock.patch("worker.qwen._lane_depth", return_value=lane),
+                    mock.patch("worker.qwen.modellock._pid_alive", return_value=True),
+                    mock.patch("worker.qwen.modellock._pid_is_worker", return_value=None),
+                    mock.patch("worker.qwen.guards._lane_depth", return_value=lane),
                 ):
                     self.assertFalse(self._acquire("job-unknown-holder"))
                 self.assertEqual(json.loads(self.lock_path.read_text(encoding="utf-8"))["pid"], 1)
@@ -220,10 +222,10 @@ class QwenLockCompareAndDeleteTests(QwenHandlerCase):
         it and acquires its own. A must not delete B's lock or acquire."""
         self._write_lock({"pid": 999999, "started_at": time.time() - 5})
         new_holder = {"pid": os.getpid(), "started_at": time.time()}
-        real_read = qwen._read_lock_holder
+        real_read = qwen_modellock._read_lock_holder
         swapped: list[bool] = []
 
-        def read_then_swap(path: Path) -> qwen._LockHolder | None:
+        def read_then_swap(path: Path) -> qwen_modellock._LockHolder | None:
             holder = real_read(path)
             if not swapped:
                 swapped.append(True)
@@ -232,10 +234,10 @@ class QwenLockCompareAndDeleteTests(QwenHandlerCase):
             return holder
 
         with (
-            mock.patch("worker.qwen._read_lock_holder", side_effect=read_then_swap),
-            mock.patch("worker.qwen._pid_alive", return_value=False),
+            mock.patch("worker.qwen.modellock._read_lock_holder", side_effect=read_then_swap),
+            mock.patch("worker.qwen.modellock._pid_alive", return_value=False),
         ):
-            acquired = qwen._handle_existing_lock(self.lock_path)
+            acquired = qwen_modellock._handle_existing_lock(self.lock_path)
 
         self.assertTrue(swapped, "the interleaving never happened")
         self.assertIsNone(acquired, "this worker acquired a lock another worker holds")
@@ -247,23 +249,23 @@ class QwenLockCompareAndDeleteTests(QwenHandlerCase):
     def test_unchanged_stale_lock_is_still_reclaimed(self) -> None:
         self._write_lock({"pid": 999999, "started_at": time.time() - 5})
 
-        with mock.patch("worker.qwen._pid_alive", return_value=False):
-            acquired = qwen._handle_existing_lock(self.lock_path)
+        with mock.patch("worker.qwen.modellock._pid_alive", return_value=False):
+            acquired = qwen_modellock._handle_existing_lock(self.lock_path)
 
         self.assertIsNotNone(acquired)
         self.assertEqual(json.loads(self.lock_path.read_text(encoding="utf-8"))["pid"], os.getpid())
-        qwen._release_model_lock("job", require(acquired))
+        qwen_modellock._release_model_lock("job", require(acquired))
         self.assertFalse(self.lock_path.exists())
         self.assertEqual(self._lock_dir_names(), [])
 
     def test_release_leaves_a_lock_that_is_no_longer_ours(self) -> None:
         """Our lock was reclaimed and another job acquired: release must not delete theirs."""
-        mine = require(qwen._try_acquire_lock(self.lock_path))
+        mine = require(qwen_modellock._try_acquire_lock(self.lock_path))
         other = {"pid": os.getpid() + 1, "started_at": time.time() + 1}
         self.lock_path.unlink()
         self._write_lock(other)
 
-        qwen._release_lock(self.lock_path, mine)
+        qwen_modellock._release_lock(self.lock_path, mine)
 
         self.assertEqual(json.loads(self.lock_path.read_text(encoding="utf-8")), other)
         self.assertEqual(self._lock_dir_names(), ["model.lock"])
@@ -272,35 +274,37 @@ class QwenLockCompareAndDeleteTests(QwenHandlerCase):
         """Two handler threads share one pid. Thread 1's lock is reclaimed and
         thread 2 acquires before thread 1's finally runs: thread 1's release
         must not remove thread 2's lock."""
-        first = require(qwen._try_acquire_lock(self.lock_path))
-        with mock.patch("worker.qwen._lock_verdict", return_value="STALE"):
-            second = require(qwen._handle_existing_lock(self.lock_path))
+        first = require(qwen_modellock._try_acquire_lock(self.lock_path))
+        with mock.patch("worker.qwen.modellock._lock_verdict", return_value="STALE"):
+            second = require(qwen_modellock._handle_existing_lock(self.lock_path))
         self.assertEqual(first.pid, second.pid)
 
-        qwen._release_lock(self.lock_path, first)
+        qwen_modellock._release_lock(self.lock_path, first)
 
         self.assertEqual(
-            qwen._read_lock_holder(self.lock_path), second, "the new acquisition's lock was removed"
+            qwen_modellock._read_lock_holder(self.lock_path),
+            second,
+            "the new acquisition's lock was removed",
         )
-        qwen._release_lock(self.lock_path, second)
+        qwen_modellock._release_lock(self.lock_path, second)
         self.assertEqual(self._lock_dir_names(), [])
 
     def test_token_distinguishes_acquisitions_with_the_same_pid_and_start_time(self) -> None:
         """pid + started_at cannot tell two same-process acquisitions apart on
         a coarse clock; only the per-acquisition token can."""
-        with mock.patch("worker.qwen.time") as clock:
+        with mock.patch("worker.qwen.modellock.time") as clock:
             clock.time.return_value = 1_000.0
-            first = require(qwen._try_acquire_lock(self.lock_path))
-            self.assertTrue(qwen._remove_lock_if_held_by(self.lock_path, first))
-            second = require(qwen._try_acquire_lock(self.lock_path))
+            first = require(qwen_modellock._try_acquire_lock(self.lock_path))
+            self.assertTrue(qwen_modellock._remove_lock_if_held_by(self.lock_path, first))
+            second = require(qwen_modellock._try_acquire_lock(self.lock_path))
         self.assertEqual((first.pid, first.started_at), (second.pid, second.started_at))
 
-        qwen._release_lock(self.lock_path, first)
+        qwen_modellock._release_lock(self.lock_path, first)
 
-        self.assertEqual(qwen._read_lock_holder(self.lock_path), second)
+        self.assertEqual(qwen_modellock._read_lock_holder(self.lock_path), second)
 
     def test_lock_file_keeps_the_fields_qwen_admin_reads_and_adds_the_token(self) -> None:
-        holder = require(qwen._try_acquire_lock(self.lock_path))
+        holder = require(qwen_modellock._try_acquire_lock(self.lock_path))
 
         raw = json.loads(self.lock_path.read_text(encoding="utf-8"))
         self.assertEqual(
@@ -312,18 +316,19 @@ class QwenLockCompareAndDeleteTests(QwenHandlerCase):
         legacy = {"pid": 999999, "started_at": time.time() - 5}
         self._write_lock(legacy)
         self.assertEqual(
-            qwen._read_lock_holder(self.lock_path), qwen._LockHolder(999999, legacy["started_at"])
+            qwen_modellock._read_lock_holder(self.lock_path),
+            qwen_modellock._LockHolder(999999, legacy["started_at"]),
         )
 
-        with mock.patch("worker.qwen._pid_alive", return_value=False):
-            self.assertIsNotNone(qwen._handle_existing_lock(self.lock_path))
+        with mock.patch("worker.qwen.modellock._pid_alive", return_value=False):
+            self.assertIsNotNone(qwen_modellock._handle_existing_lock(self.lock_path))
 
     def test_restore_never_overwrites_a_lock_acquired_meanwhile(self) -> None:
         tombstone = self.lock_path.with_name(".model.lock.reclaim.test")
         self._write_lock({"pid": 2, "started_at": 2.0})
         tombstone.write_text(json.dumps({"pid": 1, "started_at": 1.0}), encoding="utf-8")
 
-        qwen._restore_lock(tombstone, self.lock_path)
+        qwen_modellock._restore_lock(tombstone, self.lock_path)
 
         self.assertEqual(json.loads(self.lock_path.read_text(encoding="utf-8"))["pid"], 2)
         self.assertFalse(tombstone.exists())

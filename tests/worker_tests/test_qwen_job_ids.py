@@ -13,7 +13,11 @@ import unittest.mock as mock
 from pathlib import Path
 
 from tests.worker_tests.qwen_fixtures import GIB, QwenHandlerCase
-from worker import qwen
+from worker.qwen import contract as qwen_contract
+from worker.qwen import deferral as qwen_deferral
+from worker.qwen import generation as qwen_generation
+from worker.qwen import jobfiles as qwen_jobfiles
+from worker.qwen import pinning as qwen_pinning
 
 UNSAFE_IDS = (
     "../escape",
@@ -36,28 +40,28 @@ class QwenJobIdValidatorTests(unittest.TestCase):
     def test_validator_accepts_only_single_safe_components(self) -> None:
         for job_id in UNSAFE_IDS:
             with self.subTest(job_id=job_id):
-                self.assertFalse(qwen.is_safe_job_id(job_id))
+                self.assertFalse(qwen_jobfiles.is_safe_job_id(job_id))
         for job_id in SAFE_IDS:
             with self.subTest(job_id=job_id):
-                self.assertTrue(qwen.is_safe_job_id(job_id))
-        self.assertFalse(qwen.is_safe_job_id(None))
+                self.assertTrue(qwen_jobfiles.is_safe_job_id(job_id))
+        self.assertFalse(qwen_jobfiles.is_safe_job_id(None))
 
 
 class QwenJobIdPathTests(QwenHandlerCase):
     def test_every_job_id_path_builder_refuses_an_unsafe_id(self) -> None:
         builders = (
-            ("deferral", lambda job_id: qwen._record_deferral(job_id, "low-memory")),
-            ("patch", qwen.patch_path_for_job),
-            ("patch-write", lambda job_id: qwen._write_patch_file(job_id, "diff\n")),
+            ("deferral", lambda job_id: qwen_deferral._record_deferral(job_id, "low-memory")),
+            ("patch", qwen_jobfiles.patch_path_for_job),
+            ("patch-write", lambda job_id: qwen_generation._write_patch_file(job_id, "diff\n")),
         )
         for name, build in builders:
             for job_id in ("../escape", "..", "a/b"):
                 with (
                     self.subTest(builder=name, job_id=job_id),
-                    self.assertRaises(qwen.QwenGuardError) as ctx,
+                    self.assertRaises(qwen_contract.QwenGuardError) as ctx,
                 ):
                     build(job_id)
-                self.assertEqual(str(ctx.exception), qwen.INVALID_JOB_ID_OUTCOME)
+                self.assertEqual(str(ctx.exception), qwen_contract.INVALID_JOB_ID_OUTCOME)
         self.assertEqual(sorted(p.name for p in Path(self.tmpdir).iterdir() if p.is_file()), [])
 
     def test_clearing_deferral_state_never_deletes_outside_the_state_dir(self) -> None:
@@ -65,21 +69,21 @@ class QwenJobIdPathTests(QwenHandlerCase):
         victim.write_text("{}", encoding="utf-8")
         self.deferral_dir.mkdir(parents=True)
 
-        qwen._clear_deferral_state("../victim")
+        qwen_deferral._clear_deferral_state("../victim")
 
         self.assertTrue(victim.exists(), "an unsafe id reached unlink outside the deferral dir")
 
     def test_deferral_cleanup_failure_masks_a_credential_shaped_job_id(self) -> None:
         """A valid job id can look like a token; the cleanup warning must mask it."""
         job_id = "ghp_" + "a1b2c3d4e5" * 4  # nosec B105 - fake token-shaped id planted to prove masking
-        self.assertTrue(qwen.is_safe_job_id(job_id))
+        self.assertTrue(qwen_jobfiles.is_safe_job_id(job_id))
         self.deferral_dir.mkdir(parents=True)
 
         with (
             mock.patch("pathlib.Path.unlink", side_effect=OSError(f"cannot remove {job_id}.json")),
             self.assertLogs("worker.qwen", level="WARNING") as logs,
         ):
-            qwen._clear_deferral_state(job_id)
+            qwen_deferral._clear_deferral_state(job_id)
 
         joined = "\n".join(logs.output)
         self.assertNotIn(job_id, joined)
@@ -91,8 +95,8 @@ class QwenJobIdPathTests(QwenHandlerCase):
         self.deferral_dir.mkdir(parents=True)
         os.symlink(outside, self.deferral_dir / "planted.json")
 
-        with self.assertRaises(qwen.QwenGuardError):
-            qwen._record_deferral("planted", "low-memory")
+        with self.assertRaises(qwen_contract.QwenGuardError):
+            qwen_deferral._record_deferral("planted", "low-memory")
 
         self.assertFalse(outside.exists())
 
@@ -112,17 +116,17 @@ class QwenNoFollowReadTests(QwenHandlerCase):
     def test_deferral_state_read_does_not_follow_a_symlink(self) -> None:
         link = self._link_to("other-job.json", '{"count": 99, "reasons": {"qwen-busy": 99}}')
 
-        with mock.patch.object(qwen, "_deferral_path", return_value=link):
-            self.assertEqual(qwen._load_deferral_state("some-job"), {})
+        with mock.patch.object(qwen_deferral, "_deferral_path", return_value=link):
+            self.assertEqual(qwen_deferral._load_deferral_state("some-job"), {})
 
     def test_recorded_digest_read_does_not_follow_a_symlink(self) -> None:
         link = self._link_to("planted_digest.json", '{"qwen2.5-coder:14b": "sha256:planted"}')
 
         with (
-            mock.patch.object(qwen, "recorded_digest_path", return_value=link),
+            mock.patch.object(qwen_pinning, "recorded_digest_path", return_value=link),
             self.assertLogs("worker.qwen", level="WARNING"),
         ):
-            self.assertIsNone(qwen._load_recorded_digest("qwen2.5-coder:14b"))
+            self.assertIsNone(qwen_pinning._load_recorded_digest("qwen2.5-coder:14b"))
 
     def test_valid_json_that_is_not_an_object_reads_as_empty(self) -> None:
         """A corrupt side-channel must not raise TypeError out of dict()."""
@@ -130,15 +134,15 @@ class QwenNoFollowReadTests(QwenHandlerCase):
         for content in ("null", "[]", "[1, 2]", "42", '"text"', "true"):
             with self.subTest(content=content):
                 target.write_text(content, encoding="utf-8")
-                with mock.patch.object(qwen, "_deferral_path", return_value=target):
-                    self.assertEqual(qwen._load_deferral_state("some-job"), {})
+                with mock.patch.object(qwen_deferral, "_deferral_path", return_value=target):
+                    self.assertEqual(qwen_deferral._load_deferral_state("some-job"), {})
 
     def test_regular_files_still_read(self) -> None:
         target = Path(self.tmpdir) / "real.json"
         target.write_text('{"count": 3}', encoding="utf-8")
 
-        with mock.patch.object(qwen, "_deferral_path", return_value=target):
-            self.assertEqual(qwen._load_deferral_state("some-job"), {"count": 3})
+        with mock.patch.object(qwen_deferral, "_deferral_path", return_value=target):
+            self.assertEqual(qwen_deferral._load_deferral_state("some-job"), {"count": 3})
 
 
 class QwenSameDirSymlinkTests(QwenHandlerCase):
@@ -167,20 +171,20 @@ class QwenSameDirSymlinkTests(QwenHandlerCase):
     def test_deferral_write_through_a_same_dir_link_is_refused(self) -> None:
         link, victim, content = self._plant(self.deferral_dir, ".json")
 
-        with self.assertRaises(qwen.QwenGuardError) as ctx:
-            qwen._record_deferral("job-a", "low-memory")
+        with self.assertRaises(qwen_contract.QwenGuardError) as ctx:
+            qwen_deferral._record_deferral("job-a", "low-memory")
 
-        self.assertEqual(str(ctx.exception), qwen.INVALID_JOB_ID_OUTCOME)
+        self.assertEqual(str(ctx.exception), qwen_contract.INVALID_JOB_ID_OUTCOME)
         self._assert_untouched(victim, content)
         self.assertTrue(link.is_symlink())
 
     def test_patch_write_through_a_same_dir_link_is_refused(self) -> None:
         link, victim, content = self._plant(self.patch_dir, ".patch")
 
-        with self.assertRaises(qwen.QwenGuardError) as ctx:
-            qwen._write_patch_file("job-a", "diff\n")
+        with self.assertRaises(qwen_contract.QwenGuardError) as ctx:
+            qwen_generation._write_patch_file("job-a", "diff\n")
 
-        self.assertEqual(str(ctx.exception), qwen.INVALID_JOB_ID_OUTCOME)
+        self.assertEqual(str(ctx.exception), qwen_contract.INVALID_JOB_ID_OUTCOME)
         self._assert_untouched(victim, content)
         self.assertTrue(link.is_symlink())
 
@@ -189,10 +193,10 @@ class QwenSameDirSymlinkTests(QwenHandlerCase):
         terminal-exit cleanup unlinks the link itself, never its target."""
         link, victim, content = self._plant(self.deferral_dir, ".json")
 
-        with mock.patch("worker.qwen._available_memory_bytes", return_value=GIB):
+        with mock.patch("worker.qwen.guards._available_memory_bytes", return_value=GIB):
             ok, out = self.run_handler(id="job-a")
 
-        self.assertEqual((ok, out), (False, qwen.INVALID_JOB_ID_OUTCOME))
+        self.assertEqual((ok, out), (False, qwen_contract.INVALID_JOB_ID_OUTCOME))
         self._assert_untouched(victim, content)
         self.assertFalse(os.path.lexists(link), "the planted link was left in place")
 
@@ -201,7 +205,7 @@ class QwenSameDirSymlinkTests(QwenHandlerCase):
 
         ok, out = self.run_handler(id="job-a")
 
-        self.assertEqual((ok, out), (False, qwen.INVALID_JOB_ID_OUTCOME))
+        self.assertEqual((ok, out), (False, qwen_contract.INVALID_JOB_ID_OUTCOME))
         self._assert_untouched(victim, content)
 
     def test_link_planted_after_the_check_is_replaced_not_followed(self) -> None:
@@ -210,7 +214,7 @@ class QwenSameDirSymlinkTests(QwenHandlerCase):
         regular file and its target is never opened."""
         link, victim, content = self._plant(self.deferral_dir, ".json")
 
-        qwen._write_job_file(link, '{"count": 1}')
+        qwen_jobfiles._write_job_file(link, '{"count": 1}')
 
         self._assert_untouched(victim, content)
         self.assertFalse(link.is_symlink())
@@ -221,10 +225,10 @@ class QwenSameDirSymlinkTests(QwenHandlerCase):
 
     def test_job_file_is_0600_new_or_existing(self) -> None:
         path = self.deferral_dir / "job-mode.json"
-        qwen._write_job_file(path, "{}")
+        qwen_jobfiles._write_job_file(path, "{}")
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         path.chmod(0o644)
-        qwen._write_job_file(path, '{"n": 2}')
+        qwen_jobfiles._write_job_file(path, '{"n": 2}')
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(path.read_text(encoding="utf-8"), '{"n": 2}')
 
@@ -235,9 +239,9 @@ class QwenJobIdHandlerTests(QwenHandlerCase):
         escaped = Path(self.tmpdir) / "escape.json"
         for job_id in UNSAFE_IDS:
             with self.subTest(job_id=job_id):
-                with mock.patch("worker.qwen._available_memory_bytes", return_value=GIB):
+                with mock.patch("worker.qwen.guards._available_memory_bytes", return_value=GIB):
                     ok, out = self.run_handler(id=job_id)
-                self.assertEqual((ok, out), (False, qwen.INVALID_JOB_ID_OUTCOME))
+                self.assertEqual((ok, out), (False, qwen_contract.INVALID_JOB_ID_OUTCOME))
         self.assertFalse(escaped.exists())
         self.assertFalse(self.deferral_dir.exists())
         self.assertEqual(self.patch_files(), [])
