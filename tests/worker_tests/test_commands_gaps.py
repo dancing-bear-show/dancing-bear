@@ -1291,7 +1291,7 @@ class TestPurgeCommand(unittest.TestCase, QueueRootIsolationMixin):
                     folders or ["done", "error"], 0
                 ),
             ) as purge,
-            patch("worker.qwen.prune_responses", return_value=3) as prune,
+            patch("worker.qwen.responses.prune_responses", return_value=3) as prune,
             patch("worker.commands.emit_one", side_effect=emitted.update),
         ):
             rc = PurgeCommand.run(argparse.Namespace(**kwargs))
@@ -1338,7 +1338,7 @@ class TestPurgeCommand(unittest.TestCase, QueueRootIsolationMixin):
         with (
             patch("worker.commands.q.purge") as purge,
             patch(
-                "worker.qwen.prune_responses",
+                "worker.qwen.responses.prune_responses",
                 side_effect=OSError("not a directory owned by this user"),
             ),
             patch("worker.commands.emit_one") as emit,
@@ -1357,7 +1357,7 @@ class TestPurgeCommand(unittest.TestCase, QueueRootIsolationMixin):
         buf = io.StringIO()
         with (
             patch("worker.commands.q.purge") as purge,
-            patch("worker.qwen.prune_responses", return_value=2) as prune,
+            patch("worker.qwen.responses.prune_responses", return_value=2) as prune,
             redirect_stdout(buf),
         ):
             rc = main(["purge", "--folders", "qwen-responses", "--older-than", "14d"])
@@ -1373,7 +1373,7 @@ class TestPurgeCommand(unittest.TestCase, QueueRootIsolationMixin):
         buf = io.StringIO()
         with (
             patch("worker.commands.q.purge") as purge,
-            patch("worker.qwen.prune_responses", return_value=4) as prune,
+            patch("worker.qwen.responses.prune_responses", return_value=4) as prune,
             redirect_stdout(buf),
         ):
             rc = main(["purge", "--folders", "qwen-responses", "--older-than", "14d", "--dry-run"])

@@ -70,7 +70,9 @@ JOB_TYPE = "qwen_patch"
 # mock.patch.object(bq, "enqueue"/"find_job_path_by_id", ...) — patch where
 # the name is used, per house convention — actually intercepts these calls.
 from worker import queue_ops  # noqa: E402 - after sys.path repair above, by design
-from worker import qwen  # noqa: E402 - after sys.path repair above, by design
+from worker.qwen import contract as qwen_contract  # noqa: E402 - after sys.path repair above, by design
+from worker.qwen import jobfiles as qwen_jobfiles  # noqa: E402 - after sys.path repair above, by design
+from worker.qwen import pinning as qwen_pinning  # noqa: E402 - after sys.path repair above, by design
 
 enqueue = queue_ops.enqueue
 find_job_path_by_id = queue_ops.find_job_path_by_id
@@ -92,7 +94,7 @@ def _patch_path_for_job(job_id: str) -> Path:
     Delegates to the handler's own builder, which refuses any id that is not
     a single safe file-name component (raises qwen.QwenGuardError).
     """
-    return qwen.patch_path_for_job(job_id)
+    return qwen_jobfiles.patch_path_for_job(job_id)
 
 
 def apply_command(job_id: str) -> str:
@@ -141,7 +143,7 @@ def _cmd_apply(job_id: str) -> int:
     symlink: applying it would apply whatever file the link points at."""
     try:
         command = apply_command(job_id)
-    except qwen.QwenGuardError:
+    except qwen_contract.QwenGuardError:
         print(f"refusing job id {job_id!r}: its patch path is a symlink", file=sys.stderr)
         return 2
     print(command)
@@ -160,10 +162,10 @@ def _cmd_show(job_id: str) -> int:
 
 def _cmd_pin_check(model: str) -> int:
     """Report the pin status without writing; exit 0 only on a match."""
-    pin = qwen.check_model_pin(model)
+    pin = qwen_pinning.check_model_pin(model)
     report = {
         "model": model,
-        "path": str(qwen.recorded_digest_path()),
+        "path": str(qwen_pinning.recorded_digest_path()),
         "recorded": pin.recorded_digest,
         "running": pin.running_digest,
         "status": pin.status,
@@ -178,8 +180,8 @@ def _cmd_pin_model(args: argparse.Namespace) -> int:
     if args.check:
         return _cmd_pin_check(model)
     try:
-        result = qwen.record_model_pin(model)
-    except qwen.ModelPinError as exc:
+        result = qwen_pinning.record_model_pin(model)
+    except qwen_pinning.ModelPinError as exc:
         print(f"pin-model: {exc}; nothing written", file=sys.stderr)
         return 1
     report = {
@@ -213,7 +215,7 @@ def _build_parser() -> argparse.ArgumentParser:
     patch.add_argument("--max-attempts", dest="max_attempts", type=int, default=3)
 
     pin = sub.add_parser("pin-model", help="record the running model digest pin")
-    pin.add_argument("--model", default=qwen.DEFAULT_MODEL_TAG, help="model tag to pin")
+    pin.add_argument("--model", default=qwen_contract.DEFAULT_MODEL_TAG, help="model tag to pin")
     pin.add_argument("--check", action="store_true", help="compare recorded vs running; write nothing")
     return parser
 
@@ -224,7 +226,7 @@ def _reject_unsafe_job_id(job_id: str) -> bool:
     Both --apply and --show build a file name from JOB_ID, so an id such as
     ../../x must be refused before either runs.
     """
-    if qwen.is_safe_job_id(job_id):
+    if qwen_jobfiles.is_safe_job_id(job_id):
         return False
     print(f"invalid job id: {job_id!r} (expected letters, digits, '.', '_' or '-')", file=sys.stderr)
     return True

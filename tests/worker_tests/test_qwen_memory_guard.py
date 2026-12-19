@@ -19,7 +19,10 @@ import urllib.error
 from pathlib import Path
 
 from tests.worker_tests.qwen_fixtures import GIB, MODEL, QwenHandlerCase
-from worker import qwen
+from worker.qwen import contract as qwen_contract
+from worker.qwen import guards as qwen_guards
+from worker.qwen import modellock as qwen_modellock
+from worker.qwen import patchcheck as qwen_patchcheck
 
 # vm_stat as measured on a healthy 32 GB Apple silicon Mac (2026-09-23).
 _PAGE = 16384
@@ -42,7 +45,9 @@ MEMORY_PRESSURE_TODAY = (
     f"The system has {TOTAL_32_GIB} (2097152 pages with a page size of {_PAGE}).\n"
     "System-wide memory free percentage: 47%\n"
 )
-FULL_REQUIREMENT = (qwen.THRESHOLDS.model_resident_gb + qwen.THRESHOLDS.memory_margin_gb) * GIB
+FULL_REQUIREMENT = (
+    qwen_contract.THRESHOLDS.model_resident_gb + qwen_contract.THRESHOLDS.memory_margin_gb
+) * GIB
 # free, inactive and speculative are disjoint; purgeable overlaps them and is excluded.
 VM_STAT_FALLBACK = (_FREE + _INACTIVE + _SPECULATIVE) * _PAGE
 
@@ -54,11 +59,11 @@ class QwenMemoryMeasurementTests(unittest.TestCase):
         self, pressure: str | None, vm_stat: str | None, total: int | None = TOTAL_32_GIB
     ) -> int | None:
         with (
-            mock.patch("worker.qwen._memory_pressure_output", return_value=pressure),
-            mock.patch("worker.qwen._vm_stat_output", return_value=vm_stat),
-            mock.patch("worker.qwen._total_memory_bytes", return_value=total),
+            mock.patch("worker.qwen.guards._memory_pressure_output", return_value=pressure),
+            mock.patch("worker.qwen.guards._vm_stat_output", return_value=vm_stat),
+            mock.patch("worker.qwen.guards._total_memory_bytes", return_value=total),
         ):
-            return qwen._available_memory_bytes()
+            return qwen_guards._available_memory_bytes()
 
     def test_todays_reading_passes_where_vm_stat_alone_deferred(self) -> None:
         old_vm_stat_reading = (_FREE + _INACTIVE + _SPECULATIVE) * _PAGE
@@ -70,10 +75,12 @@ class QwenMemoryMeasurementTests(unittest.TestCase):
 
         self.assertEqual(available, TOTAL_32_GIB * 47 // 100)
         with (
-            mock.patch("worker.qwen._available_memory_bytes", return_value=available),
-            mock.patch("worker.qwen._model_loaded") as loaded,
+            mock.patch("worker.qwen.guards._available_memory_bytes", return_value=available),
+            mock.patch("worker.qwen.ollama._model_loaded") as loaded,
         ):
-            self.assertIsNone(qwen._check_memory_guard(qwen.DEFAULT_OLLAMA_HOST, MODEL))
+            self.assertIsNone(
+                qwen_guards._check_memory_guard(qwen_contract.DEFAULT_OLLAMA_HOST, MODEL)
+            )
         loaded.assert_not_called()
 
     def test_memory_pressure_missing_falls_back_to_vm_stat(self) -> None:
@@ -108,7 +115,7 @@ class QwenMemoryMeasurementTests(unittest.TestCase):
 
     def test_parse_vm_stat_excludes_overlapping_purgeable_pages(self) -> None:
         """Purgeable pages overlap inactive; adding them would overstate headroom."""
-        reading = qwen._parse_vm_stat(VM_STAT_TODAY)
+        reading = qwen_guards._parse_vm_stat(VM_STAT_TODAY)
         assert reading is not None  # nosec B101 - narrows the type for mypy; assertEqual below is the check
         self.assertEqual(reading, VM_STAT_FALLBACK)
         self.assertLess(reading, VM_STAT_FALLBACK + _PURGEABLE * _PAGE)
@@ -126,7 +133,7 @@ class QwenMemoryMeasurementTests(unittest.TestCase):
                 self.subTest(name),
                 mock.patch("subprocess.run", side_effect=error, return_value=completed) as run,
             ):
-                self.assertEqual(qwen._run_probe(["memory_pressure", "-Q"]), expected)
+                self.assertEqual(qwen_guards._run_probe(["memory_pressure", "-Q"]), expected)
                 self.assertEqual(run.call_args.args[0], ["memory_pressure", "-Q"])
                 # A lost timeout would let the probe block the worker, a lost
                 # text/capture would starve the parser, and shell=True must never appear.
@@ -142,9 +149,9 @@ class QwenMemoryMeasurementTests(unittest.TestCase):
                 )
 
     def test_seams_run_fixed_argv(self) -> None:
-        with mock.patch("worker.qwen._run_probe", return_value="x") as probe:
-            qwen._memory_pressure_output()
-            qwen._vm_stat_output()
+        with mock.patch("worker.qwen.guards._run_probe", return_value="x") as probe:
+            qwen_guards._memory_pressure_output()
+            qwen_guards._vm_stat_output()
         self.assertEqual(
             [c.args[0] for c in probe.call_args_list], [["memory_pressure", "-Q"], ["vm_stat"]]
         )
@@ -152,9 +159,9 @@ class QwenMemoryMeasurementTests(unittest.TestCase):
     def test_total_memory_is_page_size_times_physical_pages(self) -> None:
         sizes = {"SC_PAGE_SIZE": _PAGE, "SC_PHYS_PAGES": 2097152}
         with mock.patch("os.sysconf", side_effect=sizes.__getitem__):
-            self.assertEqual(qwen._total_memory_bytes(), TOTAL_32_GIB)
+            self.assertEqual(qwen_guards._total_memory_bytes(), TOTAL_32_GIB)
         with mock.patch("os.sysconf", side_effect=ValueError("unsupported")):
-            self.assertIsNone(qwen._total_memory_bytes())
+            self.assertIsNone(qwen_guards._total_memory_bytes())
 
 
 class QwenOverlongNumberTests(unittest.TestCase):
@@ -171,28 +178,30 @@ class QwenOverlongNumberTests(unittest.TestCase):
             VM_STAT_TODAY.replace(f"page size of {_PAGE}", f"page size of {self.HUGE}"),
         ):
             with self.subTest(field="count" if str(_FREE) not in text else "page size"):
-                self.assertIsNone(qwen._parse_vm_stat(text))
+                self.assertIsNone(qwen_guards._parse_vm_stat(text))
 
     def test_overlong_vm_stat_fails_open_through_the_guard(self) -> None:
         corrupt = VM_STAT_TODAY.replace(str(_FREE), self.HUGE)
         with (
-            mock.patch("worker.qwen._memory_pressure_output", return_value=None),
-            mock.patch("worker.qwen._vm_stat_output", return_value=corrupt),
+            mock.patch("worker.qwen.guards._memory_pressure_output", return_value=None),
+            mock.patch("worker.qwen.guards._vm_stat_output", return_value=corrupt),
             self.assertLogs("worker.qwen", level="WARNING"),
         ):
-            self.assertIsNone(qwen._check_memory_guard(qwen.DEFAULT_OLLAMA_HOST, MODEL))
+            self.assertIsNone(
+                qwen_guards._check_memory_guard(qwen_contract.DEFAULT_OLLAMA_HOST, MODEL)
+            )
 
     def test_overlong_hunk_count_in_model_output_fails_closed(self) -> None:
         diff = f"--- a/src/x.py\n+++ b/src/x.py\n@@ -1,{self.HUGE} +1,1 @@\n-a\n+b\n"
-        with self.assertRaises(qwen.UnsupportedPatchError):
-            qwen.diff_stats(diff)
-        self.assertEqual(qwen.check_patch_caps(diff), "terminal-patch-too-broad")
+        with self.assertRaises(qwen_patchcheck.UnsupportedPatchError):
+            qwen_patchcheck.diff_stats(diff)
+        self.assertEqual(qwen_patchcheck.check_patch_caps(diff), "terminal-patch-too-broad")
 
     def test_overlong_pid_in_the_lock_file_reads_as_no_holder(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             lock = Path(tmp) / "model.lock"
             lock.write_text('{"pid": ' + self.HUGE + ', "started_at": 1.0}', encoding="utf-8")
-            self.assertIsNone(qwen._read_lock_holder(lock))
+            self.assertIsNone(qwen_modellock._read_lock_holder(lock))
 
 
 class QwenMemoryThresholdBoundaryTests(unittest.TestCase):
@@ -201,14 +210,18 @@ class QwenMemoryThresholdBoundaryTests(unittest.TestCase):
     # The thresholds are floats; memory readings are whole bytes. Both products
     # are exact multiples of a GiB, so int() loses nothing.
     FULL = int(FULL_REQUIREMENT)
-    MARGIN = int(qwen.THRESHOLDS.memory_margin_gb * GIB)
+    MARGIN = int(qwen_contract.THRESHOLDS.memory_margin_gb * GIB)
 
-    def assess(self, available: int, loaded: bool) -> tuple[qwen.MemoryCheck, mock.MagicMock]:
+    def assess(
+        self, available: int, loaded: bool
+    ) -> tuple[qwen_guards.MemoryCheck, mock.MagicMock]:
         with (
-            mock.patch("worker.qwen._available_memory_bytes", return_value=available),
-            mock.patch("worker.qwen._model_loaded", return_value=loaded) as model_loaded,
+            mock.patch("worker.qwen.guards._available_memory_bytes", return_value=available),
+            mock.patch("worker.qwen.ollama._model_loaded", return_value=loaded) as model_loaded,
         ):
-            return qwen._assess_memory(qwen.DEFAULT_OLLAMA_HOST, MODEL), model_loaded
+            return qwen_guards._assess_memory(
+                qwen_contract.DEFAULT_OLLAMA_HOST, MODEL
+            ), model_loaded
 
     def test_exactly_the_full_requirement_passes_without_asking_ollama(self) -> None:
         check, model_loaded = self.assess(self.FULL, loaded=False)
@@ -248,7 +261,7 @@ class QwenWarmModelTests(QwenHandlerCase):
     def run_with_memory(
         self, available: int | None, payload: dict[str, object] | None = None
     ) -> tuple[bool, object]:
-        with mock.patch("worker.qwen._available_memory_bytes", return_value=available):
+        with mock.patch("worker.qwen.guards._available_memory_bytes", return_value=available):
             return self.run_handler(payload)
 
     def test_warm_model_with_five_gib_proceeds(self) -> None:
@@ -326,7 +339,9 @@ class QwenWarmModelTests(QwenHandlerCase):
 
     def test_explain_and_real_run_reach_the_same_decision(self) -> None:
         warm: dict[str, object] = {"models": [{"name": MODEL, "model": MODEL}]}
-        full_gb = qwen.THRESHOLDS.model_resident_gb + qwen.THRESHOLDS.memory_margin_gb
+        full_gb = (
+            qwen_contract.THRESHOLDS.model_resident_gb + qwen_contract.THRESHOLDS.memory_margin_gb
+        )
         # One byte short of a cold load: nearest-rounding would display it as full_gb
         # beside a deferral, so the shown value must stay below the requirement.
         just_short = int(full_gb * GIB) - 1
@@ -418,8 +433,10 @@ class QwenPostLockMemoryRecheckTests(QwenHandlerCase):
 
     def run_with(self, *, available: list[int], loaded: list[bool]) -> tuple[bool, object]:
         with (
-            mock.patch("worker.qwen._available_memory_bytes", side_effect=available) as memory,
-            mock.patch("worker.qwen._model_loaded", side_effect=loaded),
+            mock.patch(
+                "worker.qwen.guards._available_memory_bytes", side_effect=available
+            ) as memory,
+            mock.patch("worker.qwen.ollama._model_loaded", side_effect=loaded),
         ):
             result = self.run_handler()
         self.memory_reads = memory.call_count
