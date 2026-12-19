@@ -1,6 +1,6 @@
 """Shared Outlook test helpers — extracted from duplicate defs across:
 
-  tests/core_tests/test_core_outlook_calendar.py
+  tests/core_tests/test_core_outlook_calendar_*.py
   tests/core_tests/test_core_outlook_mail.py
   tests/core_tests/test_outlook_mail_folders.py
 
