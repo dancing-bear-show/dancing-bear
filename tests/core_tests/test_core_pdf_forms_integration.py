@@ -80,13 +80,12 @@ _MISSING_FITZ = (
 
 
 # The suppressions in the two builders below sit on PyMuPDF's write-only
-# Widget attributes: they are read inside ``page.add_widget()``, so vulture
+# ``field_type`` attribute: it is read inside ``page.add_widget()``, so vulture
 # sees a write with no read.
 #
 # Suppressed per line rather than through ``ignore_names``, which applies to
 # the whole repository: a name listed there is never reported again anywhere,
-# so a genuinely dead ``field_type`` or ``rect`` in unrelated code would go
-# unseen. The per-line form keeps the exemption where the justification is.
+# so a genuinely dead ``field_type`` in unrelated code would go unseen. The per-line form keeps the exemption where the justification is.
 #
 # (Spelling the directive out in this comment would make ruff parse it as a
 # real one and warn about the missing rule codes, so it is described instead.)
@@ -94,7 +93,7 @@ def _add_text(page, name: str, y: float, *, fontsize: int = 11) -> None:
     w = pymupdf.Widget()
     w.field_name = name
     w.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT  # noqa
-    w.rect = pymupdf.Rect(50, y, 300, y + 20)  # noqa
+    w.rect = pymupdf.Rect(50, y, 300, y + 20)
     w.field_value = ""
     w.text_fontsize = fontsize
     page.add_widget(w)
@@ -104,7 +103,7 @@ def _add_checkbox(page, name: str, y: float) -> None:
     w = pymupdf.Widget()
     w.field_name = name
     w.field_type = pymupdf.PDF_WIDGET_TYPE_CHECKBOX  # noqa
-    w.rect = pymupdf.Rect(50, y, 65, y + 15)  # noqa
+    w.rect = pymupdf.Rect(50, y, 65, y + 15)
     w.field_value = False
     page.add_widget(w)
 
