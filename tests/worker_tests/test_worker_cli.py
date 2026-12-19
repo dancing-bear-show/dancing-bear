@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import unittest
 from unittest.mock import MagicMock, mock_open, patch
 
 from worker._helpers import log_perf_jsonl
-from worker.cli import app, main
+from worker.cli import HANDLERS, app, main
 
 
 class TestPerfLog(unittest.TestCase):
@@ -293,6 +295,29 @@ class TestWorkerMain(unittest.TestCase):
         self.assertEqual(result, 0)
         mock_show.assert_called_once()
         self.assertEqual(mock_show.call_args[0][0].id, "-my-job-id")
+
+
+class TestWorkerBuildParserEnqueueTypeChoices(unittest.TestCase):
+    """--type choices come from the HANDLERS registry, not argparse itself."""
+
+    def _parse_expecting_exit(self, argv):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as ctx:
+            app.build_parser().parse_args(argv)
+        return ctx.exception.code, stderr.getvalue()
+
+    def test_enqueue_rejects_type_not_in_handlers(self):
+        code, err = self._parse_expecting_exit(["enqueue", "--type", "no_such_handler"])
+
+        self.assertEqual(code, 2)
+        self.assertIn("invalid choice: 'no_such_handler'", err)
+
+    def test_enqueue_accepts_every_registered_handler_type(self):
+        parser = app.build_parser()
+        for handler_type in sorted(HANDLERS):
+            with self.subTest(handler_type=handler_type):
+                args = parser.parse_args(["enqueue", "--type", handler_type])
+                self.assertEqual(args.type, handler_type)
 
 
 if __name__ == "__main__":

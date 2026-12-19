@@ -192,6 +192,46 @@ class TestResumeCLIResolveOut(unittest.TestCase):
         self.assertIn(DEFAULT_PROFILE, str(result))
 
 
+class TestResumeCLIResolveOutSadPath(unittest.TestCase):
+    """_resolve_out rejects unsafe profile names, with or without --out."""
+
+    def _args(self, **kw):
+        import argparse
+
+        base = {"out": None, "profile": None, "out_dir": None}
+        base.update(kw)
+        return argparse.Namespace(**base)
+
+    def test_resolve_out_traversal_profile_rejected_and_nothing_created(self):
+        from core.cli_errors import CLIError, ExitCode
+        from resume.cli.helpers import _resolve_out
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ok = _resolve_out(self._args(profile="good", out_dir=tmpdir), ".json", "data")
+            self.assertEqual(ok, Path(tmpdir) / "good" / "data.json")
+            self.assertTrue((Path(tmpdir) / "good").is_dir())
+
+            with self.assertRaises(CLIError) as ctx:
+                _resolve_out(self._args(profile="../evil", out_dir=tmpdir), ".json", "data")
+            self.assertEqual(ctx.exception.code, ExitCode.USAGE)
+            self.assertEqual(sorted(p.name for p in Path(tmpdir).iterdir()), ["good"])
+
+    def test_resolve_out_invalid_profile_rejected_even_with_explicit_out(self):
+        from core.cli_errors import CLIError, ExitCode
+        from resume.cli.helpers import _resolve_out
+
+        for bad in ("a/b", ".hidden", "x..y"):
+            with self.subTest(profile=bad):
+                with self.assertRaises(CLIError) as ctx:
+                    _resolve_out(self._args(profile=bad, out="x.json"), ".json", "data")
+                self.assertEqual(ctx.exception.code, ExitCode.USAGE)
+        # positive control: a valid profile with --out returns the explicit path
+        self.assertEqual(
+            _resolve_out(self._args(profile="good", out="x.json"), ".json", "data"),
+            Path("x.json"),
+        )
+
+
 class TestResumeCLIHelpers(unittest.TestCase):
     """Test helper functions in resume CLI."""
 
