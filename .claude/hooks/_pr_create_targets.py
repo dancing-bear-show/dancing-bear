@@ -615,15 +615,22 @@ def _next_word(words: list[str], k: int, flag: str) -> str:
     return words[k + 1]
 
 
+def _names_long(name: str, long: str, abbrev: bool) -> bool:
+    """True if ``name`` is ``long`` or, when ``abbrev``, a prefix of it of 4+ chars."""
+    if not name.startswith("--"):
+        return False
+    if name == long:
+        return True
+    return abbrev and len(name) >= 4 and long.startswith(name)
+
+
 def _option_at(
     words: list[str], k: int, long: str, short: str | None, abbrev: bool
 ) -> tuple[str | None, int]:
     """(value, words consumed) if ``words[k]`` sets ``long``/``short``, else (None, 1)."""
     w = words[k]
     name, eq, inline = w.partition("=")
-    if name.startswith("--") and (
-        name == long or (abbrev and len(name) >= 4 and long.startswith(name))
-    ):
+    if _names_long(name, long, abbrev):
         return (inline, 1) if eq else (_next_word(words, k, long), 2)
     if short and w == short:
         return _next_word(words, k, short), 2
