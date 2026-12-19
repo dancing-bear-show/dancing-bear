@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
+
+from tests.fixtures import TempDirMixin
 
 # ---------------------------------------------------------------------------
 # Minimal concrete subclass used throughout the tests
@@ -134,6 +137,40 @@ class TestCacheMixin(unittest.TestCase):
 
         mixin = CacheMixin(cache_dir=None)
         self.assertEqual(mixin._cfg_provider, "default")
+
+
+class TestCacheMixinSadPaths(TempDirMixin, unittest.TestCase):
+    """Edge and failure paths for CacheMixin."""
+
+    def test_cachemixin_empty_string_cache_dir_disables_cache(self):
+        from mail.providers.base import CacheMixin
+
+        mixin = CacheMixin(cache_dir="")
+        self.assertIsNone(mixin.cache)
+        self.assertEqual(mixin.cache_dir, "")
+
+    def test_cachemixin_disabled_cache_returns_none_for_json_get(self):
+        from mail.providers.base import CacheMixin
+
+        mixin = CacheMixin(cache_dir=None, provider="p")
+        self.assertIsNone(mixin.cfg_get_json("labels", ttl=60))
+
+    def test_cachemixin_corrupt_config_json_returns_none(self):
+        from mail.providers.base import CacheMixin
+
+        mixin = CacheMixin(cache_dir=self.tmpdir, provider="p")
+        path = os.path.join(self.tmpdir, "p", "config", "labels.json")
+        os.makedirs(os.path.dirname(path))
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("{not valid json")
+        self.assertIsNone(mixin.cfg_get_json("labels"))
+
+    def test_cachemixin_corrupt_config_json_does_not_hide_valid_entry(self):
+        from mail.providers.base import CacheMixin
+
+        mixin = CacheMixin(cache_dir=self.tmpdir, provider="p")
+        mixin.cfg_put_json("labels", [{"id": "1"}])
+        self.assertEqual(mixin.cfg_get_json("labels"), [{"id": "1"}])
 
 
 # ---------------------------------------------------------------------------
