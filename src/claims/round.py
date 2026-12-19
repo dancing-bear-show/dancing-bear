@@ -73,11 +73,11 @@ def _text(path: Path, where: str, value: Any, *, required: bool = True) -> str:
 
 def parse_iso_date(path: Path, where: str, value: Any) -> date:
     text = value.strip() if isinstance(value, str) else ""
-    try:
-        if _RE_ISO.fullmatch(text):
+    if _RE_ISO.fullmatch(text):
+        try:
             return date.fromisoformat(text)
-    except ValueError:
-        pass
+        except ValueError as exc:  # well-formed but not a real day, e.g. 2026-02-30
+            raise _fail(path, where, "expected a YYYY-MM-DD date") from exc
     raise _fail(path, where, "expected a YYYY-MM-DD date")
 
 
