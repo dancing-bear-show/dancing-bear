@@ -2,9 +2,8 @@
 
 import sys
 import tempfile
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 import yaml
 
@@ -12,7 +11,7 @@ from core.cli_errors import CLIError, ExitCode
 from core.yamlio import dump_config, dump_yaml_text, load_config
 
 
-class TestLoadConfig(unittest.TestCase):
+class TestLoadConfig(TestCase):
     """Tests for load_config function."""
 
     def test_load_valid_yaml(self):
@@ -78,7 +77,7 @@ parent:
             self.assertEqual(result, {})
 
 
-class TestDumpConfig(unittest.TestCase):
+class TestDumpConfig(TestCase):
     """Tests for dump_config function."""
 
     def test_dump_creates_file(self):
@@ -141,7 +140,7 @@ class TestDumpConfig(unittest.TestCase):
             self.assertIn("updated", result)
 
 
-class TestRoundTrip(unittest.TestCase):
+class TestRoundTrip(TestCase):
     """Tests for load/dump round-trip consistency."""
 
     def test_roundtrip_simple(self):
@@ -169,7 +168,7 @@ class TestRoundTrip(unittest.TestCase):
             self.assertEqual(loaded, original)
 
 
-class TestDumpYamlText(unittest.TestCase):
+class TestDumpYamlText(TestCase):
     def test_non_ascii_round_trip_unescaped(self):
         data = {"name": "café", "tags": ["日本語", "ñ"]}
         text = dump_yaml_text(data)
@@ -197,7 +196,7 @@ class TestDumpYamlText(unittest.TestCase):
             dump_yaml_text({"a": object()})
 
 
-class TestDumpConfigSadPaths(unittest.TestCase):
+class TestDumpConfigSadPaths(TestCase):
     def test_dump_config_missing_pyyaml_raises_and_writes_no_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "out.yaml"
@@ -216,4 +215,4 @@ class TestDumpConfigSadPaths(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

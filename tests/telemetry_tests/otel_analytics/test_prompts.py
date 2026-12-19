@@ -1,8 +1,7 @@
 """Tests for telemetry/otel/analytics/prompts.py."""
 
-import unittest
 from datetime import datetime
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from telemetry.otel.analytics.prompts import (
     _accumulate_prompt_events,
@@ -124,7 +123,7 @@ def _make_tool_result_event(
 # ---------------------------------------------------------------------------
 
 
-class TestUpdateTimeRange(unittest.TestCase):
+class TestUpdateTimeRange(TestCase):
     def test_sets_first_ts_when_none(self):
         acc = _PromptAccumulator()
         ts = _utc(2026, 7, 1)
@@ -175,7 +174,7 @@ class TestUpdateTimeRange(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestProcessUserPrompt(unittest.TestCase):
+class TestProcessUserPrompt(TestCase):
     def test_updates_time_range(self):
         acc = _PromptAccumulator()
         event = _make_user_prompt_event(prompt_length=42)
@@ -207,7 +206,7 @@ class TestProcessUserPrompt(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestProcessApiRequestPrompts(unittest.TestCase):
+class TestProcessApiRequestPrompts(TestCase):
     def test_increments_api_calls(self):
         acc = _PromptAccumulator()
         event = _make_api_request_event(input_tokens=100, output_tokens=50)
@@ -283,7 +282,7 @@ class TestProcessApiRequestPrompts(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestProcessToolResultPrompts(unittest.TestCase):
+class TestProcessToolResultPrompts(TestCase):
     def test_increments_tool_calls(self):
         acc = _PromptAccumulator()
         event = _make_tool_result_event(success="true")
@@ -316,7 +315,7 @@ class TestProcessToolResultPrompts(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestDispatchPromptEvent(unittest.TestCase):
+class TestDispatchPromptEvent(TestCase):
     def test_dispatches_user_prompt(self):
         acc = _PromptAccumulator()
         event = _make_user_prompt_event(prompt_length=10)
@@ -349,7 +348,7 @@ class TestDispatchPromptEvent(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestIntAttr(unittest.TestCase):
+class TestIntAttr(TestCase):
     def test_float_attr_returns_int(self):
         event = _make_event("x", [_attr_float("input_tokens", 100.5)])
         result = _int_attr(event, "input_tokens")
@@ -397,7 +396,7 @@ class TestIntAttr(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestBuildPromptMetrics(unittest.TestCase):
+class TestBuildPromptMetrics(TestCase):
     def test_empty_dict_returns_empty_list(self):
         result = _build_prompt_metrics({})
         self.assertEqual(result, [])
@@ -473,7 +472,7 @@ class TestBuildPromptMetrics(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestAccumulatePromptEvents(unittest.TestCase):
+class TestAccumulatePromptEvents(TestCase):
     def test_empty_records_returns_empty(self):
         result = _accumulate_prompt_events([], since_dt=None, session_id=None)
         self.assertEqual(dict(result), {})
@@ -530,7 +529,7 @@ class TestAccumulatePromptEvents(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestGetPromptMetrics(unittest.TestCase):
+class TestGetPromptMetrics(TestCase):
     @mock.patch("telemetry.otel.analytics.prompts.OTLPReader")
     @mock.patch("telemetry.otel.analytics.prompts.OTLPDataDir")
     def test_no_data_dir_uses_from_env(self, mock_data_dir_cls, mock_reader_cls):
@@ -596,4 +595,4 @@ class TestGetPromptMetrics(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

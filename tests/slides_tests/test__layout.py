@@ -1,8 +1,7 @@
 """Tests for slides._layout — LayoutMixin."""
 
 import unittest
-import unittest.mock
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from pptx.enum.dml import MSO_THEME_COLOR
 
@@ -356,10 +355,8 @@ class TestPrepareLayoutMapMode(unittest.TestCase):
         sentinel_layout = MagicMock()
         pre_built = {LAYOUT_BULLET: sentinel_layout, _FALLBACK_LAYOUT_KEY: sentinel_layout}
         with (
-            unittest.mock.patch.object(
-                _Concrete, "_resolve_layouts_from_master", return_value=pre_built
-            ),
-            unittest.mock.patch.object(_Concrete, "_delete_all_slides"),
+            patch.object(_Concrete, "_resolve_layouts_from_master", return_value=pre_built),
+            patch.object(_Concrete, "_delete_all_slides"),
         ):
             _, _, layouts, _ = self.mixin._prepare_layout_map_mode(
                 prs, deck, MSO_THEME_COLOR.LIGHT_2

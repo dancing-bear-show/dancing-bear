@@ -26,7 +26,7 @@ import unittest
 from datetime import UTC, datetime
 from unittest.mock import patch
 
-import telemetry._menubar_app_state as _app_module
+from telemetry import _menubar_app_state as _app_module
 from telemetry._menubar_app_state import (
     _OTEL_WINDOWS,
     _STORAGE_WARN_DAYS,

@@ -1,8 +1,7 @@
 """Tests for telemetry/otel/analytics/compare.py."""
 
-import unittest
 from datetime import timedelta
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from tests.telemetry_tests.otel_analytics._shared_helpers import (
     _make_cost_metrics,
@@ -16,7 +15,7 @@ from tests.telemetry_tests.otel_analytics._shared_helpers import (
 # ---------------------------------------------------------------------------
 
 
-class TestCompareSessions(unittest.TestCase):
+class TestCompareSessions(TestCase):
     @mock.patch("telemetry.otel.analytics.compare.get_all_costs")
     def test_cost_delta_computed_correctly(self, mock_get_all_costs):
         from telemetry.otel.analytics.compare import compare_sessions
@@ -154,7 +153,7 @@ class TestCompareSessions(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestCompareSessionsErrors(unittest.TestCase):
+class TestCompareSessionsErrors(TestCase):
     @mock.patch("telemetry.otel.analytics.compare.get_all_costs")
     def test_raises_when_session_a_not_found(self, mock_get_all_costs):
         from telemetry.otel.analytics.compare import compare_sessions
@@ -202,4 +201,4 @@ class TestCompareSessionsErrors(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

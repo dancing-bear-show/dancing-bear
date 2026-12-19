@@ -6,10 +6,9 @@ carries names, types, on-states and geometry only.
 
 from __future__ import annotations
 
-import dataclasses
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from .spec_model import FieldSpec, FormSpec, MatchMode, OptionSpec
@@ -188,7 +187,7 @@ def _starter_text(name: str, pdf: str, font: int, width: float, limit: int | Non
 
     field = FieldSpec(name=name, pdf=pdf, kind="text", font=font)
     fit = max_fitting_len(field, width, limit)
-    return dataclasses.replace(field, max_len=fit) if fit else field
+    return replace(field, max_len=fit) if fit else field
 
 
 def _group_options(group: list[FieldInfo]) -> dict[str, OptionSpec]:

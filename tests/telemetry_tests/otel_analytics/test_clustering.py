@@ -1,7 +1,6 @@
 """Tests for telemetry/otel/analytics/clustering.py."""
 
-import unittest
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from telemetry.otel.analytics.clustering import (
     _assign_cluster_labels,
@@ -22,7 +21,7 @@ from tests.telemetry_tests.otel_analytics._shared_helpers import (
 # ---------------------------------------------------------------------------
 
 
-class TestNormalizeFeatures(unittest.TestCase):
+class TestNormalizeFeatures(TestCase):
     def test_all_same_cost_normalizes_to_zero(self):
         features = [("s1", 5.0, 100.0), ("s2", 5.0, 200.0), ("s3", 5.0, 300.0)]
         result = _normalize_features(features)
@@ -81,7 +80,7 @@ class TestNormalizeFeatures(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestAssignToNearest(unittest.TestCase):
+class TestAssignToNearest(TestCase):
     def test_single_point_assigned_to_nearest_center(self):
         points = [(0.1, 0.1)]
         centers = [(0.0, 0.0), (1.0, 1.0)]
@@ -123,7 +122,7 @@ class TestAssignToNearest(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestRecomputeCenters(unittest.TestCase):
+class TestRecomputeCenters(TestCase):
     def test_single_cluster_center_is_mean(self):
         centers = [(0.5, 0.5)]
         normalized = [(0.0, 0.0), (1.0, 1.0)]
@@ -155,7 +154,7 @@ class TestRecomputeCenters(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestAssignClusterLabels(unittest.TestCase):
+class TestAssignClusterLabels(TestCase):
     def test_3_clusters_get_low_medium_high(self):
         # centers sorted by cost: 0.0, 0.5, 1.0 → low, medium, high
         centers = [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)]
@@ -202,7 +201,7 @@ class TestAssignClusterLabels(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestRunKmeans(unittest.TestCase):
+class TestRunKmeans(TestCase):
     def test_returns_centers_and_assignments_same_length(self):
         normalized = [(float(i) / 10, float(i) / 10) for i in range(10)]
         centers, assignments = _run_kmeans(normalized, n_clusters=3)
@@ -257,7 +256,7 @@ class TestRunKmeans(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestClusterFromMetrics(unittest.TestCase):
+class TestClusterFromMetrics(TestCase):
     def test_empty_sessions_returns_empty(self):
         metrics = _make_cost_metrics([])
         result = _cluster_from_metrics(metrics, n_clusters=3)
@@ -344,7 +343,7 @@ class TestClusterFromMetrics(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestClusterSessionsIntegration(unittest.TestCase):
+class TestClusterSessionsIntegration(TestCase):
     @mock.patch("telemetry.otel.analytics.clustering.get_all_costs")
     def test_calls_get_all_costs(self, mock_get_all_costs):
         from telemetry.otel.analytics.clustering import cluster_sessions
@@ -374,4 +373,4 @@ class TestClusterSessionsIntegration(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

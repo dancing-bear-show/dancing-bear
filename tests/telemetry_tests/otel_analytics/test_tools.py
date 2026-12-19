@@ -1,8 +1,7 @@
 """Tests for telemetry/otel/analytics/tools.py."""
 
-import unittest
 from datetime import datetime
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from telemetry.otel.analytics.tools import (
     _accumulate_tool_events,
@@ -85,7 +84,7 @@ def _make_record(events: list[OTLPEvent]) -> OTLPEventsRecord:
 # ---------------------------------------------------------------------------
 
 
-class TestProcessToolEvent(unittest.TestCase):
+class TestProcessToolEvent(TestCase):
     def test_increments_total_calls(self):
         tools: dict = {}
         from collections import defaultdict
@@ -192,7 +191,7 @@ class TestProcessToolEvent(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestAccumulateToolEvents(unittest.TestCase):
+class TestAccumulateToolEvents(TestCase):
     def test_empty_records_returns_empty(self):
         result = _accumulate_tool_events([], since=None)
         self.assertEqual(dict(result), {})
@@ -254,7 +253,7 @@ class TestAccumulateToolEvents(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestBuildToolSummaries(unittest.TestCase):
+class TestBuildToolSummaries(TestCase):
     def test_empty_input_returns_empty(self):
         result = _build_tool_summaries({})
         self.assertEqual(result, [])
@@ -344,7 +343,7 @@ class TestBuildToolSummaries(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestGetToolSummaries(unittest.TestCase):
+class TestGetToolSummaries(TestCase):
     @mock.patch("telemetry.otel.analytics.tools.OTLPReader")
     @mock.patch("telemetry.otel.analytics.tools.OTLPDataDir")
     def test_no_data_dir_uses_from_env(self, mock_data_dir_cls, mock_reader_cls):
@@ -406,4 +405,4 @@ class TestGetToolSummaries(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

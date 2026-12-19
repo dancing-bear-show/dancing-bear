@@ -6,10 +6,9 @@ used across multiple modules.
 
 from __future__ import annotations
 
-import datetime as _dt
 import functools
 import re
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from .constants import FMT_DATETIME_SEC, FMT_DAY_END, FMT_DAY_START
@@ -160,9 +159,9 @@ def to_iso_str(v: Any) -> str | None:
     if isinstance(v, str):
         return v
     try:
-        if isinstance(v, _dt.datetime):
+        if isinstance(v, datetime):
             return v.strftime(FMT_DATETIME_SEC)
-        if isinstance(v, _dt.date):
+        if isinstance(v, date):
             return v.strftime(FMT_DAY_START)
     except Exception:  # nosec B110 - fallback to str(v)
         pass
@@ -183,8 +182,8 @@ def day_range_to_iso(from_date: str, to_date: str) -> tuple[str, str]:
     the primitive and leaves that translation to them.
     """
     try:
-        start_iso = _dt.datetime.fromisoformat(from_date).strftime(FMT_DAY_START)
-        end_iso = _dt.datetime.fromisoformat(to_date).strftime(FMT_DAY_END)
+        start_iso = datetime.fromisoformat(from_date).strftime(FMT_DAY_START)
+        end_iso = datetime.fromisoformat(to_date).strftime(FMT_DAY_END)
     except (ValueError, TypeError) as exc:
         raise ValueError("Invalid --from/--to date format; expected YYYY-MM-DD") from exc
     return start_iso, end_iso
@@ -192,12 +191,12 @@ def day_range_to_iso(from_date: str, to_date: str) -> tuple[str, str]:
 
 def now_utc() -> datetime:
     """Return the current UTC datetime."""
-    return datetime.now(tz=_dt.UTC)
+    return datetime.now(tz=UTC)
 
 
 def iso_now() -> str:
     """Return the current UTC time as an ISO 8601 string (e.g. '2024-01-15T10:30:00Z')."""
-    return datetime.now(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def parse_iso_utc_strict(ts: str) -> datetime:
@@ -292,9 +291,9 @@ def parse_iso_utc(value: str | None) -> datetime | None:
             s = s[:-1] + "+00:00"
         dt = datetime.fromisoformat(s)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=_dt.UTC)
+            dt = dt.replace(tzinfo=UTC)
         else:
-            dt = dt.astimezone(_dt.UTC)
+            dt = dt.astimezone(UTC)
         return dt
     except (ValueError, AttributeError):
         return None

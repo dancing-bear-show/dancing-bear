@@ -13,9 +13,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SCRIPT = REPO_ROOT / "bin" / "mypy_ratchet.py"
@@ -33,7 +32,7 @@ def _load_module():
 mr = _load_module()
 
 
-class ParseTotalTests(unittest.TestCase):
+class ParseTotalTests(TestCase):
     """The summary line is the only trustworthy error count in mypy's output."""
 
     def test_parses_plural_summary(self):
@@ -68,7 +67,7 @@ class ParseTotalTests(unittest.TestCase):
             mr._parse_total("")
 
 
-class ErrorsByFileTests(unittest.TestCase):
+class ErrorsByFileTests(TestCase):
     def test_counts_errors_and_excludes_notes(self):
         output = (
             "src/a.py:1: error: bad\n"
@@ -82,7 +81,7 @@ class ErrorsByFileTests(unittest.TestCase):
         self.assertEqual(mr._errors_by_file("src/a.py:3:17: error: x"), {"src/a.py": 1})
 
 
-class PackageGroupingTests(unittest.TestCase):
+class PackageGroupingTests(TestCase):
     def test_src_paths_group_by_package(self):
         self.assertEqual(mr._package_of("src/telemetry/cli.py"), "telemetry")
 
@@ -99,7 +98,7 @@ class PackageGroupingTests(unittest.TestCase):
         self.assertEqual(mr._packages(counts), {"core": 5, "wifi": 1})
 
 
-class IsCheckableTests(unittest.TestCase):
+class IsCheckableTests(TestCase):
     def test_rejects_non_python(self):
         self.assertFalse(mr._is_checkable("src/core/data.yaml"))
 
@@ -114,7 +113,7 @@ class IsCheckableTests(unittest.TestCase):
         self.assertTrue(mr._is_checkable("bin/mypy_ratchet.py"))
 
 
-class ChangedFilesTests(unittest.TestCase):
+class ChangedFilesTests(TestCase):
     """The diff must union committed and working-tree changes."""
 
     def test_unresolvable_base_is_a_hard_error(self):
@@ -166,7 +165,7 @@ class ChangedFilesTests(unittest.TestCase):
         self.assertEqual(files, [])
 
 
-class BaselineTests(unittest.TestCase):
+class BaselineTests(TestCase):
     def test_committed_baseline_is_valid_and_self_consistent(self):
         """The shipped baseline must parse and its packages must sum to total."""
         with mr.BASELINE_PATH.open(encoding="utf-8") as handle:
@@ -188,7 +187,7 @@ class BaselineTests(unittest.TestCase):
                 mr._load_baseline()
 
 
-class RatchetPlatformTests(unittest.TestCase):
+class RatchetPlatformTests(TestCase):
     """The ratchet enforces strictly on the baseline platform, not elsewhere.
 
     macOS and Linux legitimately produce different counts for the same tree:
@@ -237,7 +236,7 @@ class RatchetPlatformTests(unittest.TestCase):
         )
 
 
-class MypyOutputGuardTests(unittest.TestCase):
+class MypyOutputGuardTests(TestCase):
     def test_silent_mypy_run_raises(self):
         """No output at all cannot be interpreted as success."""
         completed = mock.Mock(stdout="", stderr="", returncode=0)
@@ -332,7 +331,7 @@ class WarnUnusedIgnoresTests(unittest.TestCase):
         self.assertNotIn("--no-warn-unused-ignores", mr._mypy_cmd())
 
 
-class CliTests(unittest.TestCase):
+class CliTests(TestCase):
     def test_requires_a_subcommand(self):
         with self.assertRaises(SystemExit):
             mr.main([])
@@ -344,4 +343,4 @@ class CliTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

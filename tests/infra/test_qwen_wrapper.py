@@ -13,7 +13,6 @@ subprocess.run/Popen.
 
 from __future__ import annotations
 
-import contextlib
 import importlib.machinery
 import importlib.util
 import io
@@ -25,7 +24,7 @@ import tempfile
 import unittest
 import unittest.mock as mock
 from collections.abc import Iterator
-from contextlib import redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import ModuleType
 
@@ -60,9 +59,9 @@ _SPAWN_ROUTES = (
 )
 
 
-@contextlib.contextmanager
+@contextmanager
 def _no_process_spawn() -> Iterator[None]:
-    with contextlib.ExitStack() as stack:
+    with ExitStack() as stack:
         for target in _SPAWN_ROUTES:
             stack.enter_context(
                 mock.patch(target, side_effect=AssertionError(f"--apply spawned via {target}"))
@@ -201,7 +200,7 @@ class QwenWrapperMainTests(unittest.TestCase):
 
         with (
             mock.patch.object(bq, "find_job_path_by_id", return_value=None),
-            contextlib.redirect_stderr(io.StringIO()),
+            redirect_stderr(io.StringIO()),
         ):
             exit_code = bq.main(["--show", "does-not-exist"])
 
@@ -217,7 +216,7 @@ class QwenWrapperMainTests(unittest.TestCase):
                     with (
                         mock.patch.object(bq, "find_job_path_by_id") as find,
                         redirect_stdout(out),
-                        contextlib.redirect_stderr(err),
+                        redirect_stderr(err),
                     ):
                         exit_code = bq.main([flag, job_id])
                     self.assertEqual(exit_code, 2)
@@ -239,7 +238,7 @@ class QwenWrapperMainTests(unittest.TestCase):
             with (
                 mock.patch.dict(os.environ, {"DANCING_BEAR_DATA_HOME": data_home}),
                 redirect_stdout(out),
-                contextlib.redirect_stderr(err),
+                redirect_stderr(err),
             ):
                 exit_code = bq.main(["--apply", "job-a"])
 
@@ -272,7 +271,7 @@ class QwenWrapperPinModelTests(PinRecordCase):
     def run_main(self, *argv: str) -> tuple[int, str, str]:
         bq = _load_module()
         out, err = io.StringIO(), io.StringIO()
-        with redirect_stdout(out), contextlib.redirect_stderr(err):
+        with redirect_stdout(out), redirect_stderr(err):
             code = bq.main(list(argv))
         return code, out.getvalue(), err.getvalue()
 

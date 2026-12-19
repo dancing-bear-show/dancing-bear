@@ -5,17 +5,16 @@ from __future__ import annotations
 import json
 import os
 import sys
-import unittest
 from pathlib import Path
 from typing import Any
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from monitor_poll import cli, state
 from monitor_poll.engine import Outcome, Probe
 from tests.fixtures import TempDirMixin, capture_stderr, capture_stdout
 
 
-class CliTestCase(TempDirMixin, unittest.TestCase):
+class CliTestCase(TempDirMixin, TestCase):
     """Points the state dir at a private temp dir for every test."""
 
     def setUp(self) -> None:
@@ -327,7 +326,7 @@ class CancelTests(CliTestCase):
                 self.assertIn("exactly one", err)
 
 
-class SharedFlagsTests(unittest.TestCase):
+class SharedFlagsTests(TestCase):
     def test_poll_args_are_shared_by_every_poll_command(self):
         parser = cli.app.build_parser()
         for name in ("cmd", "output", "file", "http", "gh-pr", "gh-run"):
@@ -368,4 +367,4 @@ class NonFiniteArgTests(CliTestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()
