@@ -25,7 +25,7 @@ from pathlib import Path
 
 from workflow import concern_select
 from workflow.cli import main as workflow_main
-from workflow.cli_dispatch_review import _cmd_select_concerns
+from workflow.cli_dispatch_sweep import _cmd_select_concerns
 from workflow.concern_select import (
     SelectionRulesNotFoundError,
     select_guides,

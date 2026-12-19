@@ -23,7 +23,7 @@ from unittest.mock import patch
 
 from core.textio import read_text
 from workflow.cli_compile import _fragment_bytes, _try_read_cached_compile
-from workflow.cli_dispatch import _stage_names_from_manifest, _stage_names_from_plan
+from workflow.cli_dispatch_inspect import _stage_names_from_manifest, _stage_names_from_plan
 from workflow.include import extract_include_entries
 from workflow.models import OutputCheck
 from workflow.output_checks import run_output_checks
