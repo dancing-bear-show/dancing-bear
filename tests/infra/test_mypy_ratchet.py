@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -244,6 +246,28 @@ class MypyOutputGuardTests(unittest.TestCase):
         with mock.patch.object(mr.subprocess, "run", return_value=completed):
             with self.assertRaises(mr.MypyInvocationError):
                 mr._run_mypy(["src"])
+
+
+class MypyCacheTests(unittest.TestCase):
+    """mypy must not reuse a cache between the `changed` and `ratchet` runs.
+
+    CI runs both in one checkout. A narrow `changed` run left a partial
+    `.mypy_cache` that the repo-wide `ratchet` run then trusted, producing
+    phantom attr-defined errors that a fresh cache does not report.
+    """
+
+    def test_command_disables_the_incremental_cache(self):
+        self.assertIn(f"--cache-dir={os.devnull}", mr._mypy_cmd())
+
+    @unittest.skipUnless(importlib.util.find_spec("mypy"), "mypy not installed")
+    def test_real_run_writes_no_cache_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "mod.py").write_text("x: int = 1\n")
+            with mock.patch.object(mr, "REPO_ROOT", root):
+                output = mr._run_mypy(["mod.py"])
+            self.assertEqual(mr._parse_total(output), 0)
+            self.assertFalse((root / ".mypy_cache").exists())
 
 
 class CliTests(unittest.TestCase):

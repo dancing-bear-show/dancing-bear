@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess  # nosec B404 - subprocess imported deliberately; individual call sites carry their own B603 review
@@ -97,10 +98,16 @@ def _mypy_cmd() -> list[str]:
 
     A bare `mypy` on PATH may be absent or belong to another checkout; the venv
     copy is the pinned one the Makefile installs.
+
+    The incremental cache is disabled. CI runs `changed` then `ratchet` in one
+    checkout, and the narrow `changed` run leaves a partial `.mypy_cache` that
+    the repo-wide run then trusts: editing tests/worker_tests/test_qwen_handler.py
+    made `ratchet` report `worker.qwen.handler` as lacking `handle_qwen_patch`
+    (4 phantom errors; 0 on a fresh cache).
     """
     venv_py = REPO_ROOT / ".venv" / "bin" / "python"
     python = str(venv_py) if venv_py.exists() else sys.executable
-    return [python, "-m", "mypy", "--ignore-missing-imports"]
+    return [python, "-m", "mypy", "--ignore-missing-imports", f"--cache-dir={os.devnull}"]
 
 
 def _run_mypy(paths: list[str]) -> str:
