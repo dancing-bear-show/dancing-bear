@@ -18,6 +18,10 @@ def build_agentic_capsule() -> str:
     lines.append("  - compile: ./bin/workflow compile <file.yaml>")
     lines.append("  - status: ./bin/workflow status <workspace-dir>")
     lines.append("  - init-workspace: ./bin/workflow init-workspace <file.yaml>")
+    lines.append(
+        "  - render-dispatch: ./bin/workflow render-dispatch <workspace-dir> "
+        "[--stage NAME ...] [--format json]"
+    )
     lines.append("  - resume: ./bin/workflow resume <workspace-dir>")
     lines.append(
         "  - set-state: ./bin/workflow set-state <workspace-dir> <stage> "
@@ -125,6 +129,12 @@ def build_agentic_capsule() -> str:
     lines.append("  - file arguments are positional (./bin/workflow run <file>), not --input")
     lines.append("  - --params accepts k=v pairs; repeat for multiple params")
     lines.append("  - resume exits 0 if all stages done, exits 2 if stages remain")
+    lines.append(
+        "  - render-dispatch writes dispatch/<NNN>-<stage>.json and .prompt.md (and nothing "
+        "else) for a workspace from init-workspace; it is how to render agent prompts. Never "
+        "use run --execute for that: it stubs outputs and marks agent stages success. "
+        "exit 1 on a bad workspace/manifest, compile error, or unknown --stage"
+    )
     lines.append(
         "  - set-state / seed-pr-lifecycle: stuck-run recovery; write stage markers for work "
         "done outside the orchestrator (index = max+1, so they supersede older markers); "

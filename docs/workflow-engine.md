@@ -41,7 +41,7 @@ Reinventing one produces a second, diverging implementation.
 ./bin/workflow status <workspace-dir>      # status of a run
 ```
 
-27 subcommands in all (the `sweep-record` and `fleet` groups count once each);
+28 subcommands in all (the `sweep-record` and `fleet` groups count once each);
 `./bin/workflow --agentic --agentic-format json --agentic-compact` is authoritative.
 
 `run` defaults to **dry-run**. Nothing executes until you pass `--execute`.
@@ -57,6 +57,7 @@ Override trigger params with repeatable `--params key=value`:
 | Subcommand | Purpose |
 |---|---|
 | `init-workspace` | Create workspace dir, write `manifest.json` + `plan.json`, print path |
+| `render-dispatch <workspace>` | Write per-stage `dispatch/<NNN>-<stage>.json` + `.prompt.md` (`--stage` repeatable) |
 | `resume <workspace>` | Show stages that need re-running; exit 0 if all done, exit 2 if stages remain |
 | `validate-fragment <file>` | Validate a `fragment: true` YAML (not a full workflow); use instead of `lint` |
 | `check-params <workspace>` | Validate params from a workspace JSON file; exit 0 pass, 1 fail |
