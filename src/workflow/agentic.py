@@ -133,7 +133,8 @@ def build_agentic_capsule() -> str:
         "  - render-dispatch writes dispatch/<NNN>-<stage>.json and .prompt.md (and nothing "
         "else) for a workspace from init-workspace; it is how to render agent prompts. Never "
         "use run --execute for that: it stubs outputs and marks agent stages success. "
-        "exit 1 on a bad workspace/manifest, compile error, or unknown --stage"
+        "exit 1 on a bad workspace/manifest, compile error, unknown --stage, or a "
+        "workflow whose stages changed since init-workspace (plan.json mismatch)"
     )
     lines.append(
         "  - set-state / seed-pr-lifecycle: stuck-run recovery; write stage markers for work "
