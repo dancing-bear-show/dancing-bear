@@ -1,4 +1,4 @@
-"""Load submitted receipts from each round's ``rows.csv`` or legacy xlsx."""
+"""Load submitted receipts from each round's ``round.yaml``, ``rows.csv`` or legacy xlsx."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from typing import Any
 from core.cli_errors import ConfigError
 
 from .config import OTHER_GROUP, ClaimsConfig, Round
+from .round import ROUND_FILE, load_round_file
 from .statements import StatementLine, classify
 
 ROWS_CSV = "rows.csv"
@@ -122,19 +123,19 @@ def _load_csv(path: Path, rnd: Round, cfg: ClaimsConfig) -> list[Receipt]:
     return out
 
 
-def _norm_header(cell: Any) -> str:
+def norm_header(cell: Any) -> str:
     return RE_HEADER_UNIT.sub("", str(cell or "").strip().lower())
 
 
-def _invoice(row: tuple, col: dict[str, int]) -> str:
-    inv = _cell(row, col, "invoice") if "invoice" in col else ""
+def row_invoice(row: tuple, col: dict[str, int]) -> str:
+    inv = row_cell(row, col, "invoice") if "invoice" in col else ""
     if not inv and "notes" in col:
-        m = RE_NOTES_INVOICE.search(str(_cell(row, col, "notes") or ""))
+        m = RE_NOTES_INVOICE.search(str(row_cell(row, col, "notes") or ""))
         inv = m.group(1) if m else ""
     return str(inv or "").strip()
 
 
-def _cell(row: tuple, col: dict[str, int], name: str) -> Any:
+def row_cell(row: tuple, col: dict[str, int], name: str) -> Any:
     i = col[name]
     return row[i] if i < len(row) else None
 
@@ -156,29 +157,29 @@ class _XlsxRows:
 def _xlsx_row(
     row: tuple, col: dict[str, int], where: str, rnd: Round, cfg: ClaimsConfig
 ) -> Receipt:
-    amount = _cell(row, col, "amount")
+    amount = row_cell(row, col, "amount")
     if isinstance(amount, bool) or not isinstance(amount, int | float):
         raise ConfigError(f"{where}: row has a date but amount {amount!r} is not a number")
     return Receipt(
         round=rnd.number,
-        date=iso_date(_cell(row, col, "date"), where),
-        person=person_key(_cell(row, col, "person"), cfg, where),
-        category=str(_cell(row, col, "category") or ""),
-        provider=str(_cell(row, col, "provider") or ""),
-        invoice=_invoice(row, col),
+        date=iso_date(row_cell(row, col, "date"), where),
+        person=person_key(row_cell(row, col, "person"), cfg, where),
+        category=str(row_cell(row, col, "category") or ""),
+        provider=str(row_cell(row, col, "provider") or ""),
+        invoice=row_invoice(row, col),
         amount=float(amount),
     )
 
 
 def _read_xlsx(ws: Any, path: Path, rnd: Round, cfg: ClaimsConfig) -> _XlsxRows:
     it = ws.iter_rows(values_only=True)
-    col = {_norm_header(h): i for i, h in enumerate(next(it, ()))}
+    col = {norm_header(h): i for i, h in enumerate(next(it, ()))}
     missing = [c for c in ("date", "person", "category", "provider", "amount") if c not in col]
     if missing:
         raise ConfigError(f"{path}: missing column(s): {', '.join(missing)}")
     out = _XlsxRows()
     for i, row in enumerate(it, start=2):
-        if _cell(row, col, "date") in (None, ""):
+        if row_cell(row, col, "date") in (None, ""):
             out.skipped += not is_summary_row(row) and any(c not in (None, "") for c in row)
             continue
         out.receipts.append(_xlsx_row(row, col, f"{path}:row {i}", rnd, cfg))
@@ -198,7 +199,7 @@ def _load_xlsx(path: Path, rnd: Round, cfg: ClaimsConfig, warnings: list[str]) -
     return rows.receipts
 
 
-def _round_xlsx(rnd: Round) -> Path | None:
+def round_xlsx(rnd: Round) -> Path | None:
     if rnd.xlsx:
         p = rnd.dir / rnd.xlsx
         if not p.is_file():
@@ -213,14 +214,33 @@ def _round_xlsx(rnd: Round) -> Path | None:
     return found[0] if found else None
 
 
+def _from_round_file(rnd: Round, cfg: ClaimsConfig, warnings: list[str]) -> list[Receipt]:
+    rf = load_round_file(rnd, cfg)
+    warnings.extend(rf.warnings)
+    return [
+        Receipt(
+            round=rnd.number,
+            date=r.date.isoformat(),
+            person=r.person,
+            category=r.category,
+            provider=r.provider,
+            invoice=r.invoice,
+            amount=float(r.amount),
+        )
+        for r in rf.receipts
+    ]
+
+
 def load_round(rnd: Round, cfg: ClaimsConfig, warnings: list[str]) -> list[Receipt]:
-    """rows.csv wins; otherwise the round's legacy xlsx; otherwise nothing."""
+    """round.yaml wins; then rows.csv; then the round's legacy xlsx; otherwise nothing."""
+    if (rnd.dir / ROUND_FILE).is_file():
+        return _from_round_file(rnd, cfg, warnings)
     csv_path = rnd.dir / ROWS_CSV
     if csv_path.is_file():
         return _load_csv(csv_path, rnd, cfg)
     if not rnd.dir.is_dir():
         return []
-    xlsx = _round_xlsx(rnd)
+    xlsx = round_xlsx(rnd)
     return _load_xlsx(xlsx, rnd, cfg, warnings) if xlsx else []
 
 
