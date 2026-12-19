@@ -449,6 +449,11 @@ class TestFanOut(unittest.TestCase):
         with self.assertRaisesRegex(WorkflowParseError, "invalid mode 'batch'"):
             parse_workflow_str(_fan_out_two_stage_yaml(extra))
 
+    def test_fan_out_output_schema_rejected(self) -> None:
+        extra = "      output_schema: schemas/out.json\n"
+        with self.assertRaisesRegex(WorkflowParseError, "'output_schema' is not supported"):
+            parse_workflow_str(_fan_out_two_stage_yaml(extra))
+
 
 _FAN_OUT_MISSING_KEY_CASES = [
     (
