@@ -8,9 +8,9 @@ import shlex
 import subprocess  # nosec B404 - fixed argv, no shell
 import sys
 import unittest
+import unittest.mock as mock
 from datetime import timedelta
 from pathlib import Path
-from unittest import mock
 
 from telemetry.classify import ClassifyEngine
 from telemetry.insights import (
