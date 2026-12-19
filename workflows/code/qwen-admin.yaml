@@ -915,7 +915,7 @@ stages:
            THIS RE-CHECK IS ALSO A TOCTOU, AND THAT IS DELIBERATE HERE while
            the same shape was rejected for the lock delete in item (d). The
            window is real: `worker requeue-errors` preserves a job's id
-           (queue_ops.requeue_error re-uses `job_path.stem`), and `worker
+           (queue_maintenance.requeue_error re-uses `job_path.stem`), and `worker
            enqueue --id <job_id>` lets an id that was absent from all four
            folders be reintroduced outright. So a job CAN go live between the
            re-check and the unlink, and this action can delete a live job's

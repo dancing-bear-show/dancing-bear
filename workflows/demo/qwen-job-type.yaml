@@ -224,7 +224,7 @@ stages:
            (bool, object) return contract, and how REGISTRY is populated at
            the bottom of the file. Note the `# nosec` convention on any
            subprocess call site.
-        2. src/worker/job_runtime.py — `_handle_outcome`. Record verbatim how
+        2. src/worker/job_processing.py — `_handle_outcome`. Record verbatim how
            a returned string starting "deferred-" and "terminal-" is treated
            differently from any other failure string, and where attempts and
            max_attempts are read.
@@ -400,7 +400,7 @@ stages:
           non-object `--payload-json` with exit 2 (src/worker/commands.py),
           and the worker runtime rejects a non-object payload that got into
           a job file some other way BEFORE looking up any handler
-          (JobProcessor.process_one in src/worker/job_runtime.py): the job
+          (JobProcessor.process_one in src/worker/job_processing.py): the job
           goes straight to error/ with "invalid payload: expected object,
           got <type>", terminal, attempts untouched. drive-the-queue's case
           (e) observes both layers. Keep the handler guard anyway: the
@@ -782,7 +782,7 @@ stages:
            in pending/ with a future not_before, which is what proves the
            terminal- prefix was honoured rather than the failure being
            treated as retryable. Note the stored `attempts` field does NOT
-           move: a terminal outcome goes straight to queue_ops.finish(),
+           move: a terminal outcome goes straight to queue_transitions.finish(),
            which never touches the counter (only retry() increments it), so
            expect attempts_after == attempts_before, typically 0 -> 0. Do
            not assert that attempts reached 1.
@@ -791,8 +791,8 @@ stages:
            Expect: job back in pending/ with attempts UNCHANGED from before
            this drain (not incremented, not reset to 0 — the same number it
            had going in). The unchanged count is the entire point of the
-           deferred- protocol: job_runtime's _handle_outcome calls
-           q.retry(..., count_attempt=False) for a deferred- outcome, which
+           deferred- protocol: job_processing's _handle_outcome calls
+           qt.retry(..., count_attempt=False) for a deferred- outcome, which
            leaves attempts unchanged, precisely so a defer never consumes a retry.
            Asserting only "it did not complete" would also pass for a plain
            retry, which increments attempts — record the before/after

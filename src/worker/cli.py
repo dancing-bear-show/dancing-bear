@@ -32,11 +32,8 @@ from worker.commands import (
     StatusCommand,
 )
 from worker.handlers import REGISTRY as HANDLERS
-from worker.job_runtime import (
-    DaemonRunner,
-    JobProcessor,
-    WorkerConfig,
-)
+from worker.job_processing import JobProcessor, WorkerConfig
+from worker.job_runtime import DaemonRunner
 from worker.meta import META
 
 # ---------------------------------------------------------------------------

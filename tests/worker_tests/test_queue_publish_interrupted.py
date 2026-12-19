@@ -22,6 +22,8 @@ from pathlib import Path
 
 from tests.worker_tests.helpers import QueueRootIsolationMixin
 from worker import queue_ops as q
+from worker import queue_publish as qp
+from worker import queue_transitions as qt
 
 _JOB_ID = "j1"
 
@@ -53,7 +55,7 @@ class _Base(unittest.TestCase, QueueRootIsolationMixin):
         self.temp = self.pending / f".{_JOB_ID}.json.tmp.{'0' * 32}"
 
     def _claim_dest(self) -> None:
-        claim = q.start_processing(self.dest, self.root)
+        claim = qt.start_processing(self.dest, self.root)
         self.assertIsNotNone(claim)
 
     def _copies_of_job(self) -> int:
@@ -73,16 +75,16 @@ class TestInterruptedTempLinkPublish(_Base):
         os.link(self.temp, self.dest)
 
     def test_recovery_recognises_own_publish_and_cleans_up(self) -> None:
-        self.assertEqual(q.recover_staged_requeues(self.root), [_JOB_ID])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [_JOB_ID])
         self.assertFalse(self.staged.exists())
         self.assertFalse(self.temp.exists())
         self.assertEqual(_names(self.pending), [f"{_JOB_ID}.json"])
         self.assertEqual(self.dest.read_bytes(), _record())
 
     def test_job_exists_once_after_claim_and_second_recovery(self) -> None:
-        q.recover_staged_requeues(self.root)
+        qt.recover_staged_requeues(self.root)
         self._claim_dest()
-        self.assertEqual(q.recover_staged_requeues(self.root), [])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [])
         self.assertEqual(_names(self.pending), [])
         self.assertEqual(_names(self.processing), [f"{_JOB_ID}.json"])
         self.assertEqual(self._copies_of_job(), 1)
@@ -97,10 +99,10 @@ class TestInterruptedReplacePublish(_Base):
         self.dest.write_bytes(_record())
 
     def test_job_exists_once_after_claim_and_second_recovery(self) -> None:
-        self.assertEqual(q.recover_staged_requeues(self.root), [_JOB_ID])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [_JOB_ID])
         self.assertFalse(self.staged.exists())
         self._claim_dest()
-        self.assertEqual(q.recover_staged_requeues(self.root), [])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [])
         self.assertEqual(self._copies_of_job(), 1)
 
 
@@ -113,20 +115,20 @@ class TestGenuineRivalIsStillRefused(_Base):
         self.dest.write_bytes(_record(payload={"theirs": True}))
 
     def test_rival_is_not_overwritten_and_staged_is_kept(self) -> None:
-        self.assertEqual(q.recover_staged_requeues(self.root), [])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [])
         self.assertTrue(self.staged.exists())
         self.assertEqual(self.dest.read_bytes(), _record(payload={"theirs": True}))
 
     def test_staged_copy_is_published_once_the_rival_is_claimed(self) -> None:
-        q.recover_staged_requeues(self.root)
+        qt.recover_staged_requeues(self.root)
         self._claim_dest()
-        self.assertEqual(q.recover_staged_requeues(self.root), [_JOB_ID])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [_JOB_ID])
         self.assertIn(b'"mine": true', self.dest.read_bytes())
 
     def test_unrelated_temp_is_not_removed(self) -> None:
         """A temp that is not a link to dest is never deleted by the cleanup."""
         self.temp.write_bytes(_record(payload={"mine": True}))
-        q.recover_staged_requeues(self.root)
+        qt.recover_staged_requeues(self.root)
         self.assertTrue(self.temp.exists())
 
 
@@ -136,7 +138,7 @@ class TestDiscardPublishTemps(_Base):
         os.link(self.dest, self.temp)
         other = self.pending / f".{_JOB_ID}.json.tmp.{'1' * 32}"
         other.write_bytes(_record())
-        q._discard_publish_temps(self.dest)
+        qp._discard_publish_temps(self.dest)
         self.assertFalse(self.temp.exists())
         self.assertTrue(other.exists())
         self.assertTrue(self.dest.exists())

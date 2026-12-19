@@ -8,7 +8,7 @@ provides one vocabulary so callers get consistent, composable pre-apply
 validation without rebuilding the plumbing.
 
 This is deliberately small and orthogonal to the job queue in
-``src/worker/queue_ops.py``, which owns job state, atomic persistence, retry,
+``src/worker/queue_*.py``, which owns job state, atomic persistence, retry,
 and crash recovery.  ``preflight`` is stateless: given a change list, a
 baseline, and a set of check functions, it returns a report.  No disk I/O,
 no job IDs.

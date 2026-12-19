@@ -41,7 +41,7 @@ def _make_args(**kwargs) -> argparse.Namespace:
 
 class TestWorkerConfig(unittest.TestCase):
     def test_defaults(self):
-        from worker.job_runtime import WorkerConfig
+        from worker.job_processing import WorkerConfig
 
         cfg = WorkerConfig()
         self.assertEqual(cfg.backoff, 60)
@@ -51,7 +51,7 @@ class TestWorkerConfig(unittest.TestCase):
         self.assertEqual(cfg.interval, 5.0)
 
     def test_custom_values(self):
-        from worker.job_runtime import WorkerConfig
+        from worker.job_processing import WorkerConfig
 
         cfg = WorkerConfig(backoff=30, max_per_tick=10, max_inflight=5)
         self.assertEqual(cfg.backoff, 30)
@@ -66,7 +66,7 @@ class TestWorkerConfig(unittest.TestCase):
 
 class TestJobContext(unittest.TestCase):
     def test_from_item_parses_job_data(self):
-        from worker.job_runtime import JobContext
+        from worker.job_processing import JobContext
 
         job_data = {"type": "run_cli", "attempts": 1, "max_attempts": 5}
         ctx = JobContext.from_item(Path("/tmp/x.json"), job_data)  # nosec B108
@@ -75,7 +75,7 @@ class TestJobContext(unittest.TestCase):
         self.assertEqual(ctx.max_attempts, 5)
 
     def test_from_item_defaults_on_missing_fields(self):
-        from worker.job_runtime import JobContext
+        from worker.job_processing import JobContext
 
         ctx = JobContext.from_item(Path("/tmp/x.json"), {})  # nosec B108
         self.assertEqual(ctx.job_type, "")
@@ -92,15 +92,16 @@ class TestHandleOutcome(unittest.TestCase, QueueRootIsolationMixin):
     def setUp(self):
         self.setup_queue_root()
         # Import the real (unpatched) functions before any patching occurs
-        from worker.queue_ops import finish as _real_finish
-        from worker.queue_ops import retry as _real_retry
+        from worker.queue_transitions import finish as _real_finish
+        from worker.queue_transitions import retry as _real_retry
 
         self._real_finish = _real_finish
         self._real_retry = _real_retry
 
     def _make_proc_path(self, job_id: str) -> Path:
         from worker import queue_ops as q
-        from worker.queue_ops import Job, enqueue, start_processing
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         q.QUEUE_ROOT = self.root
         job = Job(id=job_id, type="noop", payload={})
@@ -111,7 +112,7 @@ class TestHandleOutcome(unittest.TestCase, QueueRootIsolationMixin):
         return proc
 
     def _make_ctx(self, job_id: str, attempts: int = 0, max_attempts: int = 3):
-        from worker.job_runtime import JobContext
+        from worker.job_processing import JobContext
 
         return JobContext(
             job_path=Path(f"/tmp/{job_id}.json"),  # nosec B108
@@ -122,12 +123,12 @@ class TestHandleOutcome(unittest.TestCase, QueueRootIsolationMixin):
         )
 
     def _make_config(self):
-        from worker.job_runtime import WorkerConfig
+        from worker.job_processing import WorkerConfig
 
         return WorkerConfig(backoff=0)
 
     def _make_outcome_ctx(self, proc_path, ctx):
-        from worker.job_runtime import OutcomeContext
+        from worker.job_processing import OutcomeContext
 
         return OutcomeContext(
             proc_path=proc_path,
@@ -148,63 +149,63 @@ class TestHandleOutcome(unittest.TestCase, QueueRootIsolationMixin):
         return self._real_retry(job_path, **kwargs)
 
     def test_success_moves_job_to_done(self):
-        from worker.job_runtime import _handle_outcome
+        from worker.job_processing import _handle_outcome
 
         proc = self._make_proc_path("h_ok")
         ctx = self._make_ctx("h_ok")
         with (
-            patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.job_processing.log_perf_jsonl"),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             _handle_outcome(self._make_outcome_ctx(proc, ctx), True, {"ok": True})
         self.assertTrue((self.root / "done" / "h_ok.json").exists())
 
     def test_deferred_outcome_moves_job_back_to_pending(self):
-        from worker.job_runtime import _handle_outcome
+        from worker.job_processing import _handle_outcome
 
         proc = self._make_proc_path("h_defer")
         ctx = self._make_ctx("h_defer")
         with (
-            patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.retry", side_effect=self._patched_retry),
+            patch("worker.job_processing.log_perf_jsonl"),
+            patch("worker.queue_transitions.retry", side_effect=self._patched_retry),
         ):
             _handle_outcome(self._make_outcome_ctx(proc, ctx), False, "deferred-needs-resource")
         self.assertTrue((self.root / "pending" / "h_defer.json").exists())
 
     def test_terminal_failure_moves_to_error(self):
-        from worker.job_runtime import _handle_outcome
+        from worker.job_processing import _handle_outcome
 
         proc = self._make_proc_path("h_term")
         ctx = self._make_ctx("h_term")
         with (
-            patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.job_processing.log_perf_jsonl"),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             _handle_outcome(self._make_outcome_ctx(proc, ctx), False, "terminal-unrecoverable")
         self.assertTrue((self.root / "error" / "h_term.json").exists())
 
     def test_retry_exhausted_moves_to_error(self):
-        from worker.job_runtime import _handle_outcome
+        from worker.job_processing import _handle_outcome
 
         proc = self._make_proc_path("h_exhaust")
         # attempts=2, max_attempts=3: attempts+1=3 >= max_attempts -> error
         ctx = self._make_ctx("h_exhaust", attempts=2, max_attempts=3)
         with (
-            patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.job_processing.log_perf_jsonl"),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             _handle_outcome(self._make_outcome_ctx(proc, ctx), False, "some error")
         self.assertTrue((self.root / "error" / "h_exhaust.json").exists())
 
     def test_retry_not_exhausted_moves_back_to_pending(self):
-        from worker.job_runtime import _handle_outcome
+        from worker.job_processing import _handle_outcome
 
         proc = self._make_proc_path("h_retry")
         # attempts=0, max_attempts=3: can retry
         ctx = self._make_ctx("h_retry", attempts=0, max_attempts=3)
         with (
-            patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.retry", side_effect=self._patched_retry),
+            patch("worker.job_processing.log_perf_jsonl"),
+            patch("worker.queue_transitions.retry", side_effect=self._patched_retry),
         ):
             _handle_outcome(self._make_outcome_ctx(proc, ctx), False, "transient error")
         self.assertTrue((self.root / "pending" / "h_retry.json").exists())
@@ -219,16 +220,16 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
     def setUp(self):
         self.setup_queue_root()
         # Capture real functions before any patching
-        from worker.queue_ops import finish as _real_finish
-        from worker.queue_ops import retry as _real_retry
-        from worker.queue_ops import start_processing as _real_start
+        from worker.queue_transitions import finish as _real_finish
+        from worker.queue_transitions import retry as _real_retry
+        from worker.queue_transitions import start_processing as _real_start
 
         self._real_finish = _real_finish
         self._real_retry = _real_retry
         self._real_start = _real_start
 
     def _make_config(self, **kwargs):
-        from worker.job_runtime import WorkerConfig
+        from worker.job_processing import WorkerConfig
 
         return WorkerConfig(**kwargs)
 
@@ -245,7 +246,7 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_process_one_unknown_handler_moves_to_error(self):
         from worker import queue_ops as q
-        from worker.job_runtime import JobProcessor
+        from worker.job_processing import JobProcessor
         from worker.queue_ops import Job, _ensure_dirs, enqueue
 
         q.QUEUE_ROOT = self.root
@@ -256,9 +257,9 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
 
         processor = JobProcessor(self._make_config(), "daemon")
         with (
-            patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.start_processing", side_effect=self._patched_start),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.job_processing.log_perf_jsonl"),
+            patch("worker.queue_transitions.start_processing", side_effect=self._patched_start),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             result = processor.process_one(pending, job_data)
 
@@ -267,7 +268,7 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_process_one_success_moves_to_done(self):
         from worker import queue_ops as q
-        from worker.job_runtime import JobProcessor
+        from worker.job_processing import JobProcessor
         from worker.queue_ops import Job, _ensure_dirs, enqueue
 
         q.QUEUE_ROOT = self.root
@@ -279,11 +280,11 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
         processor = JobProcessor(self._make_config(), "daemon")
         with (
             patch(
-                "worker.job_runtime.HANDLERS", {"workflow_stage": lambda j: (True, {"ok": True})}
+                "worker.job_processing.HANDLERS", {"workflow_stage": lambda j: (True, {"ok": True})}
             ),
-            patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.start_processing", side_effect=self._patched_start),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.job_processing.log_perf_jsonl"),
+            patch("worker.queue_transitions.start_processing", side_effect=self._patched_start),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             result = processor.process_one(pending, job_data)
 
@@ -292,7 +293,7 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_process_one_returns_zero_when_already_claimed(self):
         from worker import queue_ops as q
-        from worker.job_runtime import JobProcessor
+        from worker.job_processing import JobProcessor
         from worker.queue_ops import Job, _ensure_dirs, enqueue
 
         q.QUEUE_ROOT = self.root
@@ -303,14 +304,14 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
 
         processor = JobProcessor(self._make_config(), "daemon")
         # Patch start_processing to return None (already claimed)
-        with patch("worker.job_runtime.q.start_processing", return_value=None):
+        with patch("worker.queue_transitions.start_processing", return_value=None):
             result = processor.process_one(pending, job_data)
 
         self.assertEqual(result, 0)
 
     def test_process_one_exception_in_handler_causes_retry(self):
         from worker import queue_ops as q
-        from worker.job_runtime import JobProcessor
+        from worker.job_processing import JobProcessor
         from worker.queue_ops import Job, _ensure_dirs, enqueue
 
         q.QUEUE_ROOT = self.root
@@ -324,10 +325,10 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
 
         processor = JobProcessor(self._make_config(backoff=0), "daemon")
         with (
-            patch("worker.job_runtime.HANDLERS", {"bang": _boom}),
-            patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.start_processing", side_effect=self._patched_start),
-            patch("worker.job_runtime.q.retry", side_effect=self._patched_retry),
+            patch("worker.job_processing.HANDLERS", {"bang": _boom}),
+            patch("worker.job_processing.log_perf_jsonl"),
+            patch("worker.queue_transitions.start_processing", side_effect=self._patched_start),
+            patch("worker.queue_transitions.retry", side_effect=self._patched_retry),
         ):
             result = processor.process_one(pending, job_data)
 
@@ -337,7 +338,7 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_process_one_exception_exhausted_moves_to_error(self):
         from worker import queue_ops as q
-        from worker.job_runtime import JobProcessor
+        from worker.job_processing import JobProcessor
         from worker.queue_ops import Job, _ensure_dirs, enqueue
 
         q.QUEUE_ROOT = self.root
@@ -352,10 +353,10 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
 
         processor = JobProcessor(self._make_config(backoff=0), "daemon")
         with (
-            patch("worker.job_runtime.HANDLERS", {"bang2": _boom}),
-            patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.start_processing", side_effect=self._patched_start),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.job_processing.HANDLERS", {"bang2": _boom}),
+            patch("worker.job_processing.log_perf_jsonl"),
+            patch("worker.queue_transitions.start_processing", side_effect=self._patched_start),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             result = processor.process_one(pending, job_data)
 
@@ -364,7 +365,7 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_process_one_applies_job_timeout_to_payload(self):
         from worker import queue_ops as q
-        from worker.job_runtime import JobProcessor
+        from worker.job_processing import JobProcessor
         from worker.queue_ops import Job, _ensure_dirs, enqueue
 
         q.QUEUE_ROOT = self.root
@@ -381,10 +382,10 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
 
         processor = JobProcessor(self._make_config(job_timeout=30), "daemon")
         with (
-            patch("worker.job_runtime.HANDLERS", {"with_timeout": _handler}),
-            patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.start_processing", side_effect=self._patched_start),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.job_processing.HANDLERS", {"with_timeout": _handler}),
+            patch("worker.job_processing.log_perf_jsonl"),
+            patch("worker.queue_transitions.start_processing", side_effect=self._patched_start),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             processor.process_one(pending, job_data)
 
@@ -392,7 +393,7 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
 
     def _process_with_payload(self, job_id, payload, **config):
         from worker import queue_ops as q
-        from worker.job_runtime import JobProcessor
+        from worker.job_processing import JobProcessor
         from worker.queue_ops import Job, _ensure_dirs, enqueue
 
         q.QUEUE_ROOT = self.root
@@ -403,11 +404,11 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
 
         processor = JobProcessor(self._make_config(**config), "daemon")
         with (
-            patch("worker.job_runtime.HANDLERS", {"guarded": handler}),
-            patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.start_processing", side_effect=self._patched_start),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
-            patch("worker.job_runtime.q.retry", side_effect=self._patched_retry),
+            patch("worker.job_processing.HANDLERS", {"guarded": handler}),
+            patch("worker.job_processing.log_perf_jsonl"),
+            patch("worker.queue_transitions.start_processing", side_effect=self._patched_start),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
+            patch("worker.queue_transitions.retry", side_effect=self._patched_retry),
         ):
             result = processor.process_one(pending, job_data)
         return result, handler
@@ -457,7 +458,8 @@ class TestDaemonRunnerTick(unittest.TestCase, QueueRootIsolationMixin):
 
     def _make_runner(self, **config_kwargs):
         from worker import queue_ops as q
-        from worker.job_runtime import DaemonRunner, JobProcessor, WorkerConfig
+        from worker.job_processing import JobProcessor, WorkerConfig
+        from worker.job_runtime import DaemonRunner
 
         q.QUEUE_ROOT = self.root
         cfg = WorkerConfig(**config_kwargs)
@@ -474,14 +476,15 @@ class TestDaemonRunnerTick(unittest.TestCase, QueueRootIsolationMixin):
         _ensure_dirs(self.root)
         runner, _ = self._make_runner()
         with (
-            patch("worker.job_runtime._reap_stale_unowned"),
-            patch("worker.job_runtime.q.list_pending", return_value=[]),
+            patch("worker.daemon_support._reap_stale_unowned"),
+            patch("worker.queue_ops.list_pending", return_value=[]),
         ):
             result = runner.tick()
         self.assertEqual(result, 0)
 
     def test_tick_processes_pending_job(self):
         from worker import queue_ops as q
+        from worker import queue_transitions as qt
         from worker.queue_ops import Job, enqueue
 
         q.QUEUE_ROOT = self.root
@@ -490,8 +493,8 @@ class TestDaemonRunnerTick(unittest.TestCase, QueueRootIsolationMixin):
         runner, mock_proc = self._make_runner()
         # Patch list_pending to use test root so tick finds the job
         with (
-            patch("worker.job_runtime._reap_stale_unowned"),
-            patch("worker.job_runtime.q.list_pending", return_value=[(pending_path, job_data)]),
+            patch("worker.daemon_support._reap_stale_unowned"),
+            patch("worker.queue_ops.list_pending", return_value=[(pending_path, job_data)]),
         ):
             result = runner.tick()
         # tick() returns before its threads run; join them before asserting.
@@ -499,7 +502,7 @@ class TestDaemonRunnerTick(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(result, 1)
         # tick() claims the job itself, then hands the thread the processing/ path.
         proc = self.root / "processing" / "tick1.json"
-        token = q.claim_token(proc)
+        token = qt.claim_token(proc)
         self.assertTrue(token, "start_processing must record a claim token")
         mock_proc.process_claimed.assert_called_once_with(proc, job_data, claim_token=token)
         mock_proc.process_one.assert_not_called()
@@ -511,7 +514,7 @@ class TestDaemonRunnerTick(unittest.TestCase, QueueRootIsolationMixin):
         q.QUEUE_ROOT = self.root
         _ensure_dirs(self.root)
         runner, _ = self._make_runner()
-        with patch("worker.job_runtime.q.reap_stale_processing_jobs"):
+        with patch("worker.queue_maintenance.reap_stale_processing_jobs"):
             result = runner.run_once()
         self.assertEqual(result, 0)
 
@@ -526,7 +529,7 @@ class TestDaemonRunnerTick(unittest.TestCase, QueueRootIsolationMixin):
         q.QUEUE_ROOT = self.root
         runner, _ = self._make_runner(max_per_tick=5, max_inflight=3)
         # No jobs in processing, so all 3 slots available (min of 5 and 3-0=3)
-        with patch("worker.job_runtime._processing_stems", return_value=set()):
+        with patch("worker.daemon_support._processing_stems", return_value=set()):
             result = runner._calculate_allowed_jobs()
         self.assertEqual(result, 3)
 
@@ -536,7 +539,7 @@ class TestDaemonRunnerTick(unittest.TestCase, QueueRootIsolationMixin):
         q.QUEUE_ROOT = self.root
         runner, _ = self._make_runner(max_per_tick=5, max_inflight=3)
         # 3 already processing, so 0 slots
-        with patch("worker.job_runtime._processing_stems", return_value={"a", "b", "c"}):
+        with patch("worker.daemon_support._processing_stems", return_value={"a", "b", "c"}):
             result = runner._calculate_allowed_jobs()
         self.assertEqual(result, 0)
 
@@ -551,8 +554,8 @@ class TestDaemonRunnerTick(unittest.TestCase, QueueRootIsolationMixin):
             paths_and_data.append((p, json.loads(p.read_text())))
         runner, mock_proc = self._make_runner(max_per_tick=2)
         with (
-            patch("worker.job_runtime._reap_stale_unowned"),
-            patch("worker.job_runtime.q.list_pending", return_value=paths_and_data),
+            patch("worker.daemon_support._reap_stale_unowned"),
+            patch("worker.queue_ops.list_pending", return_value=paths_and_data),
         ):
             result = runner.tick()
         # Join before asserting, or a count of 0 (threads not yet run) passes.
@@ -574,7 +577,8 @@ class TestDaemonRunnerProcessBatch(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_process_batch_runs_in_threads(self):
         from worker import queue_ops as q
-        from worker.job_runtime import DaemonRunner, JobProcessor, WorkerConfig
+        from worker.job_processing import JobProcessor, WorkerConfig
+        from worker.job_runtime import DaemonRunner
         from worker.queue_ops import Job, _ensure_dirs, enqueue
 
         q.QUEUE_ROOT = self.root
@@ -597,7 +601,8 @@ class TestDaemonRunnerProcessBatch(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_process_batch_with_per_job_timeout(self):
         from worker import queue_ops as q
-        from worker.job_runtime import DaemonRunner, JobProcessor, WorkerConfig
+        from worker.job_processing import JobProcessor, WorkerConfig
+        from worker.job_runtime import DaemonRunner
         from worker.queue_ops import _ensure_dirs
 
         q.QUEUE_ROOT = self.root
@@ -619,7 +624,8 @@ class TestDaemonRunnerDaemon(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_run_daemon_stops_on_keyboard_interrupt(self):
         from worker import queue_ops as q
-        from worker.job_runtime import DaemonRunner, JobProcessor, WorkerConfig
+        from worker.job_processing import JobProcessor, WorkerConfig
+        from worker.job_runtime import DaemonRunner
 
         q.QUEUE_ROOT = self.root
 
@@ -647,7 +653,8 @@ class TestDaemonRunnerDaemon(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_run_daemon_chdirs_to_repo_root(self):
         from worker import queue_ops as q
-        from worker.job_runtime import DaemonRunner, JobProcessor, WorkerConfig
+        from worker.job_processing import JobProcessor, WorkerConfig
+        from worker.job_runtime import DaemonRunner
 
         q.QUEUE_ROOT = self.root
 
@@ -1270,7 +1277,7 @@ class TestPurgeCommand(unittest.TestCase, QueueRootIsolationMixin):
 
         args = argparse.Namespace(older_than="7d", folders="done,error")
         with (
-            patch("worker.commands.q.purge", side_effect=_fake_purge),
+            patch("worker.queue_maintenance.purge", side_effect=_fake_purge),
             patch("worker.commands.emit_one"),
         ):
             PurgeCommand.run(args)
@@ -1279,14 +1286,14 @@ class TestPurgeCommand(unittest.TestCase, QueueRootIsolationMixin):
         self.assertIn("error", called_with["folders"])
 
     def _run_purge(self, **kwargs) -> tuple[dict, MagicMock, MagicMock]:
-        """Run PurgeCommand with q.purge and prune_responses mocked; return
-        (emitted result, q.purge mock, prune_responses mock)."""
+        """Run PurgeCommand with qm.purge and prune_responses mocked; return
+        (emitted result, qm.purge mock, prune_responses mock)."""
         from worker.commands import PurgeCommand
 
         emitted: dict = {}
         with (
             patch(
-                "worker.commands.q.purge",
+                "worker.queue_maintenance.purge",
                 side_effect=lambda secs, root, folders, dry_run: dict.fromkeys(
                     folders or ["done", "error"], 0
                 ),
@@ -1336,7 +1343,7 @@ class TestPurgeCommand(unittest.TestCase, QueueRootIsolationMixin):
         from worker.commands import PurgeCommand
 
         with (
-            patch("worker.commands.q.purge") as purge,
+            patch("worker.queue_maintenance.purge") as purge,
             patch(
                 "worker.qwen.responses.prune_responses",
                 side_effect=OSError("not a directory owned by this user"),
@@ -1356,7 +1363,7 @@ class TestPurgeCommand(unittest.TestCase, QueueRootIsolationMixin):
 
         buf = io.StringIO()
         with (
-            patch("worker.commands.q.purge") as purge,
+            patch("worker.queue_maintenance.purge") as purge,
             patch("worker.qwen.responses.prune_responses", return_value=2) as prune,
             redirect_stdout(buf),
         ):
@@ -1372,7 +1379,7 @@ class TestPurgeCommand(unittest.TestCase, QueueRootIsolationMixin):
 
         buf = io.StringIO()
         with (
-            patch("worker.commands.q.purge") as purge,
+            patch("worker.queue_maintenance.purge") as purge,
             patch("worker.qwen.responses.prune_responses", return_value=4) as prune,
             redirect_stdout(buf),
         ):
@@ -1395,7 +1402,8 @@ class TestJoinWithTimeout(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_join_threads_with_zero_timeout(self):
         from worker import queue_ops as q
-        from worker.job_runtime import DaemonRunner, JobProcessor, WorkerConfig
+        from worker.job_processing import JobProcessor, WorkerConfig
+        from worker.job_runtime import DaemonRunner
 
         q.QUEUE_ROOT = self.root
 
@@ -1419,7 +1427,8 @@ class TestJoinWithTimeout(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_join_threads_with_positive_timeout(self):
         from worker import queue_ops as q
-        from worker.job_runtime import DaemonRunner, JobProcessor, WorkerConfig
+        from worker.job_processing import JobProcessor, WorkerConfig
+        from worker.job_runtime import DaemonRunner
 
         q.QUEUE_ROOT = self.root
 

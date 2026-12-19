@@ -208,7 +208,8 @@ class TestStartProcessing(unittest.TestCase, QueueRootIsolationMixin):
         self.setup_queue_root()
 
     def test_moves_to_processing(self):
-        from worker.queue_ops import Job, enqueue, start_processing
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         job = Job(id="s1", type="noop", payload={})
         pending_path = enqueue(job, root=self.root)
@@ -219,7 +220,8 @@ class TestStartProcessing(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(proc_path.parent.name, "processing")
 
     def test_returns_none_when_file_missing(self):
-        from worker.queue_ops import _ensure_dirs, start_processing
+        from worker.queue_ops import _ensure_dirs
+        from worker.queue_transitions import start_processing
 
         _ensure_dirs(self.root)
         nonexistent = self.root / "pending" / "ghost.json"
@@ -227,7 +229,8 @@ class TestStartProcessing(unittest.TestCase, QueueRootIsolationMixin):
         self.assertIsNone(result)
 
     def test_updates_status_to_processing(self):
-        from worker.queue_ops import Job, enqueue, start_processing
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         job = Job(id="s2", type="noop", payload={})
         pending_path = enqueue(job, root=self.root)
@@ -238,7 +241,8 @@ class TestStartProcessing(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(data["status"], "processing")
 
     def test_sets_processing_started_at(self):
-        from worker.queue_ops import Job, enqueue, start_processing
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         job = Job(id="s3", type="noop", payload={})
         pending_path = enqueue(job, root=self.root)
@@ -259,7 +263,8 @@ class TestFinish(unittest.TestCase, QueueRootIsolationMixin):
         self.setup_queue_root()
 
     def _enqueue_and_start(self, job_id: str) -> Path:
-        from worker.queue_ops import Job, enqueue, start_processing
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         job = Job(id=job_id, type="noop", payload={})
         pending_path = enqueue(job, root=self.root)
@@ -269,7 +274,7 @@ class TestFinish(unittest.TestCase, QueueRootIsolationMixin):
         return proc_path
 
     def test_success_moves_to_done(self):
-        from worker.queue_ops import finish
+        from worker.queue_transitions import finish
 
         proc_path = self._enqueue_and_start("f1")
         done_path = finish(proc_path, success=True, root=self.root)
@@ -277,7 +282,7 @@ class TestFinish(unittest.TestCase, QueueRootIsolationMixin):
         self.assertTrue(done_path.exists())
 
     def test_failure_moves_to_error(self):
-        from worker.queue_ops import finish
+        from worker.queue_transitions import finish
 
         proc_path = self._enqueue_and_start("f2")
         err_path = finish(proc_path, success=False, error_msg="oops", root=self.root)
@@ -285,7 +290,7 @@ class TestFinish(unittest.TestCase, QueueRootIsolationMixin):
         self.assertTrue(err_path.exists())
 
     def test_success_sets_status_done(self):
-        from worker.queue_ops import finish
+        from worker.queue_transitions import finish
 
         proc_path = self._enqueue_and_start("f3")
         done_path = finish(proc_path, success=True, root=self.root)
@@ -293,7 +298,7 @@ class TestFinish(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(data["status"], "done")
 
     def test_failure_sets_status_error(self):
-        from worker.queue_ops import finish
+        from worker.queue_transitions import finish
 
         proc_path = self._enqueue_and_start("f4")
         err_path = finish(proc_path, success=False, error_msg="bad", root=self.root)
@@ -302,7 +307,7 @@ class TestFinish(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(data["error"], "bad")
 
     def test_result_stored_on_success(self):
-        from worker.queue_ops import finish
+        from worker.queue_transitions import finish
 
         proc_path = self._enqueue_and_start("f5")
         done_path = finish(proc_path, success=True, root=self.root, result={"out": 42})
@@ -310,7 +315,7 @@ class TestFinish(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(data["result"]["out"], 42)
 
     def test_non_serializable_result_stored_as_string(self):
-        from worker.queue_ops import finish
+        from worker.queue_transitions import finish
 
         class _Unser:
             def __str__(self):
@@ -322,7 +327,7 @@ class TestFinish(unittest.TestCase, QueueRootIsolationMixin):
         self.assertIsInstance(data["result"], str)
 
     def test_processing_file_removed_after_finish(self):
-        from worker.queue_ops import finish
+        from worker.queue_transitions import finish
 
         proc_path = self._enqueue_and_start("f7")
         finish(proc_path, success=True, root=self.root)
@@ -339,7 +344,8 @@ class TestRetry(unittest.TestCase, QueueRootIsolationMixin):
         self.setup_queue_root()
 
     def _enqueue_and_start(self, job_id: str) -> Path:
-        from worker.queue_ops import Job, enqueue, start_processing
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         job = Job(id=job_id, type="noop", payload={})
         pending_path = enqueue(job, root=self.root)
@@ -349,14 +355,14 @@ class TestRetry(unittest.TestCase, QueueRootIsolationMixin):
         return proc_path
 
     def test_retry_moves_back_to_pending(self):
-        from worker.queue_ops import retry
+        from worker.queue_transitions import retry
 
         proc_path = self._enqueue_and_start("r1")
         new_path = retry(proc_path, delay_sec=0, root=self.root)
         self.assertEqual(new_path.parent.name, "pending")
 
     def test_retry_increments_attempts(self):
-        from worker.queue_ops import retry
+        from worker.queue_transitions import retry
 
         proc_path = self._enqueue_and_start("r2")
         new_path = retry(proc_path, delay_sec=0, root=self.root)
@@ -364,7 +370,7 @@ class TestRetry(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(data["attempts"], 1)
 
     def test_retry_sets_not_before_in_future_with_delay(self):
-        from worker.queue_ops import retry
+        from worker.queue_transitions import retry
 
         proc_path = self._enqueue_and_start("r3")
         new_path = retry(proc_path, delay_sec=30, root=self.root)
@@ -373,7 +379,7 @@ class TestRetry(unittest.TestCase, QueueRootIsolationMixin):
         self.assertGreater(nb, datetime.now(UTC))
 
     def test_retry_sets_last_error_reason(self):
-        from worker.queue_ops import retry
+        from worker.queue_transitions import retry
 
         proc_path = self._enqueue_and_start("r4")
         new_path = retry(proc_path, delay_sec=0, root=self.root, reason="timed out")
@@ -381,7 +387,7 @@ class TestRetry(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(data["last_error"], "timed out")
 
     def test_retry_removes_processing_file(self):
-        from worker.queue_ops import retry
+        from worker.queue_transitions import retry
 
         proc_path = self._enqueue_and_start("r5")
         retry(proc_path, delay_sec=0, root=self.root)
@@ -434,7 +440,8 @@ class TestListProcessingAndError(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(list_processing(self.root), [])
 
     def test_list_processing_returns_jobs_in_processing(self):
-        from worker.queue_ops import Job, enqueue, list_processing, start_processing
+        from worker.queue_ops import Job, enqueue, list_processing
+        from worker.queue_transitions import start_processing
 
         job = Job(id="lp1", type="noop", payload={})
         pending = enqueue(job, root=self.root)
@@ -449,7 +456,8 @@ class TestListProcessingAndError(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(list_error(self.root), [])
 
     def test_list_error_returns_failed_jobs(self):
-        from worker.queue_ops import Job, enqueue, finish, list_error, start_processing
+        from worker.queue_ops import Job, enqueue, list_error
+        from worker.queue_transitions import finish, start_processing
 
         job = Job(id="le1", type="noop", payload={})
         pending = enqueue(job, root=self.root)
@@ -472,7 +480,8 @@ class TestRequeueError(unittest.TestCase, QueueRootIsolationMixin):
         self.setup_queue_root()
 
     def _make_error_job(self, job_id: str) -> Path:
-        from worker.queue_ops import Job, enqueue, finish, start_processing
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import finish, start_processing
 
         job = Job(id=job_id, type="noop", payload={})
         p = enqueue(job, root=self.root)
@@ -484,14 +493,14 @@ class TestRequeueError(unittest.TestCase, QueueRootIsolationMixin):
         return result
 
     def test_requeue_error_moves_to_pending(self):
-        from worker.queue_ops import requeue_error
+        from worker.queue_maintenance import requeue_error
 
         err_path = self._make_error_job("re1")
         new_path = requeue_error(err_path, root=self.root)
         self.assertEqual(new_path.parent.name, "pending")
 
     def test_requeue_error_resets_status_to_pending(self):
-        from worker.queue_ops import requeue_error
+        from worker.queue_maintenance import requeue_error
 
         err_path = self._make_error_job("re2")
         new_path = requeue_error(err_path, root=self.root)
@@ -499,7 +508,7 @@ class TestRequeueError(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(data["status"], "pending")
 
     def test_requeue_error_reset_attempts(self):
-        from worker.queue_ops import requeue_error
+        from worker.queue_maintenance import requeue_error
 
         err_path = self._make_error_job("re3")
         new_path = requeue_error(err_path, root=self.root, reset_attempts=True)
@@ -507,7 +516,7 @@ class TestRequeueError(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(data["attempts"], 0)
 
     def test_requeue_error_preserves_attempts_without_reset(self):
-        from worker.queue_ops import requeue_error
+        from worker.queue_maintenance import requeue_error
 
         err_path = self._make_error_job("re4")
         data = json.loads(err_path.read_text())
@@ -518,7 +527,7 @@ class TestRequeueError(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(result["attempts"], 2)
 
     def test_requeue_error_sets_new_max_attempts(self):
-        from worker.queue_ops import requeue_error
+        from worker.queue_maintenance import requeue_error
 
         err_path = self._make_error_job("re5")
         new_path = requeue_error(err_path, root=self.root, new_max_attempts=10)
@@ -526,7 +535,7 @@ class TestRequeueError(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(data["max_attempts"], 10)
 
     def test_requeue_error_strips_error_field(self):
-        from worker.queue_ops import requeue_error
+        from worker.queue_maintenance import requeue_error
 
         err_path = self._make_error_job("re6")
         new_path = requeue_error(err_path, root=self.root)
@@ -535,14 +544,14 @@ class TestRequeueError(unittest.TestCase, QueueRootIsolationMixin):
         self.assertIn("last_error", data)
 
     def test_requeue_error_removes_old_file(self):
-        from worker.queue_ops import requeue_error
+        from worker.queue_maintenance import requeue_error
 
         err_path = self._make_error_job("re7")
         requeue_error(err_path, root=self.root)
         self.assertFalse(err_path.exists())
 
     def test_requeue_error_with_delay(self):
-        from worker.queue_ops import requeue_error
+        from worker.queue_maintenance import requeue_error
 
         err_path = self._make_error_job("re8")
         new_path = requeue_error(err_path, delay_sec=60, root=self.root)
@@ -593,7 +602,8 @@ class TestStatus(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_status_recent_error_ids(self):
         from worker.queue_metrics import status
-        from worker.queue_ops import Job, enqueue, finish, start_processing
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import finish, start_processing
 
         job = Job(id="sterr1", type="noop", payload={})
         p = enqueue(job, root=self.root)
@@ -672,7 +682,8 @@ class TestFindJobPathById(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(p.parent.name, "pending")
 
     def test_finds_done_job(self):
-        from worker.queue_ops import Job, enqueue, find_job_path_by_id, finish, start_processing
+        from worker.queue_ops import Job, enqueue, find_job_path_by_id
+        from worker.queue_transitions import finish, start_processing
 
         job = Job(id="fj2", type="noop", payload={})
         pending = enqueue(job, root=self.root)
@@ -685,7 +696,8 @@ class TestFindJobPathById(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(p.parent.name, "done")
 
     def test_finds_error_job(self):
-        from worker.queue_ops import Job, enqueue, find_job_path_by_id, finish, start_processing
+        from worker.queue_ops import Job, enqueue, find_job_path_by_id
+        from worker.queue_transitions import finish, start_processing
 
         job = Job(id="fj3", type="noop", payload={})
         pending = enqueue(job, root=self.root)
@@ -725,7 +737,7 @@ class TestPurge(unittest.TestCase, QueueRootIsolationMixin):
         return p
 
     def test_purge_removes_old_done_jobs(self):
-        from worker.queue_ops import purge
+        from worker.queue_maintenance import purge
 
         p = self._make_old_file("done", "old1", age_sec=3600)
         result = purge(1800, root=self.root, folders=["done"])
@@ -733,7 +745,7 @@ class TestPurge(unittest.TestCase, QueueRootIsolationMixin):
         self.assertFalse(p.exists())
 
     def test_purge_removes_old_error_jobs(self):
-        from worker.queue_ops import purge
+        from worker.queue_maintenance import purge
 
         p = self._make_old_file("error", "olderr1", age_sec=3600)
         result = purge(1800, root=self.root, folders=["error"])
@@ -741,7 +753,7 @@ class TestPurge(unittest.TestCase, QueueRootIsolationMixin):
         self.assertFalse(p.exists())
 
     def test_purge_skips_recent_files(self):
-        from worker.queue_ops import purge
+        from worker.queue_maintenance import purge
 
         p = self._make_old_file("done", "recent1", age_sec=10)
         result = purge(3600, root=self.root, folders=["done"])
@@ -749,7 +761,8 @@ class TestPurge(unittest.TestCase, QueueRootIsolationMixin):
         self.assertTrue(p.exists())
 
     def test_purge_defaults_to_done_and_error(self):
-        from worker.queue_ops import _ensure_dirs, purge
+        from worker.queue_maintenance import purge
+        from worker.queue_ops import _ensure_dirs
 
         _ensure_dirs(self.root)
         result = purge(1800, root=self.root)
@@ -757,13 +770,13 @@ class TestPurge(unittest.TestCase, QueueRootIsolationMixin):
         self.assertIn("error", result)
 
     def test_purge_returns_zero_for_empty_folder(self):
-        from worker.queue_ops import purge
+        from worker.queue_maintenance import purge
 
         result = purge(1800, root=self.root, folders=["done"])
         self.assertEqual(result["done"], 0)
 
     def test_purge_dry_run_counts_without_deleting(self):
-        from worker.queue_ops import purge
+        from worker.queue_maintenance import purge
 
         old = self._make_old_file("done", "dry1", age_sec=7200)
         recent = self._make_old_file("done", "dry2", age_sec=10)
@@ -773,7 +786,7 @@ class TestPurge(unittest.TestCase, QueueRootIsolationMixin):
         self.assertTrue(recent.exists())
 
     def test_purge_dry_run_creates_no_queue_folders(self):
-        from worker.queue_ops import purge
+        from worker.queue_maintenance import purge
 
         root = self.root / "fresh-root"
         result = purge(
@@ -783,7 +796,7 @@ class TestPurge(unittest.TestCase, QueueRootIsolationMixin):
         self.assertFalse(root.exists(), "a dry run created the queue root or its folders")
 
     def test_purge_still_creates_queue_folders(self):
-        from worker.queue_ops import purge
+        from worker.queue_maintenance import purge
 
         root = self.root / "fresh-root"
         purge(3600, root=root, folders=["done"])
@@ -792,7 +805,7 @@ class TestPurge(unittest.TestCase, QueueRootIsolationMixin):
         )
 
     def test_purge_multiple_old_files(self):
-        from worker.queue_ops import purge
+        from worker.queue_maintenance import purge
 
         p1 = self._make_old_file("done", "multi1", age_sec=7200)
         p2 = self._make_old_file("done", "multi2", age_sec=7200)
@@ -812,7 +825,9 @@ class TestReapStaleProcessingJobs(unittest.TestCase, QueueRootIsolationMixin):
         self.setup_queue_root()
 
     def test_reap_moves_stale_job_to_pending(self):
-        from worker.queue_ops import Job, enqueue, reap_stale_processing_jobs, start_processing
+        from worker.queue_maintenance import reap_stale_processing_jobs
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         job = Job(id="reap1", type="noop", payload={})
         pending = enqueue(job, root=self.root)
@@ -831,7 +846,9 @@ class TestReapStaleProcessingJobs(unittest.TestCase, QueueRootIsolationMixin):
         self.assertTrue((self.root / "pending" / "reap1.json").exists())
 
     def test_reap_skips_job_within_timeout(self):
-        from worker.queue_ops import Job, enqueue, reap_stale_processing_jobs, start_processing
+        from worker.queue_maintenance import reap_stale_processing_jobs
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         job = Job(id="norap1", type="noop", payload={})
         pending = enqueue(job, root=self.root)
@@ -844,7 +861,9 @@ class TestReapStaleProcessingJobs(unittest.TestCase, QueueRootIsolationMixin):
         self.assertNotIn("norap1", reaped)
 
     def test_reap_skips_when_timeout_zero(self):
-        from worker.queue_ops import Job, enqueue, reap_stale_processing_jobs, start_processing
+        from worker.queue_maintenance import reap_stale_processing_jobs
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         job = Job(id="norap2", type="noop", payload={})
         pending = enqueue(job, root=self.root)
@@ -857,7 +876,9 @@ class TestReapStaleProcessingJobs(unittest.TestCase, QueueRootIsolationMixin):
         self.assertNotIn("norap2", reaped)
 
     def test_reap_uses_per_job_timeout_override(self):
-        from worker.queue_ops import Job, enqueue, reap_stale_processing_jobs, start_processing
+        from worker.queue_maintenance import reap_stale_processing_jobs
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         job = Job(id="pertob", type="noop", payload={}, timeout_sec=30)
         pending = enqueue(job, root=self.root)
@@ -874,7 +895,8 @@ class TestReapStaleProcessingJobs(unittest.TestCase, QueueRootIsolationMixin):
         self.assertIn("pertob", reaped)
 
     def test_reap_job_with_no_start_time_uses_mtime(self):
-        from worker.queue_ops import _ensure_dirs, reap_stale_processing_jobs
+        from worker.queue_maintenance import reap_stale_processing_jobs
+        from worker.queue_ops import _ensure_dirs
 
         _ensure_dirs(self.root)
         p = self.root / "processing" / "mtime_job.json"
@@ -887,7 +909,8 @@ class TestReapStaleProcessingJobs(unittest.TestCase, QueueRootIsolationMixin):
         self.assertIn("mtime_job", reaped)
 
     def test_reap_returns_empty_when_no_processing_jobs(self):
-        from worker.queue_ops import _ensure_dirs, reap_stale_processing_jobs
+        from worker.queue_maintenance import reap_stale_processing_jobs
+        from worker.queue_ops import _ensure_dirs
 
         _ensure_dirs(self.root)
         reaped = reap_stale_processing_jobs(60, root=self.root)
@@ -986,14 +1009,14 @@ class TestUpdateWaitMetrics(unittest.TestCase):
 
 class TestApplyMaxAttempts(unittest.TestCase):
     def test_sets_max_attempts_on_data(self):
-        from worker.queue_ops import _apply_max_attempts
+        from worker.queue_maintenance import _apply_max_attempts
 
         data = {}
         _apply_max_attempts(data, 7)
         self.assertEqual(data["max_attempts"], 7)
 
     def test_invalid_value_does_not_raise(self):
-        from worker.queue_ops import _apply_max_attempts
+        from worker.queue_maintenance import _apply_max_attempts
 
         data = {}
         # Should not raise — logs debug instead
@@ -1002,7 +1025,7 @@ class TestApplyMaxAttempts(unittest.TestCase):
 
 class TestStripErrorField(unittest.TestCase):
     def test_moves_error_to_last_error(self):
-        from worker.queue_ops import _strip_error_field
+        from worker.queue_maintenance import _strip_error_field
 
         data = {"error": "boom"}
         _strip_error_field(data, Path("/tmp/x.json"))  # nosec B108 - test only
@@ -1010,7 +1033,7 @@ class TestStripErrorField(unittest.TestCase):
         self.assertEqual(data["last_error"], "boom")
 
     def test_last_error_set_when_no_error_key(self):
-        from worker.queue_ops import _strip_error_field
+        from worker.queue_maintenance import _strip_error_field
 
         data = {}
         _strip_error_field(data, Path("/tmp/x.json"))  # nosec B108 - test only
@@ -1019,7 +1042,7 @@ class TestStripErrorField(unittest.TestCase):
 
 class TestRemoveJobFile(unittest.TestCase):
     def test_removes_existing_file(self):
-        from worker.queue_ops import _remove_job_file
+        from worker.queue_maintenance import _remove_job_file
 
         with tempfile.NamedTemporaryFile(delete=False, suffix=".json") as f:
             tmp = Path(f.name)
@@ -1027,7 +1050,7 @@ class TestRemoveJobFile(unittest.TestCase):
         self.assertFalse(tmp.exists())
 
     def test_missing_file_does_not_raise(self):
-        from worker.queue_ops import _remove_job_file
+        from worker.queue_maintenance import _remove_job_file
 
         _remove_job_file(Path("/tmp/no-such-file-remove.json"))  # nosec B108 - test only
 
@@ -1072,7 +1095,8 @@ class TestComputeProcessingOldestAge(unittest.TestCase, QueueRootIsolationMixin)
 
     def test_with_processing_job_returns_age(self):
         from worker.queue_metrics import _compute_processing_oldest_age
-        from worker.queue_ops import Job, enqueue, list_processing, start_processing
+        from worker.queue_ops import Job, enqueue, list_processing
+        from worker.queue_transitions import start_processing
 
         job = Job(id="age1", type="noop", payload={})
         pending = enqueue(job, root=self.root)
@@ -1115,7 +1139,8 @@ class TestReapResolveFallbackToUpdatedAt(unittest.TestCase, QueueRootIsolationMi
         self.setup_queue_root()
 
     def test_falls_back_to_updated_at_when_no_processing_started_at(self):
-        from worker.queue_ops import _ensure_dirs, reap_stale_processing_jobs
+        from worker.queue_maintenance import reap_stale_processing_jobs
+        from worker.queue_ops import _ensure_dirs
 
         _ensure_dirs(self.root)
         old_ts = (datetime.now(UTC) - timedelta(seconds=200)).strftime("%Y-%m-%dT%H:%M:%SZ")
