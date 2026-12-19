@@ -9,14 +9,9 @@ from pathlib import Path
 import pymupdf
 
 from forms.inspect import list_fields
-from tests.forms_tests.fixtures import (
-    FormsCase,
-    dump_fill,
-    fill_data,
-    make_attachment,
-    mutated_copy,
-    widget_xref,
-)
+from tests.forms_tests.fixtures_build import dump_fill, fill_data, make_attachment
+from tests.forms_tests.fixtures_case import FormsCase
+from tests.forms_tests.fixtures_read import mutated_copy, widget_xref
 
 
 class PostCase(FormsCase):
@@ -171,7 +166,7 @@ class TestSidecarChecks(PostCase):
 
     def test_spec_template_hash_must_equal_the_sidecars(self):
         text = self.fx.spec.read_text(encoding="utf-8")
-        from tests.forms_tests.fixtures import template_sha256
+        from tests.forms_tests.fixtures_build import template_sha256
 
         self.fx.spec.write_text(text.replace(template_sha256("flat"), "b" * 64), encoding="utf-8")
         self.assertIn("E_TEMPLATE_HASH", self.post(self.fx).codes())

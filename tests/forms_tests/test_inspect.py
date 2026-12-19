@@ -13,15 +13,9 @@ from forms.inspect import FieldInfo, has_xfa, list_fields, starter_spec, unique_
 from forms.preflight import preflight
 from forms.spec import dump_spec, parse_spec
 from forms.spec_model import FormSpec
-from tests.forms_tests.fixtures import (
-    FIXTURE_NAMES,
-    FormsCase,
-    cap_text_maxlen,
-    rewrite_template,
-    run_forms,
-    sentinel,
-    widget_xref,
-)
+from tests.forms_tests.fixtures_case import FormsCase, run_forms, sentinel
+from tests.forms_tests.fixtures_defs import FIXTURE_NAMES
+from tests.forms_tests.fixtures_read import cap_text_maxlen, rewrite_template, widget_xref
 
 # Exact non-info codes a fixture's starter spec leaves behind (never W_NO_MAX_LEN/E_OVERFLOW).
 STARTER_CODES = {
