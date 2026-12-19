@@ -14,6 +14,24 @@ from typing import Any
 from core.overview_paths import file_id as parser_file_id
 from tests.fixtures import TempDirMixin
 
+__all__ = [
+    "KNOWN_BODY",
+    "KNOWN_FINGERPRINT",
+    "REAL_ID_A",
+    "REAL_ID_B",
+    "REAL_ID_TRAILING_DASH",
+    "UNLINKED_A",
+    "UNLINKED_B",
+    "_ABSENT",
+    "_JsonFiles",
+    "_WRAPPER_TIMEOUT_S",
+    "_call",
+    "_entry",
+    "_fetched",
+    "_ids",
+    "_index",
+]
+
 #: Cap on the wrapper subprocess: a hung wrapper must not hang the suite.
 _WRAPPER_TIMEOUT_S = 60
 
