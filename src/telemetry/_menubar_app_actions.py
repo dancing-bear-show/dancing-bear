@@ -5,7 +5,9 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+from core.paths import claude_projects_dir
 from telemetry import login_item as _login_item
+from telemetry._menubar_app_state import _STORAGE_WARN_DAYS
 from telemetry._menubar_config import (
     _config_to_text,
     _parse_config_text,
@@ -21,8 +23,6 @@ try:
     _HAS_APPKIT = True
 except ImportError:
     _HAS_APPKIT = False
-
-_STORAGE_WARN_DAYS = 30
 
 
 class ActionsMixin:
@@ -148,7 +148,7 @@ class ActionsMixin:
         )
         if response != 1:
             return
-        _PROJECTS_DIR = Path.home() / ".claude" / "projects"
+        _PROJECTS_DIR = claude_projects_dir()
         cutoff = time.time() - _STORAGE_WARN_DAYS * 86400
         deleted = 0
         try:

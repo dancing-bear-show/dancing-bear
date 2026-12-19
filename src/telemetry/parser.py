@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 
 from core.date_utils import now_utc, parse_iso_utc
+from core.paths import claude_projects_dir
 from telemetry.providers.transcript_parse import extract_cache_creation, message_key
 
-PROJECTS_DIR = Path.home() / ".claude" / "projects"
+PROJECTS_DIR = claude_projects_dir()
 
 
 @dataclass

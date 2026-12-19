@@ -9,9 +9,9 @@ menubar.NSColor, menubar.NSFont, etc.).
 
 import os  # patched by tests via menubar.os
 from datetime import datetime
-from pathlib import Path
 
 from core.cli_errors import CLIError, ExitCode
+from core.paths import claude_home
 
 try:
     import fcntl  # patched by tests via menubar.fcntl
@@ -104,7 +104,7 @@ from telemetry._menubar_renderers import (
     _render_icon_plain,  # noqa: F401
 )
 
-_CLAUDE_DIR = Path.home() / ".claude"
+_CLAUDE_DIR = claude_home()
 _CONFIG_PATH = _CLAUDE_DIR / "claudestats.json"
 _LOCK_PATH = _CLAUDE_DIR / "claudestats.lock"
 _instance_lock_fd: int | None = None

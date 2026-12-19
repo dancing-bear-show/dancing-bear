@@ -7,6 +7,7 @@ import os
 import re
 from pathlib import Path
 
+from core.paths import claude_projects_dir
 from memory.index import parse_index
 from memory.models import Memory, MemoryStore
 from memory.parser import parse_memory_file
@@ -89,9 +90,7 @@ def load_store(slug: str, *, projects_root: str | Path | None = None) -> MemoryS
     joining would let a value like "../../etc" escape the projects
     directory entirely.
     """
-    root = (
-        Path(projects_root) if projects_root is not None else Path.home() / ".claude" / "projects"
-    )
+    root = Path(projects_root) if projects_root is not None else claude_projects_dir()
     if not slug:
         raise ValueError("slug must not be empty")
     root_resolved = root.resolve()
@@ -154,7 +153,7 @@ def discover_stores(root: str | Path | None = None) -> tuple[MemoryStore, ...]:
     unreadable projects root prints a warning to stderr and returns an empty
     tuple — never a silent empty result that reads as "no stores exist".
     """
-    projects_root = Path(root) if root is not None else Path.home() / ".claude" / "projects"
+    projects_root = Path(root) if root is not None else claude_projects_dir()
 
     if not projects_root.is_dir():
         _log.warning("Warning: projects root %s does not exist", projects_root)

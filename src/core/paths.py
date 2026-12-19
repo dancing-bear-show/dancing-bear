@@ -82,6 +82,16 @@ def data_home() -> Path:
     return _xdg_root(ENV_DATA_HOME, _XDG_DATA_HOME, _DEFAULT_DATA_HOME)
 
 
+def claude_home() -> Path:
+    """Return ``~/.claude``, resolved at call time so a patched home takes effect."""
+    return Path.home() / ".claude"
+
+
+def claude_projects_dir() -> Path:
+    """Return ``~/.claude/projects``, where Claude Code keeps per-project transcripts."""
+    return claude_home() / "projects"
+
+
 def config_home() -> Path:
     """Return the root directory user-authored configuration is read from.
 

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from core.paths import claude_home
 
 __all__ = ["CONFIG_PATH"]
 
 # Menubar/pricing config file — cost_multiplier, budget, and display settings.
-CONFIG_PATH = Path.home() / ".claude" / "claudestats.json"
+CONFIG_PATH = claude_home() / "claudestats.json"
