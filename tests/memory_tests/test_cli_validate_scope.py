@@ -9,14 +9,11 @@ from pathlib import Path
 from typing import cast
 from unittest.mock import patch
 
+from memory.check_types import _CheckContext
+from memory.checks_refs import _check_ref_dead_path, _check_stale_superseded_pr
 from memory.models import MemoryStore
 from memory.parser import parse_memory_file
-from memory.validation import (
-    _check_ref_dead_path,
-    _check_stale_superseded_pr,
-    _CheckContext,
-    run_checks,
-)
+from memory.validation import run_checks
 from tests.memory_tests.fixtures import (
     MemoryTestCase,
     make_store,

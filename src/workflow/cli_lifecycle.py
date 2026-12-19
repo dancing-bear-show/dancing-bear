@@ -16,7 +16,7 @@ from typing import Any
 from core.cli_errors import ExitCode
 from core.cli_output import emit_rows
 from core.paths import repo_root
-from workflow.cli_dispatch import _stage_names_from_manifest, _stage_names_from_plan
+from workflow.cli_dispatch_inspect import _stage_names_from_manifest, _stage_names_from_plan
 from workflow.cli_helpers import format_workflow_not_found
 from workflow.models import StageStatus
 from workflow.set_state import (
@@ -68,7 +68,7 @@ def _parse_data_json(raw: str) -> dict[str, Any]:
 
 def _cmd_set_state(args: argparse.Namespace) -> int:
     """Write one stage-result marker; exit 1 on a bad workspace, name, or --data."""
-    from workflow.cli import _emit_one
+    from workflow.cli_app import _emit_one
 
     workspace = _workspace_or_none(args.workspace_dir)
     if workspace is None:
