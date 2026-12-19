@@ -48,6 +48,7 @@ def build_agentic_capsule() -> str:
     notes_body = "\n".join(
         [
             "- Spec = one YAML per blank template; fill = one YAML per instance (quote every value).",
+            "- Spec key accept_warnings: [W_NO_LABEL, W_NO_MAX_LEN] keeps those warnings from failing --strict.",
             "- Reports name fields only and never print a fill value.",
             "- Exit: 0 ok, 1 findings, 2 usage, 3 internal. --strict promotes warnings (not W_XFA*).",
             "- build writes only --out, its .forms.json sidecar, .bak/.failed pairs, --render-dir PNGs.",

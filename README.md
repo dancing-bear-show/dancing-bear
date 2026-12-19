@@ -56,7 +56,7 @@ CLI help:
 | Slides | `./bin/slides` | Generate PowerPoint decks from YAML |
 | Sheets | `./bin/sheets` | Generate styled .xlsx spreadsheets from YAML |
 | Forms | `./bin/forms` | Fill AcroForm PDFs from a form spec; inspect, preflight, validate |
-| Claims | `./bin/claims` | Reconcile insurance receipts against claim statements; track caps |
+| Claims | `./bin/claims` | Reconcile insurance receipts against claim statements; track caps; fill per-round claim forms |
 | Telemetry | `./bin/telemetry` | Claude Code session cost and token telemetry |
 | Worker | `./bin/worker` | Background job queue and daemon |
 | Workflow | `./bin/workflow` | YAML DAG workflow engine |
@@ -435,7 +435,7 @@ src/
   monitor_poll/  poll a condition (command, file, URL, GitHub PR/run) until it resolves or times out
   drive/        Google Drive upload (no conversion by default), mkdir, share, list
   forms/        AcroForm PDF fill toolkit (inspect, preflight, validate, build)
-  claims/       insurance statement reconciliation (receipts vs statements, caps)
+  claims/       insurance claims: receipts vs statements, caps, per-round claim forms
   workflow/     YAML DAG engine (27 subcommands; see docs/workflow-engine.md)
   worker/       background job queue and daemon; qwen_patch job type (Ollama)
   telemetry/    Claude Code session telemetry (cost, tokens, TUI)

@@ -186,6 +186,7 @@ class FormSpec:
     inject: dict[str, InjectSpec]
     source_path: str
     ignore_prefixes: tuple[str, ...] = ()
+    accept_warnings: frozenset[str] = frozenset()
 
     def template_abspath(self) -> str:
         """template_path resolved against the spec file's directory."""

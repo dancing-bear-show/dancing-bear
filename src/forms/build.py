@@ -28,7 +28,7 @@ from core.fileutil import file_sha256
 from .attachments import AttachmentRecord, append_attachments
 from .inspect import FieldInfo, list_fields_doc, open_pdf
 from .labels import bind_choices
-from .names import choice_slots, resolve
+from .names import Resolution, choice_slots, resolve
 from .perms import PRIVATE_FILE, owner_only
 from .preflight import fits, preflight
 from .readback import validate_post
@@ -314,7 +314,7 @@ def _stage(
     template_pages: int,
 ) -> Report:
     """Save the temp pair, POST it, and (for --flatten) bake and POST again."""
-    report = Report("build")
+    report = Report("build", accepted=spec.accept_warnings)
     records = append_attachments(doc, fill.attachment_paths())
     with owner_only():
         doc.save(p.tmp, garbage=0)
@@ -336,6 +336,44 @@ def _stage(
     return report
 
 
+def _pre_checks(report: Report, spec: FormSpec, fill: FillFile) -> None:
+    report.extend(preflight(spec))
+    report.extend(validate_pre(spec, fill))
+    if spec.inject:
+        report.add("error", "E_SPEC", "inject", reason="inject_unsupported")
+
+
+def _plan(
+    report: Report,
+    spec: FormSpec,
+    fill: FillFile,
+    doc: pymupdf.Document,
+    template_fields: list[FieldInfo],
+) -> tuple[Resolution, WritePlan]:
+    """Resolve and plan the writes; unwritable values and the fit gate add errors."""
+    resolution = resolve(spec, template_fields)
+    bindings, _findings = bind_choices(doc, choice_slots(resolution))
+    plan = plan_writes(fill, resolution, bindings)
+    for skipped in plan.skipped:
+        report.add("error", "E_BAD_VALUE", skipped.key, kind=skipped.kind, reason=skipped.reason)
+    _fit_gate(report, plan)
+    return resolution, plan
+
+
+def check(spec: FormSpec, fill: FillFile, *, strict: bool = False) -> Report:
+    """Every check build() runs before it writes (preflight, PRE, fit gate); writes nothing."""
+    report = Report("build", accepted=spec.accept_warnings)
+    _pre_checks(report, spec, fill)
+    if report.errors(strict):
+        return report
+    doc = open_pdf(spec.template_abspath())
+    try:
+        _plan(report, spec, fill, doc, list_fields_doc(doc))
+    finally:
+        doc.close()
+    return report
+
+
 def build(
     spec: FormSpec,
     fill: FillFile,
@@ -347,12 +385,9 @@ def build(
 ) -> BuildResult:
     """spec.md E.build; see the module docstring for the sequence."""
     _refuse_alias(spec, fill, out_path, render_dir)
-    report = Report("build")
+    report = Report("build", accepted=spec.accept_warnings)
     result = BuildResult(out_path, sidecar_path(out_path), report, False, 0, None)
-    report.extend(preflight(spec, strict=strict))
-    report.extend(validate_pre(spec, fill))
-    if spec.inject:
-        report.add("error", "E_SPEC", "inject", reason="inject_unsupported")
+    _pre_checks(report, spec, fill)
     if report.errors(strict):
         return result
 
@@ -360,14 +395,7 @@ def build(
     try:
         template_fields = list_fields_doc(doc)
         template_pages = doc.page_count
-        resolution = resolve(spec, template_fields)
-        bindings, _findings = bind_choices(doc, choice_slots(resolution))
-        plan = plan_writes(fill, resolution, bindings)
-        for skipped in plan.skipped:
-            report.add(
-                "error", "E_BAD_VALUE", skipped.key, kind=skipped.kind, reason=skipped.reason
-            )
-        _fit_gate(report, plan)
+        resolution, plan = _plan(report, spec, fill, doc, template_fields)
         if report.errors(strict):
             return result
         checkbox_ap = {

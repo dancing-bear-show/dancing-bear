@@ -200,7 +200,7 @@ def validate_post(
     template_path: str | None = None,
 ) -> Report:
     """spec.md E.validate POST. Values compared in memory, never printed."""
-    report = Report("validate")
+    report = Report("validate", accepted=spec.accept_warnings)
     try:
         sc = read_sidecar(sidecar_path or default_sidecar_path(pdf_path))
     except FileNotFoundError:

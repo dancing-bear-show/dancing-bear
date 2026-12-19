@@ -13,6 +13,7 @@ import sys
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from core.assistant import BaseAssistant
 from core.cli_errors import UsageError
@@ -24,6 +25,9 @@ from .meta import META
 from .report import Reconciliation, reconcile
 from .store import ImportResult, import_statements
 from .tracker import WORKBOOK_NAME, write_workbook
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from .build import RoundBuild
 
 assistant = BaseAssistant(META.app_id, META.agentic_fallback)
 
@@ -171,6 +175,92 @@ def _print_caps(rec: Reconciliation) -> None:
             f"  {c.person} {c.group}: cap {c.cap:.2f} paid {c.paid:.2f} expected {c.expected:.2f} "
             f"left {c.left:.2f} (receipt ${c.headroom:.2f}) waiting {c.waiting:.2f}{flag}"
         )
+
+
+# ------------------------------------------------------------------ build-round
+
+
+@app.command("build-round", help="Fill a round's claim forms and packets from round.yaml")
+@app.argument("number", type=int, help="Round number (a key under rounds:)")
+@app.argument("--dry-run", action="store_true", help="Validate and print the plan; write nothing")
+@app.argument("--config", help="claims.yaml path")
+@app.argument("--format", choices=FORMATS, default="text", help="Output format")
+def cmd_build_round(args: argparse.Namespace) -> int:
+    from .build import build_round
+
+    result = build_round(_config(args), args.number, dry_run=args.dry_run)
+    for w in result.warnings:
+        print(f"warning: {w}", file=sys.stderr)
+    if args.format == "json":
+        _emit_json(result.to_dict())
+    else:
+        _print_build(result)
+    return 0
+
+
+def _print_build(r: RoundBuild) -> None:
+    from .build import money
+
+    head = "would build" if r.dry_run else "built"
+    print(f"{head} round {r.round} (signed {r.signed}) -> {r.round_dir}")
+    for f in r.forms:
+        print(
+            f"  {f.key}: {len(f.people)} people, {len(f.receipts)} receipts, "
+            f"${money(f.total)}, packet {f.packet_pages} pages"
+        )
+    for key in r.skipped:
+        print(f"  {key}: skipped (no receipts)")
+    print(f"total: {len(r.forms)} forms, {r.receipt_count} receipts, ${money(r.total)}")
+    if r.archive:
+        print(f"archived previous build -> {r.archive}")
+    if r.exported:
+        print(f"exported {len(r.exported)} files")
+
+
+# ------------------------------------------------------------------ round
+
+round_group = app.group("round", help="Per-round receipt file (round.yaml)")
+
+
+@round_group.command("from-legacy", help="Write round.yaml from the round's rows.csv or xlsx")
+@round_group.argument("number", type=int, help="Round number (a key under rounds:)")
+@round_group.argument("--intake", help="Folder holding the receipts named by rows.csv source")
+@round_group.argument("--signed", type=_as_of, help="Signing date (default: the round's mailed)")
+@round_group.argument("--force", action="store_true", help="Overwrite an existing round.yaml")
+@round_group.argument(
+    "--move", action="store_true", help="Delete used intake files once archived and verified"
+)
+@round_group.argument("--config", help="claims.yaml path")
+@round_group.argument("--format", choices=FORMATS, default="text", help="Output format")
+def cmd_round_from_legacy(args: argparse.Namespace) -> int:
+    from .legacy import from_legacy
+
+    intake = Path(os.path.expanduser(args.intake)) if args.intake else None
+    if intake is not None and not intake.is_dir():
+        raise UsageError(f"--intake is not a directory: {intake}")
+    result = from_legacy(
+        _config(args),
+        args.number,
+        intake=intake,
+        signed=args.signed,
+        force=args.force,
+        move=args.move,
+    )
+    for w in result.warnings:
+        print(f"warning: {w}", file=sys.stderr)
+    if args.format == "json":
+        _emit_json(result)
+    else:
+        print(
+            f"wrote {result.path}: {result.receipts} receipts, signed {result.signed} "
+            f"(from {Path(result.source).name})"
+        )
+        if result.archived or result.reused or result.moved:
+            print(
+                f"receipts: {result.archived} archived, {result.reused} already there, "
+                f"{result.moved} intake files removed"
+            )
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -26,16 +26,25 @@
 
 # Person key -> the name exactly as printed after "Claim for" on statements.
 # Receipt rows use the key ("Pat"), or a full name starting with it ("Pat Example").
+# form_row (optional): this person's claimant-row columns on the claim form
+# (keys are columns of the claim_form spec table). Quote every value.
+# receipts_dir (optional): folder name under Receipts/<provider>/ that
+# `claims round from-legacy --intake` archives this person's receipts into
+# (default: the person key).
 people:
   Pat:
     statement_name: "PAT EXAMPLE"
     relationship: Self
+    form_row: {last_name: "Example", first_name: "Pat", relationship: "Self", dob: "1980-01-02"}
+    receipts_dir: Pat-Example
   Sam:
     statement_name: "SAM"
     relationship: Spouse
+    form_row: {last_name: "Example", first_name: "Sam", relationship: "Spouse", dob: "1982-03-04"}
   Kit:
     statement_name: "KIT"
     relationship: Child
+    form_row: {last_name: "Example", first_name: "Kit", relationship: "Child", dob: "2015-05-06"}
 
 plan:
   contract: "999999"          # quote it: YAML reads 012345 as an octal integer
@@ -78,9 +87,18 @@ groups:
     amount_fallback: true
     fallback_base: receipt
 
-# Each round directory holds rows.csv
-# (date,person,category,provider,invoice,amount,source,suffix) or one legacy
-# .xlsx (name it with `xlsx:` when the directory holds several).
+# Each round directory holds round.yaml, the round's source of truth:
+#   round: 3
+#   signed: 2026-12-20              # signing date written on the forms
+#   forms: {all: [Pat, Sam, Kit]}   # optional; overrides claim_form.forms
+#   receipts:
+#     - {date: 2026-11-02, person: Pat, category: Chiropractic,
+#        provider: Example Clinic, invoice: "1234", amount: 85.00,
+#        file: Receipts/pat-2026-11-02.pdf}   # relative to the round dir, or absolute
+# Legacy rounds may instead hold rows.csv
+# (date,person,category,provider,invoice,amount,source,suffix) or one .xlsx
+# (name it with `xlsx:` when the directory holds several);
+# `./bin/claims round from-legacy N` converts them to round.yaml.
 data_root: ~/Documents/claims-example
 # statements_dir: defaults to <output>/statements
 # output: defaults to ~/.local/share/dancing-bear/claims
@@ -96,6 +114,25 @@ rounds:
     mailed: 2026-03-01
   3:
     dir: round-3        # not mailed yet
+
+# Optional. How `./bin/claims build-round N` fills the insurer's claim form
+# (a forms spec; see ./bin/forms). Without it, reconcile works as before.
+claim_form:
+  form: example-claim         # forms spec id (forms spec discovery) ...
+  # spec: forms/example-claim.yaml   # ... or a spec path; set exactly one
+  values: {member_id: "A123"} # fixed values written on every form
+  table: claimants            # spec table: one row per person on the form
+  amount: amount              # row column receiving the person's total
+  total: total                # field receiving the form total
+  signed: signed              # field receiving the round's signed date
+  forms:                      # form key -> people, in row order; one form each
+    pat_sam: [Pat, Sam]
+    kit: [Kit]
+  files:                      # placeholders {form} {round} {year} ({year} = signed year)
+    claim: "claim_{year}_{form}.pdf"
+    packet: "COMPLETE_claim_{form}.pdf"
+    summary: "claims_{year}-{round}.xlsx"
+  export: {dir: null, prefix: "s{round}_"}   # optional copy of PDFs + summary
 
 # Receipts are reported MISSING once a round is received, or this many days
 # after it was mailed.

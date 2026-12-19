@@ -13,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
+from .report import ACCEPTABLE_WARNINGS
 from .spec_builders import _build_field, _build_inject, _build_rule, _build_table, _enum, _ignore
 from .spec_model import (
     FORM_ID_RE,
@@ -24,9 +25,26 @@ from .spec_model import (
     TableSpec,
     spec_error,
 )
-from .spec_readers import _as_list, _as_mapping, _as_str, _check_keys, _load_yaml_mapping
+from .spec_readers import (
+    _as_list,
+    _as_mapping,
+    _as_str,
+    _check_keys,
+    _load_yaml_mapping,
+    _str_list,
+)
 
-_TOP_KEYS = ("form", "template", "match", "fields", "tables", "ignore", "rules", "inject")
+_TOP_KEYS = (
+    "form",
+    "template",
+    "match",
+    "fields",
+    "tables",
+    "ignore",
+    "rules",
+    "inject",
+    "accept_warnings",
+)
 _SHA_RE = re.compile(r"[0-9a-fA-F]{64}")
 
 
@@ -177,6 +195,7 @@ def parse_spec(text: str, source_path: str = "") -> FormSpec:
         inject=inject,
         source_path=source_path,
         ignore_prefixes=prefixes,
+        accept_warnings=_accept_warnings(data.get("accept_warnings"), "accept_warnings"),
     )
     return _canonicalise_required_if(spec)
 
@@ -260,6 +279,16 @@ def _rule_dict(r: Rule) -> dict[str, Any]:
     return {"required_if": {"field": r.field, "when": r.when, "is": r.is_value}}
 
 
+def _accept_warnings(raw: Any, path: str) -> frozenset[str]:
+    if raw is None:
+        return frozenset()
+    codes = _str_list(raw, path)
+    for i, code in enumerate(codes):
+        if code not in ACCEPTABLE_WARNINGS:
+            raise spec_error(f"{path}[{i}]", "bad_value")
+    return frozenset(codes)
+
+
 def dump_spec(spec: FormSpec) -> str:
     """Canonical YAML text (round-trips through parse_spec)."""
     from core.yamlio import dump_yaml_text
@@ -291,6 +320,8 @@ def dump_spec(spec: FormSpec) -> str:
     ignore: list[Any] = [*spec.ignore, *({"prefix": p} for p in spec.ignore_prefixes)]
     if ignore:
         data["ignore"] = ignore
+    if spec.accept_warnings:
+        data["accept_warnings"] = sorted(spec.accept_warnings)
     if spec.rules:
         data["rules"] = [_rule_dict(r) for r in spec.rules]
     if spec.inject:

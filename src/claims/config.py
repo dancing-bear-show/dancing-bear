@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+import string
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -38,8 +39,9 @@ _TOP_KEYS = {
     "resubmit_after_days",
     "near_cap_margin",
     "notes",
+    "claim_form",
 }
-_PERSON_KEYS = {"statement_name", "relationship"}
+_PERSON_KEYS = {"statement_name", "relationship", "form_row", "receipts_dir"}
 _PLAN_KEYS = {"contract", "coverage_pct", "coverage_start", "claim_number_pattern", "insurer"}
 _GROUP_KEYS = {
     "name",
@@ -51,14 +53,45 @@ _GROUP_KEYS = {
 }
 _ROUND_KEYS = {"dir", "mailed", "received", "note", "xlsx"}
 _NOTES_KEYS = {"labels", "ignore", "actionable"}
+_CLAIM_FORM_KEYS = {
+    "form",
+    "spec",
+    "values",
+    "table",
+    "amount",
+    "total",
+    "signed",
+    "forms",
+    "files",
+    "export",
+}
+_FILES_KEYS = {"claim", "packet", "summary"}
+_EXPORT_KEYS = {"dir", "prefix"}
+# A form key names output files, so it is held to a file-name-safe shape.
+FORM_KEY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+FILE_PLACEHOLDERS = ("form", "round", "year")
+DEFAULT_FILES = {
+    "claim": "claim_{year}_{form}.pdf",
+    "packet": "COMPLETE_claim_{form}.pdf",
+    "summary": "claims_{year}-{round}.xlsx",
+}
+DEFAULT_EXPORT_PREFIX = "s{round}_"
 
 
 @dataclass(frozen=True)
 class Person:
     key: str
     statement_name: str
-    # Validated now; read by claim-form filling (a later PR), not by reconcile.
+    # Validated, not read: claim forms take the relationship from form_row.
     relationship: str  # noqa
+    # Spec table columns for this person's claimant row on a claim form.
+    form_row: dict[str, str] = field(default_factory=dict)
+    # Folder name under Receipts/<provider>/ for this person's archived receipts.
+    receipts_dir: str = ""
+
+    @property
+    def receipts_folder(self) -> str:
+        return self.receipts_dir or self.key
 
 
 @dataclass(frozen=True)
@@ -115,6 +148,37 @@ class NoteRules:
 
 
 @dataclass(frozen=True)
+class ClaimFiles:
+    """Output file-name templates; placeholders {form} {round} {year}."""
+
+    claim: str = DEFAULT_FILES["claim"]
+    packet: str = DEFAULT_FILES["packet"]
+    summary: str = DEFAULT_FILES["summary"]
+
+
+@dataclass(frozen=True)
+class ClaimExport:
+    dir: Path | None = None
+    prefix: str = DEFAULT_EXPORT_PREFIX
+
+
+@dataclass(frozen=True)
+class ClaimForm:
+    """How build-round fills the insurer's claim form (``claim_form:``)."""
+
+    form: str | None
+    spec: Path | None
+    values: dict[str, str]
+    forms: dict[str, tuple[str, ...]]
+    table: str = "claimants"
+    amount: str = "amount"
+    total: str = "total"
+    signed: str = "signed"
+    files: ClaimFiles = field(default_factory=ClaimFiles)
+    export: ClaimExport = field(default_factory=ClaimExport)
+
+
+@dataclass(frozen=True)
 class ClaimsConfig:
     path: Path
     people: dict[str, Person]
@@ -127,6 +191,7 @@ class ClaimsConfig:
     resubmit_after_days: int = 30
     near_cap_margin: float = 150.0
     notes: NoteRules = field(default_factory=NoteRules)
+    claim_form: ClaimForm | None = None
 
     def person_for_statement_name(self, name: str) -> str | None:
         """Map a name printed on a statement to a person key; None if unknown."""
@@ -202,6 +267,16 @@ def _resolve(base: Path, value: str) -> Path:
 # --------------------------------------------------------------------- sections
 
 
+def _folder_name(path: Path, where: str, value: Any) -> str:
+    """One plain folder name (no separators, not . or ..), or "" when unset."""
+    if value is None:
+        return ""
+    name = _str(path, where, value).strip()
+    if name in (".", "..") or "/" in name or "\\" in name:
+        raise _fail(path, where, "expected a plain folder name")
+    return name
+
+
 def _parse_people(path: Path, raw: Any) -> dict[str, Person]:
     if not isinstance(raw, dict) or not raw:
         raise _fail(path, "people", "expected a non-empty mapping of person key -> settings")
@@ -216,8 +291,23 @@ def _parse_people(path: Path, raw: Any) -> dict[str, Person]:
             raise _fail(path, f"{where}.statement_name", f"duplicate statement_name {name!r}")
         seen_names.add(name)
         rel = _str(path, f"{where}.relationship", val.get("relationship"))
-        people[key] = Person(key=key, statement_name=name, relationship=rel)
+        row = _str_mapping(path, f"{where}.form_row", val.get("form_row"))
+        folder = _folder_name(path, f"{where}.receipts_dir", val.get("receipts_dir"))
+        people[key] = Person(
+            key=key, statement_name=name, relationship=rel, form_row=row, receipts_dir=folder
+        )
     return people
+
+
+def _str_mapping(path: Path, where: str, raw: Any) -> dict[str, str]:
+    """A mapping of name -> string; values must be quoted strings in YAML."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise _fail(path, where, "expected a mapping of name -> string")
+    return {
+        _str(path, where, k): _str(path, f"{where}.{k}", v, required=False) for k, v in raw.items()
+    }
 
 
 def _parse_claim_pattern(path: Path, value: Any) -> re.Pattern[str] | None:
@@ -357,6 +447,132 @@ def _parse_notes(path: Path, raw: Any) -> NoteRules:
     )
 
 
+def parse_forms(
+    path: Path, where: str, raw: Any, people: dict[str, Person]
+) -> dict[str, tuple[str, ...]]:
+    """Form key -> person keys in row order; each person on at most one form."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise _fail(path, where, "expected a mapping of form key -> list of person keys")
+    forms: dict[str, tuple[str, ...]] = {}
+    placed: dict[str, str] = {}
+    for key, members in raw.items():
+        fwhere = f"{where}.{key}"
+        if not isinstance(key, str) or not FORM_KEY_RE.fullmatch(key):
+            raise _fail(path, fwhere, "form key must be letters, digits, '_' or '-'")
+        if not isinstance(members, list) or not members:
+            raise _fail(path, fwhere, "expected a non-empty list of person keys")
+        _place(path, fwhere, key, members, people, placed)
+        forms[key] = tuple(members)
+    return forms
+
+
+def _place(
+    path: Path,
+    where: str,
+    key: str,
+    members: list[Any],
+    people: dict[str, Person],
+    placed: dict[str, str],
+) -> None:
+    """Record each member of form ``key``; a person may sit on one form only."""
+    for i, person in enumerate(members):
+        if person not in people:
+            raise _fail(path, f"{where}[{i}]", "unknown person (not a key under people:)")
+        if person in placed:
+            raise _fail(path, f"{where}[{i}]", f"person already on form {placed[person]!r}")
+        placed[person] = key
+
+
+def _placeholders(path: Path, where: str, text: str, allowed: tuple[str, ...]) -> set[str]:
+    """Placeholder names in a file-name template; no path separators, only ``allowed``."""
+    if "/" in text or "\\" in text:
+        raise _fail(path, where, "must not contain a path separator")
+    try:
+        parts = [
+            (n, spec, conv) for _, n, spec, conv in string.Formatter().parse(text) if n is not None
+        ]
+    except ValueError as exc:
+        raise _fail(path, where, f"bad placeholder: {exc}") from exc
+    if any(n not in allowed or spec or conv for n, spec, conv in parts):
+        shown = ", ".join(f"{{{a}}}" for a in allowed)
+        raise _fail(path, where, f"unknown placeholder; allowed: {shown}")
+    return {n for n, _, _ in parts}
+
+
+def _template(path: Path, where: str, value: Any, *, needs_form: bool, suffix: str) -> str:
+    text = _str(path, where, value)
+    if not text.endswith(suffix):
+        raise _fail(path, where, f"expected a file name ending in {suffix}")
+    has_form = "form" in _placeholders(path, where, text, FILE_PLACEHOLDERS)
+    if needs_form and not has_form:
+        raise _fail(path, where, "must contain {form} so forms cannot share a file")
+    if has_form and not needs_form:
+        raise _fail(path, where, "is one file per round; {form} is not allowed")
+    return text
+
+
+def _parse_files(path: Path, raw: Any) -> ClaimFiles:
+    raw = _mapping(path, "claim_form.files", raw or {}, _FILES_KEYS)
+    vals = {k: raw.get(k, DEFAULT_FILES[k]) for k in _FILES_KEYS}
+    files = ClaimFiles(
+        claim=_template(
+            path, "claim_form.files.claim", vals["claim"], needs_form=True, suffix=".pdf"
+        ),
+        packet=_template(
+            path, "claim_form.files.packet", vals["packet"], needs_form=True, suffix=".pdf"
+        ),
+        summary=_template(
+            path, "claim_form.files.summary", vals["summary"], needs_form=False, suffix=".xlsx"
+        ),
+    )
+    if files.claim == files.packet:
+        raise _fail(path, "claim_form.files", "claim and packet must differ")
+    return files
+
+
+def _parse_export(path: Path, raw: Any, base: Path) -> ClaimExport:
+    raw = _mapping(path, "claim_form.export", raw or {}, _EXPORT_KEYS)
+    where = "claim_form.export.prefix"
+    prefix = _str(path, where, raw.get("prefix", DEFAULT_EXPORT_PREFIX), required=False)
+    _placeholders(path, where, prefix, ("round", "year"))
+    directory = raw.get("dir")
+    return ClaimExport(
+        dir=_resolve(base, _str(path, "claim_form.export.dir", directory)) if directory else None,
+        prefix=prefix,
+    )
+
+
+def _name(path: Path, raw: dict[str, Any], key: str, default: str) -> str:
+    return _str(path, f"claim_form.{key}", raw.get(key, default)).strip()
+
+
+def _parse_claim_form(path: Path, raw: Any, people: dict[str, Person]) -> ClaimForm | None:
+    if raw is None:
+        return None
+    raw = _mapping(path, "claim_form", raw, _CLAIM_FORM_KEYS)
+    form, spec = raw.get("form"), raw.get("spec")
+    if bool(form) == bool(spec):
+        raise _fail(path, "claim_form", "set exactly one of form (spec id) or spec (path)")
+    if form and not re.fullmatch(r"[a-z0-9_-]+", _str(path, "claim_form.form", form)):
+        raise _fail(
+            path, "claim_form.form", "spec id must be lowercase letters, digits, '_' or '-'"
+        )
+    return ClaimForm(
+        form=form or None,
+        spec=_resolve(path.parent, _str(path, "claim_form.spec", spec)) if spec else None,
+        values=_str_mapping(path, "claim_form.values", raw.get("values")),
+        forms=parse_forms(path, "claim_form.forms", raw.get("forms"), people),
+        table=_name(path, raw, "table", "claimants"),
+        amount=_name(path, raw, "amount", "amount"),
+        total=_name(path, raw, "total", "total"),
+        signed=_name(path, raw, "signed", "signed"),
+        files=_parse_files(path, raw.get("files")),
+        export=_parse_export(path, raw.get("export"), path.parent),
+    )
+
+
 def _positive(path: Path, where: str, value: Any, default: float) -> float:
     if value is None:
         return default
@@ -391,9 +607,10 @@ def parse_config(raw: Any, path: Path) -> ClaimsConfig:
     days = _positive(path, "resubmit_after_days", raw.get("resubmit_after_days"), 30)
     if days != int(days):
         raise _fail(path, "resubmit_after_days", "must be a whole number of days")
+    people = _parse_people(path, raw["people"])
     return ClaimsConfig(
         path=path,
-        people=_parse_people(path, raw["people"]),
+        people=people,
         plan=_parse_plan(path, raw["plan"]),
         groups=_parse_groups(path, raw["groups"]),
         data_root=data_root,
@@ -403,6 +620,7 @@ def parse_config(raw: Any, path: Path) -> ClaimsConfig:
         resubmit_after_days=int(days),
         near_cap_margin=_positive(path, "near_cap_margin", raw.get("near_cap_margin"), 150.0),
         notes=_parse_notes(path, raw.get("notes")),
+        claim_form=_parse_claim_form(path, raw.get("claim_form"), people),
     )
 
 
