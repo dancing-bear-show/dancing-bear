@@ -486,5 +486,69 @@ class TestRepositionTextboxTypeError(unittest.TestCase):
         self.generator._reposition_textbox(mock_slide, 1.0, 10.0)
 
 
+class TestShapeUtilsSadPaths(unittest.TestCase):
+    """Edge/guard paths for _set_slide_title and _remove_unused_placeholders."""
+
+    def setUp(self):
+        self.mixin = _Concrete()
+        self.mixin._style_run = MagicMock()
+
+    def test__set_slide_title_no_placeholder_with_text_frame_is_noop(self):
+        """A slide whose only shape is a non-placeholder gets no title or styling."""
+        from pptx.enum.dml import MSO_THEME_COLOR
+
+        textbox = _make_shape(is_placeholder=False, has_text_frame=True, text="orig")
+        slide = _make_slide(textbox)
+
+        self.mixin._set_slide_title(slide, "New", MSO_THEME_COLOR.ACCENT_1, subtitle="Sub")
+
+        self.assertEqual(textbox.text_frame.paragraphs[0].text, "orig")
+        textbox.text_frame.add_paragraph.assert_not_called()
+        self.mixin._style_run.assert_not_called()
+
+    def test__set_slide_title_placeholder_without_text_frame_is_noop(self):
+        """A placeholder lacking a text frame is not a valid title target."""
+        from pptx.enum.dml import MSO_THEME_COLOR
+
+        picture_ph = _make_shape(is_placeholder=True, placeholder_idx=0, has_text_frame=False)
+        slide = _make_slide(picture_ph)
+
+        self.mixin._set_slide_title(slide, "New", MSO_THEME_COLOR.ACCENT_1)
+
+        self.mixin._style_run.assert_not_called()
+
+    def test__remove_unused_placeholders_empty_slide_removes_nothing(self):
+        """A slide with no shapes is left alone without error."""
+        slide = _make_slide()
+
+        self.mixin._remove_unused_placeholders(slide)
+
+        self.assertEqual(slide.shapes, [])
+
+    def test__remove_unused_placeholders_only_title_and_body_kept_removes_nothing(self):
+        """Title (idx 0) and body (idx 1, keep_body) are both protected."""
+        title = _make_shape(is_placeholder=True, placeholder_idx=0, has_text_frame=True)
+        body = _make_shape(is_placeholder=True, placeholder_idx=1, has_text_frame=True)
+        slide = _make_slide(title, body)
+
+        self.mixin._remove_unused_placeholders(slide, keep_body=True)
+
+        title._element.getparent.assert_not_called()
+        body._element.getparent.assert_not_called()
+
+    def test__remove_unused_placeholders_body_removed_when_keep_body_false(self):
+        """Body placeholder (idx 1) with non-digit text is removed by default."""
+        body = _make_shape(
+            is_placeholder=True, placeholder_idx=1, has_text_frame=True, text="bullets"
+        )
+        parent = MagicMock()
+        body._element.getparent.return_value = parent
+        slide = _make_slide(body)
+
+        self.mixin._remove_unused_placeholders(slide)
+
+        parent.remove.assert_called_once_with(body._element)
+
+
 if __name__ == "__main__":
     unittest.main()
