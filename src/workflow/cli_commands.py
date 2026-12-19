@@ -1,7 +1,7 @@
 """Engine subcommand registrations for the workflow CLI.
 
-Registers parse, compile, run, lint, list, status, init-workspace, resume,
-set-state and seed-pr-lifecycle (plus parse-overview, check-paths and
+Registers parse, compile, run, lint, list, status, init-workspace,
+render-dispatch, resume, set-state and seed-pr-lifecycle (plus parse-overview, check-paths and
 select-concerns) on ``cli_app.app``, in that order: registration order is
 the order ``--help`` lists them.
 """
@@ -18,6 +18,7 @@ from workflow.cli_dispatch_inspect import _cmd_list, _cmd_resume, _cmd_status
 from workflow.cli_dispatch_review import _cmd_parse_overview
 from workflow.cli_dispatch_sweep import _cmd_select_concerns
 from workflow.cli_lifecycle import _cmd_seed_pr_lifecycle, _cmd_set_state
+from workflow.cli_render import _cmd_render_dispatch
 from workflow.models import StageStatus
 from workflow.set_state import DEFAULT_PR_FRAGMENT
 
@@ -167,6 +168,23 @@ def cmd_status(args: argparse.Namespace) -> int:
 )
 def cmd_init_workspace(args: argparse.Namespace) -> int:
     return _cmd_init_workspace(args)
+
+
+@app.command(
+    "render-dispatch",
+    help="Write per-stage dispatch/<NNN>-<stage>.json + .prompt.md (renders prompts; not run --execute)",
+)
+@app.argument("workspace_dir", help="Workspace directory of the run")
+@app.argument(
+    "--stage",
+    action="append",
+    default=[],
+    metavar="NAME",
+    help="Render only this stage (repeatable; default: all)",
+)
+@app.argument("--format", "-f", **_format_kwargs(formats=["text", "json"], default="text"))
+def cmd_render_dispatch(args: argparse.Namespace) -> int:
+    return _cmd_render_dispatch(args)
 
 
 @app.command(
