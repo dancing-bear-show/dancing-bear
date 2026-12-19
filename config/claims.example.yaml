@@ -28,11 +28,15 @@
 # Receipt rows use the key ("Pat"), or a full name starting with it ("Pat Example").
 # form_row (optional): this person's claimant-row columns on the claim form
 # (keys are columns of the claim_form spec table). Quote every value.
+# receipts_dir (optional): folder name under Receipts/<provider>/ that
+# `claims round from-legacy --intake` archives this person's receipts into
+# (default: the person key).
 people:
   Pat:
     statement_name: "PAT EXAMPLE"
     relationship: Self
     form_row: {last_name: "Example", first_name: "Pat", relationship: "Self", dob: "1980-01-02"}
+    receipts_dir: Pat-Example
   Sam:
     statement_name: "SAM"
     relationship: Spouse

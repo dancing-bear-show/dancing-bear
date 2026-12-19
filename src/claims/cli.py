@@ -227,6 +227,9 @@ round_group = app.group("round", help="Per-round receipt file (round.yaml)")
 @round_group.argument("--intake", help="Folder holding the receipts named by rows.csv source")
 @round_group.argument("--signed", type=_as_of, help="Signing date (default: the round's mailed)")
 @round_group.argument("--force", action="store_true", help="Overwrite an existing round.yaml")
+@round_group.argument(
+    "--move", action="store_true", help="Delete used intake files once archived and verified"
+)
 @round_group.argument("--config", help="claims.yaml path")
 @round_group.argument("--format", choices=FORMATS, default="text", help="Output format")
 def cmd_round_from_legacy(args: argparse.Namespace) -> int:
@@ -236,7 +239,12 @@ def cmd_round_from_legacy(args: argparse.Namespace) -> int:
     if intake is not None and not intake.is_dir():
         raise UsageError(f"--intake is not a directory: {intake}")
     result = from_legacy(
-        _config(args), args.number, intake=intake, signed=args.signed, force=args.force
+        _config(args),
+        args.number,
+        intake=intake,
+        signed=args.signed,
+        force=args.force,
+        move=args.move,
     )
     for w in result.warnings:
         print(f"warning: {w}", file=sys.stderr)
@@ -247,6 +255,11 @@ def cmd_round_from_legacy(args: argparse.Namespace) -> int:
             f"wrote {result.path}: {result.receipts} receipts, signed {result.signed} "
             f"(from {Path(result.source).name})"
         )
+        if result.archived or result.reused or result.moved:
+            print(
+                f"receipts: {result.archived} archived, {result.reused} already there, "
+                f"{result.moved} intake files removed"
+            )
     return 0
 
 

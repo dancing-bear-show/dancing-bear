@@ -41,7 +41,7 @@ _TOP_KEYS = {
     "notes",
     "claim_form",
 }
-_PERSON_KEYS = {"statement_name", "relationship", "form_row"}
+_PERSON_KEYS = {"statement_name", "relationship", "form_row", "receipts_dir"}
 _PLAN_KEYS = {"contract", "coverage_pct", "coverage_start", "claim_number_pattern", "insurer"}
 _GROUP_KEYS = {
     "name",
@@ -86,6 +86,12 @@ class Person:
     relationship: str  # noqa
     # Spec table columns for this person's claimant row on a claim form.
     form_row: dict[str, str] = field(default_factory=dict)
+    # Folder name under Receipts/<provider>/ for this person's archived receipts.
+    receipts_dir: str = ""
+
+    @property
+    def receipts_folder(self) -> str:
+        return self.receipts_dir or self.key
 
 
 @dataclass(frozen=True)
@@ -261,6 +267,16 @@ def _resolve(base: Path, value: str) -> Path:
 # --------------------------------------------------------------------- sections
 
 
+def _folder_name(path: Path, where: str, value: Any) -> str:
+    """One plain folder name (no separators, not . or ..), or "" when unset."""
+    if value is None:
+        return ""
+    name = _str(path, where, value).strip()
+    if name in (".", "..") or "/" in name or "\\" in name:
+        raise _fail(path, where, "expected a plain folder name")
+    return name
+
+
 def _parse_people(path: Path, raw: Any) -> dict[str, Person]:
     if not isinstance(raw, dict) or not raw:
         raise _fail(path, "people", "expected a non-empty mapping of person key -> settings")
@@ -276,7 +292,10 @@ def _parse_people(path: Path, raw: Any) -> dict[str, Person]:
         seen_names.add(name)
         rel = _str(path, f"{where}.relationship", val.get("relationship"))
         row = _str_mapping(path, f"{where}.form_row", val.get("form_row"))
-        people[key] = Person(key=key, statement_name=name, relationship=rel, form_row=row)
+        folder = _folder_name(path, f"{where}.receipts_dir", val.get("receipts_dir"))
+        people[key] = Person(
+            key=key, statement_name=name, relationship=rel, form_row=row, receipts_dir=folder
+        )
     return people
 
 

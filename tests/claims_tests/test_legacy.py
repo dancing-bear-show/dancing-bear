@@ -17,7 +17,7 @@ from claims.cli import main
 from claims.legacy import from_legacy
 from claims.round import load_round_file
 from core.cli_errors import ConfigError, UsageError
-from tests.claims_tests.form_fixtures import BuildEnv, write_receipt
+from tests.claims_tests.form_fixtures import FORM_PEOPLE, BuildEnv, write_receipt
 
 XLSX_HEADER = ["Date", "Person", "Category", "Provider", "Invoice", "Amount ($)", "Form", "File"]
 
@@ -189,13 +189,112 @@ class TestFromCsv(LegacyCase):
             ],
         )
 
-    def test_with_intake_writes_absolute_files_and_warns(self) -> None:
+    ARCHIVED = "Receipts/Example Clinic/Pat/receipt-2026-11-02a.pdf"
+
+    def test_archives_into_the_round_folder_and_keeps_originals(self) -> None:
+        src = self.intake / "scan-pat.pdf"
         result = from_legacy(self.env.config(), 1, intake=self.intake)
         rf = self._round_file()
-        self.assertEqual(rf.receipts[0].file, (self.intake / "scan-pat.pdf").resolve())
+        dst = self.dir / self.ARCHIVED
+        self.assertEqual(rf.receipts[0].file, dst.resolve())
         self.assertEqual(rf.receipts[0].amount, Decimal("85.00"))
-        self.assertEqual(len(result.warnings), 1)
-        self.assertIn("not archived in the round folder", result.warnings[0])
+        self.assertEqual(dst.read_bytes(), src.read_bytes())
+        self.assertEqual(stat.S_IMODE(dst.stat().st_mode), 0o600)
+        self.assertTrue(src.exists(), "copy is the default; the original stays")
+        self.assertEqual(result.warnings, [])
+        self.assertEqual((result.archived, result.reused, result.moved), (1, 0, 0))
+
+    def test_move_removes_only_the_used_intake_files(self) -> None:
+        unrelated = write_receipt(self.intake / "not-in-this-round.pdf", tag="other")
+        result = from_legacy(self.env.config(), 1, intake=self.intake, move=True)
+        self.assertFalse((self.intake / "scan-pat.pdf").exists())
+        self.assertTrue(unrelated.exists())
+        self.assertTrue((self.dir / self.ARCHIVED).is_file())
+        self.assertEqual(result.moved, 1)
+
+    def test_rerun_reuses_an_identical_archived_copy(self) -> None:
+        from_legacy(self.env.config(), 1, intake=self.intake)
+        result = from_legacy(self.env.config(), 1, intake=self.intake, force=True, move=True)
+        self.assertEqual((result.archived, result.reused, result.moved), (0, 1, 1))
+
+    def test_different_file_at_the_archive_path_refuses_before_writing(self) -> None:
+        dst = write_receipt(self.dir / self.ARCHIVED, tag="someone-else")
+        before = dst.read_bytes()
+        with self.assertRaises(ConfigError) as ctx:
+            from_legacy(self.env.config(), 1, intake=self.intake, move=True)
+        self.assertIn("already exists with different content", str(ctx.exception))
+        self.assertEqual(dst.read_bytes(), before)
+        self.assertTrue((self.intake / "scan-pat.pdf").exists())
+        self.assertFalse((self.dir / "round.yaml").exists())
+
+    def test_invalid_row_copies_and_moves_nothing(self) -> None:
+        self.env.add_rows(
+            1, [["2026-11-02", "Pat", "Chiro", "Example Clinic", "1", "-5", "scan-pat.pdf"]]
+        )
+        with self.assertRaises(ConfigError):
+            from_legacy(self.env.config(), 1, intake=self.intake, move=True)
+        self.assertFalse((self.dir / "Receipts").exists())
+        self.assertTrue((self.intake / "scan-pat.pdf").exists())
+
+    def test_at_suffix_rows_share_one_archived_file(self) -> None:
+        row = ["2026-11-02", "Pat", "Chiro", "Example Clinic"]
+        self.env.add_rows(
+            1,
+            [
+                [*row, "1001", "40.00", "scan-pat.pdf", "@two-invoices"],
+                [*row, "1002", "45.00", "scan-pat.pdf", "@two-invoices"],
+            ],
+        )
+        result = from_legacy(self.env.config(), 1, intake=self.intake, move=True)
+        files = {r.file for r in self._round_file().receipts}
+        self.assertEqual(
+            files, {(self.dir / "Receipts/Example Clinic/Pat/receipt-two-invoices.pdf").resolve()}
+        )
+        self.assertEqual((result.archived, result.moved), (1, 1))
+
+    def test_receipts_dir_names_the_person_folder(self) -> None:
+        people = {k: dict(v) for k, v in FORM_PEOPLE.items()}
+        people["Pat"]["receipts_dir"] = "Pat-Example"
+        env = BuildEnv(people=people)
+        self.addCleanup(env.cleanup)
+        write_receipt(env.root / "intake" / "scan.pdf")
+        env.add_rows(
+            1, [["2026-11-02", "Pat", "Chiro", "Example Clinic", "1", "85.00", "scan.pdf"]]
+        )
+        from_legacy(env.config(), 1, intake=env.root / "intake")
+        self.assertTrue(
+            (
+                env.round_dir(1) / "Receipts/Example Clinic/Pat-Example/receipt-2026-11-02.pdf"
+            ).is_file()
+        )
+
+    def test_provider_that_is_not_a_folder_name_is_rejected(self) -> None:
+        self.env.add_rows(1, [["2026-11-02", "Pat", "Chiro", "../x", "1", "85.00", "scan-pat.pdf"]])
+        with self.assertRaises(ConfigError) as ctx:
+            from_legacy(self.env.config(), 1, intake=self.intake)
+        self.assertIn("provider is not usable as a folder name", str(ctx.exception))
+        self.assertFalse((self.dir / "round.yaml").exists())
+
+    def test_move_without_intake_is_a_usage_error(self) -> None:
+        with self.assertRaises(UsageError) as ctx:
+            from_legacy(self.env.config(), 1, move=True)
+        self.assertIn("--move needs --intake", str(ctx.exception))
+
+    def test_cli_move_reports_the_archive(self) -> None:
+        rc, out, _ = run(
+            "round",
+            "from-legacy",
+            "1",
+            "--intake",
+            str(self.intake),
+            "--signed",
+            "2026-12-20",
+            "--move",
+            "--config",
+            str(self.env.config_path),
+        )
+        self.assertEqual(rc, 0)
+        self.assertIn("receipts: 1 archived, 0 already there, 1 intake files removed", out)
 
     def test_without_intake_is_a_usage_error(self) -> None:
         with self.assertRaises(UsageError) as ctx:
