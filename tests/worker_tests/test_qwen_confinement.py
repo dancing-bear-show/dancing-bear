@@ -1,4 +1,4 @@
-"""Tests for worker.qwen.resolve_input_files, the input-confinement guard.
+"""Tests for worker.qwen.confinement.resolve_input_files, the input-confinement guard.
 
 This is the security-critical case (contract.json:input_confinement). The
 guard must reject a path BEFORE opening it: a guard that reads the file and
@@ -23,7 +23,9 @@ from pathlib import Path
 
 from tests.fixtures import TempDirMixin
 from tests.worker_tests.qwen_fixtures import GREET_PATH, QwenHandlerCase, require
-from worker import qwen
+from worker.qwen import confinement as qwen_confinement
+from worker.qwen import contract as qwen_contract
+from worker.qwen import prompting as qwen_prompting
 
 ALLOWLIST_DIRS = ("src", "tests", "bin", "workflows", "concerns", "docs")
 _READ_ROUTES = (
@@ -63,8 +65,8 @@ class QwenConfinementBaseTests(TempDirMixin, unittest.TestCase):
         return path
 
     def assert_rejected_unread(self, raw: str) -> None:
-        with _no_file_reads(), self.assertRaises(qwen.QwenGuardError, msg=raw) as ctx:
-            qwen.resolve_input_files([raw], self.repo_root)
+        with _no_file_reads(), self.assertRaises(qwen_contract.QwenGuardError, msg=raw) as ctx:
+            qwen_confinement.resolve_input_files([raw], self.repo_root)
         self.assertEqual(str(ctx.exception), f"terminal-path-not-allowed: {raw}")
 
 
@@ -128,8 +130,8 @@ class QwenConfinementRejectionTests(QwenConfinementBaseTests):
         self.assert_rejected_unread("src/private.txt")
         # The post-open check applies the same policy to the kernel's path for
         # the descriptor, so it must refuse the real outside file too.
-        with self.assertRaises(qwen.QwenGuardError):
-            qwen._read_confined_bytes(
+        with self.assertRaises(qwen_contract.QwenGuardError):
+            qwen_confinement._read_confined_bytes(
                 [(sensitive / "private.txt").resolve()], self.repo_root.resolve()
             )
 
@@ -140,7 +142,7 @@ class QwenConfinementRejectionTests(QwenConfinementBaseTests):
         (real_docs / "guide.md").write_text("ok\n", encoding="utf-8")
         self._symlink_allowlist_dir("docs", real_docs)
 
-        [resolved] = qwen.resolve_input_files(["docs/guide.md"], self.repo_root)
+        [resolved] = qwen_confinement.resolve_input_files(["docs/guide.md"], self.repo_root)
         self.assertEqual(resolved, (real_docs / "guide.md").resolve())
 
     def test_each_denylist_entry_is_rejected_even_inside_root(self) -> None:
@@ -176,8 +178,8 @@ class QwenConfinementRejectionTests(QwenConfinementBaseTests):
         secret = self._write("src/credentials.ini")
         secret.chmod(0)
         try:
-            with self.assertRaises(qwen.QwenGuardError):
-                qwen.resolve_input_files(["src/credentials.ini"], self.repo_root)
+            with self.assertRaises(qwen_contract.QwenGuardError):
+                qwen_confinement.resolve_input_files(["src/credentials.ini"], self.repo_root)
         finally:
             secret.chmod(stat.S_IRUSR | stat.S_IWUSR)
 
@@ -191,7 +193,9 @@ class QwenConfinementRejectionTests(QwenConfinementBaseTests):
     def test_file_over_size_ceiling_is_rejected(self) -> None:
         (self.repo_root / "src" / "big.py").write_bytes(b"x" * 100)
 
-        with mock.patch("worker.qwen.THRESHOLDS", qwen.QwenThresholds(max_file_bytes=10)):
+        with mock.patch(
+            "worker.qwen.contract.THRESHOLDS", qwen_contract.QwenThresholds(max_file_bytes=10)
+        ):
             self.assert_rejected_unread("src/big.py")
 
     def test_directory_path_is_rejected(self) -> None:
@@ -201,10 +205,11 @@ class QwenConfinementRejectionTests(QwenConfinementBaseTests):
         self._write("src/ok.py")
 
         with mock.patch(
-            "worker.qwen._validate_one_input_file", wraps=qwen._validate_one_input_file
+            "worker.qwen.confinement._validate_one_input_file",
+            wraps=qwen_confinement._validate_one_input_file,
         ) as validate:
-            with self.assertRaises(qwen.QwenGuardError):
-                qwen.resolve_input_files(["../x", "src/ok.py"], self.repo_root)
+            with self.assertRaises(qwen_contract.QwenGuardError):
+                qwen_confinement.resolve_input_files(["../x", "src/ok.py"], self.repo_root)
 
         self.assertEqual(validate.call_count, 1)
 
@@ -215,7 +220,7 @@ class QwenConfinementAcceptanceTests(QwenConfinementBaseTests):
         ok_file = self._write("src/worker/qwen.py", "# a normal repo file\n")
 
         with _no_file_reads():
-            resolved = qwen.resolve_input_files(["src/worker/qwen.py"], self.repo_root)
+            resolved = qwen_confinement.resolve_input_files(["src/worker/qwen.py"], self.repo_root)
 
         self.assertEqual(resolved, [ok_file.resolve()])
 
@@ -224,7 +229,8 @@ class QwenConfinementAcceptanceTests(QwenConfinementBaseTests):
             with self.subTest(directory=d):
                 ok_file = self._write(f"{d}/file.txt", "ok\n")
                 self.assertEqual(
-                    qwen.resolve_input_files([f"{d}/file.txt"], self.repo_root), [ok_file.resolve()]
+                    qwen_confinement.resolve_input_files([f"{d}/file.txt"], self.repo_root),
+                    [ok_file.resolve()],
                 )
 
 
@@ -242,7 +248,7 @@ class QwenConfinementDescriptorTests(QwenConfinementBaseTests):
     def _approve(self, rel: str) -> tuple[Path, Path]:
         """Write rel, run the pre-open check on it, and return (file, resolved)."""
         target = self._write(rel, "legitimate\n")
-        [resolved] = qwen.resolve_input_files([rel], self.repo_root)
+        [resolved] = qwen_confinement.resolve_input_files([rel], self.repo_root)
         return target, resolved
 
     def _outside_file(self, name: str = "outside_secret.txt") -> Path:
@@ -251,8 +257,8 @@ class QwenConfinementDescriptorTests(QwenConfinementBaseTests):
         return outside
 
     def assert_read_rejected(self, resolved: Path) -> None:
-        with self.assertRaises(qwen.QwenGuardError) as ctx:
-            contents = qwen._read_confined_bytes([resolved], self.repo_root.resolve())
+        with self.assertRaises(qwen_contract.QwenGuardError) as ctx:
+            contents = qwen_confinement._read_confined_bytes([resolved], self.repo_root.resolve())
             self.fail(f"read returned {contents!r}")
         self.assertEqual(str(ctx.exception), f"terminal-path-not-allowed: {resolved}")
 
@@ -260,7 +266,7 @@ class QwenConfinementDescriptorTests(QwenConfinementBaseTests):
         _, resolved = self._approve("src/ok.py")
 
         self.assertEqual(
-            qwen._read_confined_bytes([resolved], self.repo_root.resolve()),
+            qwen_confinement._read_confined_bytes([resolved], self.repo_root.resolve()),
             {str(resolved): b"legitimate\n"},
         )
 
@@ -295,13 +301,15 @@ class QwenConfinementDescriptorTests(QwenConfinementBaseTests):
         target, resolved = self._approve("src/ok.py")
         target.write_bytes(b"x" * 100)
 
-        with mock.patch("worker.qwen.THRESHOLDS", qwen.QwenThresholds(max_file_bytes=20)):
+        with mock.patch(
+            "worker.qwen.contract.THRESHOLDS", qwen_contract.QwenThresholds(max_file_bytes=20)
+        ):
             self.assert_read_rejected(resolved)
 
     def test_platform_without_a_descriptor_path_fails_closed(self) -> None:
         _, resolved = self._approve("src/ok.py")
 
-        with mock.patch("worker.qwen._fd_real_path", return_value=None):
+        with mock.patch("worker.qwen.confinement._fd_real_path", return_value=None):
             self.assert_read_rejected(resolved)
 
 
@@ -311,37 +319,43 @@ class QwenInputFileBoundTests(QwenHandlerCase):
 
     def test_repeated_paths_over_the_cap_are_rejected_without_any_file_access(self) -> None:
         payload: dict[str, object] = {"files": [GREET_PATH] * 10_000, "instruction": "x"}
-        expected = f"terminal-invalid-payload: files must list at most {qwen.THRESHOLDS.max_input_files} entries"
+        expected = f"terminal-invalid-payload: files must list at most {qwen_contract.THRESHOLDS.max_input_files} entries"
 
-        with _no_file_reads(), self.assertRaises(qwen.QwenGuardError) as ctx:
-            qwen._validate_payload(payload)
+        with _no_file_reads(), self.assertRaises(qwen_contract.QwenGuardError) as ctx:
+            qwen_prompting._validate_payload(payload)
         self.assertEqual(str(ctx.exception), expected)
 
         with mock.patch(
-            "worker.qwen._resolve_real_path", side_effect=AssertionError("resolved a path")
+            "worker.qwen.confinement._resolve_real_path",
+            side_effect=AssertionError("resolved a path"),
         ):
             self.assertEqual(self.run_handler({"files": [GREET_PATH] * 10_000}), (False, expected))
         self.assertEqual(self.generate_requests(), [])
 
     def test_cap_boundary(self) -> None:
-        cap = qwen.THRESHOLDS.max_input_files
+        cap = qwen_contract.THRESHOLDS.max_input_files
         with _no_file_reads():
-            qwen._validate_payload({"files": [GREET_PATH] * cap, "instruction": "x"})
-            with self.assertRaises(qwen.QwenGuardError):
-                qwen._validate_payload({"files": [GREET_PATH] * (cap + 1), "instruction": "x"})
+            qwen_prompting._validate_payload({"files": [GREET_PATH] * cap, "instruction": "x"})
+            with self.assertRaises(qwen_contract.QwenGuardError):
+                qwen_prompting._validate_payload(
+                    {"files": [GREET_PATH] * (cap + 1), "instruction": "x"}
+                )
 
     def test_duplicate_spellings_collapse_to_one_read(self) -> None:
         spellings = [GREET_PATH, f"./{GREET_PATH}", GREET_PATH, "src/example/../example/greet.py"]
         greet = (self.repo_root / GREET_PATH).resolve()
 
-        with mock.patch("worker.qwen._read_open_confined", wraps=qwen._read_open_confined) as read:
+        with mock.patch(
+            "worker.qwen.confinement._read_open_confined",
+            wraps=qwen_confinement._read_open_confined,
+        ) as read:
             ok, _ = self.run_handler({"files": spellings})
 
         self.assertTrue(ok)
         self.assertEqual(read.call_count, 1)
         [(_, body, _)] = self.generate_requests()
         self.assertEqual(str(require(body)["prompt"]).count(f"FILE: {GREET_PATH}\n"), 1)
-        self.assertEqual(qwen.resolve_input_files(spellings, self.repo_root), [greet])
+        self.assertEqual(qwen_confinement.resolve_input_files(spellings, self.repo_root), [greet])
 
 
 class QwenConfinementDescriptorHandlerTests(QwenHandlerCase):
@@ -349,7 +363,7 @@ class QwenConfinementDescriptorHandlerTests(QwenHandlerCase):
         outside = Path(self.tmpdir) / "outside_secret.txt"
         outside.write_text(_OUTSIDE_CONTENT, encoding="utf-8")
         greet = self.repo_root / GREET_PATH
-        real_resolve = qwen.resolve_input_files
+        real_resolve = qwen_confinement.resolve_input_files
 
         def resolve_then_swap(files: list[str], repo_root: Path) -> list[Path]:
             resolved = real_resolve(files, repo_root)
@@ -357,7 +371,9 @@ class QwenConfinementDescriptorHandlerTests(QwenHandlerCase):
             os.symlink(outside, greet)
             return resolved
 
-        with mock.patch("worker.qwen.resolve_input_files", side_effect=resolve_then_swap):
+        with mock.patch(
+            "worker.qwen.confinement.resolve_input_files", side_effect=resolve_then_swap
+        ):
             ok, out = self.run_handler()
 
         self.assertFalse(ok)

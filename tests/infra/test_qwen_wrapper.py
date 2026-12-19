@@ -248,20 +248,22 @@ class QwenWrapperMainTests(unittest.TestCase):
         self.assertIn("symlink", err.getvalue())
 
     def test_patch_path_builder_refuses_an_unsafe_job_id(self) -> None:
-        from worker import qwen
+        from worker.qwen import contract as qwen_contract
 
         bq = _load_module()
 
-        with self.assertRaises(qwen.QwenGuardError):
+        with self.assertRaises(qwen_contract.QwenGuardError):
             bq._patch_path_for_job("../escape")
 
     def test_job_type_is_registered_to_the_qwen_handler(self) -> None:
-        from worker import handlers, qwen
+        from worker import handlers
+        from worker.qwen import contract as qwen_contract
+        from worker.qwen import handler as qwen_handler
 
         bq = _load_module()
 
-        self.assertIs(handlers.REGISTRY[bq.JOB_TYPE], qwen.handle_qwen_patch)
-        self.assertEqual(bq.JOB_TYPE, qwen.JOB_TYPE)
+        self.assertIs(handlers.REGISTRY[bq.JOB_TYPE], qwen_handler.handle_qwen_patch)
+        self.assertEqual(bq.JOB_TYPE, qwen_contract.JOB_TYPE)
 
 
 class QwenWrapperPinModelTests(PinRecordCase):
@@ -292,9 +294,9 @@ class QwenWrapperPinModelTests(PinRecordCase):
         self.assertEqual(self.read_record(), {PIN_MODEL: RUNNING_DIGEST})
 
     def test_default_model_is_the_handler_default(self) -> None:
-        from worker import qwen
+        from worker.qwen import contract as qwen_contract
 
-        self.assertEqual(PIN_MODEL, qwen.DEFAULT_MODEL_TAG)
+        self.assertEqual(PIN_MODEL, qwen_contract.DEFAULT_MODEL_TAG)
 
     def test_pin_model_second_run_is_already_current(self) -> None:
         self.run_main("pin-model")
@@ -346,12 +348,12 @@ class QwenWrapperPinModelTests(PinRecordCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "{}")
 
     def test_pin_model_failed_readback_exits_1(self) -> None:
-        from worker import qwen
+        from worker.qwen import pinning as qwen_pinning
 
         def write_wrong(path: object, record: dict[str, object]) -> None:
             self.write_record(json.dumps({PIN_MODEL: "d" * 64}))
 
-        with mock.patch.object(qwen, "_write_pin_record", side_effect=write_wrong):
+        with mock.patch.object(qwen_pinning, "_write_pin_record", side_effect=write_wrong):
             code, out, _ = self.run_main("pin-model")
 
         self.assertEqual(code, 1)

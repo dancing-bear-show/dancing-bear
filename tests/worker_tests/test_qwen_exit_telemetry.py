@@ -18,7 +18,9 @@ from collections.abc import Callable
 from typing import Any
 
 from tests.worker_tests.qwen_fixtures import QwenHandlerCase
-from worker import qwen, qwen_telemetry
+from worker import qwen_telemetry
+from worker.qwen import contract as qwen_contract
+from worker.qwen import handler as qwen_handler
 
 _Case = tuple[str, Callable[[], Any], dict[str, object], dict[str, object]]
 
@@ -30,36 +32,37 @@ class QwenEveryExitEmitsTelemetryTests(QwenHandlerCase):
             (
                 "terminal-lane-over-capacity",
                 lambda: mock.patch(
-                    "worker.qwen._lane_depth", return_value=qwen.THRESHOLDS.max_lane_depth
+                    "worker.qwen.guards._lane_depth",
+                    return_value=qwen_contract.THRESHOLDS.max_lane_depth,
                 ),
                 {},
                 {},
             ),
             (
                 "deferred-low-memory",
-                lambda: mock.patch("worker.qwen._available_memory_bytes", return_value=1024),
+                lambda: mock.patch("worker.qwen.guards._available_memory_bytes", return_value=1024),
                 {},
                 {},
             ),
             (
                 "terminal-prompt-too-large",
                 contextlib.nullcontext,
-                {"max_tokens": qwen.THRESHOLDS.num_ctx - 1},
+                {"max_tokens": qwen_contract.THRESHOLDS.num_ctx - 1},
                 {},
             ),
             (
                 "deferred-low-disk",
-                lambda: mock.patch("worker.qwen._free_disk_bytes", return_value=1024),
+                lambda: mock.patch("worker.qwen.guards._free_disk_bytes", return_value=1024),
                 {},
                 {},
             ),
             (
                 "deferred-qwen-busy",
-                lambda: mock.patch("worker.qwen._acquire_model_lock", return_value=False),
+                lambda: mock.patch("worker.qwen.modellock._acquire_model_lock", return_value=False),
                 {},
                 {},
             ),
-            (qwen.INVALID_JOB_ID_OUTCOME, contextlib.nullcontext, {}, {"id": "../x"}),
+            (qwen_contract.INVALID_JOB_ID_OUTCOME, contextlib.nullcontext, {}, {"id": "../x"}),
             (
                 "terminal-invalid-payload: files must be a non-empty list[str]",
                 contextlib.nullcontext,
@@ -74,7 +77,9 @@ class QwenEveryExitEmitsTelemetryTests(QwenHandlerCase):
             ),
             (
                 "terminal-internal-error: ValueError",
-                lambda: mock.patch("worker.qwen._build_prompt", side_effect=ValueError("boom")),
+                lambda: mock.patch(
+                    "worker.qwen.prompting._build_prompt", side_effect=ValueError("boom")
+                ),
                 {},
                 {},
             ),
@@ -105,9 +110,9 @@ class QwenEveryExitEmitsTelemetryTests(QwenHandlerCase):
                 self.assertEqual((prompt_tokens, completion_tokens), (None, None))
 
     def test_deferral_limit_emits_its_terminal_outcome(self) -> None:
-        self.seed_deferrals(qwen.THRESHOLDS.deferral_ceiling_count - 1, "low-memory")
+        self.seed_deferrals(qwen_contract.THRESHOLDS.deferral_ceiling_count - 1, "low-memory")
 
-        with mock.patch("worker.qwen._available_memory_bytes", return_value=1024):
+        with mock.patch("worker.qwen.guards._available_memory_bytes", return_value=1024):
             ok, out = self.run_handler()
 
         self.assertEqual((ok, out), (False, "terminal-deferral-limit: low-memory"))
@@ -140,7 +145,7 @@ class QwenTelemetryIsOffTheJobPathTests(QwenHandlerCase):
 
         self.post.side_effect = blocked_post
         started = time.monotonic()
-        ok, _ = qwen.handle_qwen_patch(self.job())
+        ok, _ = qwen_handler.handle_qwen_patch(self.job())
         elapsed = time.monotonic() - started
         export_still_running = not qwen_telemetry.wait_for_exports(timeout=0.05)
         release.set()

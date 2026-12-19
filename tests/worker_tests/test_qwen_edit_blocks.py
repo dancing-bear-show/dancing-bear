@@ -30,7 +30,9 @@ from tests.worker_tests.qwen_fixtures import (
     model_says,
     require,
 )
-from worker import qwen, qwen_edits
+from worker import qwen_edits
+from worker.qwen import patchcheck as qwen_patchcheck
+from worker.qwen import responses as qwen_responses
 
 _FAKE_TOKEN = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"  # nosec B105 - fixture value asserted as masked, not a real credential
 
@@ -697,8 +699,8 @@ class BuildUnifiedDiffGitApplyTests(TempDirMixin, unittest.TestCase):
             {"src/a.py": "x\n", "tests/b.py": "p\nq\nr", "src/c.py": "same\n"}, response
         )
 
-        self.assertEqual(qwen.diff_stats(diff), (["src/a.py", "tests/b.py"], 3))
-        self.assertIsNone(qwen.check_patch_caps(diff))
+        self.assertEqual(qwen_patchcheck.diff_stats(diff), (["src/a.py", "tests/b.py"], 3))
+        self.assertIsNone(qwen_patchcheck.check_patch_caps(diff))
 
     def test_deleting_every_line(self) -> None:
         self._assert_round_trip({"src/e.py": "only\n"}, edit_block("src/e.py", "only", ""))
@@ -835,9 +837,11 @@ class ResponsePersistenceTests(QwenHandlerCase):
                 self._response_file().unlink(missing_ok=True)
                 self.generate_response = model_says(text)
                 with (
-                    mock.patch("worker.qwen._git_apply_check", return_value=variant is not False),
                     mock.patch(
-                        "worker.qwen.check_patch_caps",
+                        "worker.qwen.patchcheck._git_apply_check", return_value=variant is not False
+                    ),
+                    mock.patch(
+                        "worker.qwen.patchcheck.check_patch_caps",
                         return_value="terminal-patch-too-broad" if variant == "caps" else None,
                     ),
                 ):
@@ -852,7 +856,7 @@ class ResponsePersistenceTests(QwenHandlerCase):
         (40 chars) placed 10 bytes before _MASK_INPUT_CHARS must not appear
         in the persisted file; the full token fits within the margin.
         """
-        cap = qwen._MASK_INPUT_CHARS
+        cap = qwen_responses._MASK_INPUT_CHARS
         filler = "no edits here\n" * (cap // 14 - 10)
         # Place the token 10 bytes before _MASK_INPUT_CHARS so the regex
         # pattern has to look into the margin to match the full token.
@@ -864,12 +868,12 @@ class ResponsePersistenceTests(QwenHandlerCase):
         self.assertEqual(self.run_handler(), (False, qwen_edits.NO_EDITS_OUTCOME))
 
         saved = self._response_file().read_bytes()
-        self.assertLessEqual(len(saved), qwen.MAX_PERSISTED_RESPONSE_BYTES)
+        self.assertLessEqual(len(saved), qwen_responses.MAX_PERSISTED_RESPONSE_BYTES)
         self.assertNotIn(_FAKE_TOKEN[:10].encode("utf-8"), saved)
 
     def test_success_and_pre_response_failures_persist_nothing(self) -> None:
         self.assertTrue(self.run_handler()[0])
-        with mock.patch("worker.qwen._build_prompt", side_effect=ValueError("boom")):
+        with mock.patch("worker.qwen.prompting._build_prompt", side_effect=ValueError("boom")):
             self.run_handler()
         self.generate_error = OSError("refused")
         self.run_handler()

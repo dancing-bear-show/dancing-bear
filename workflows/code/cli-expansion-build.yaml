@@ -530,7 +530,7 @@ stages:
         core.paths.output_dir("whatsapp"); `attachments --chat --since
         [--extract-to DIR]` (list or copy media, NEVER modify the source);
         `summarize --chat --since [--no-llm]` that enqueues a job to the
-        existing local Qwen worker handler (src/worker/qwen.py,
+        existing local Qwen worker handler (src/worker/qwen/handler.py,
         src/worker/handlers.py) and falls back to deterministic stats-only
         output (counts, top participants, activity by day) when Qwen/Ollama
         is unavailable or --no-llm is given. Open ChatStorage read-only
@@ -538,7 +538,7 @@ stages:
         real chat data anywhere in the repo; outputs land outside the
         checkout.
         Existing references to verify: src/whatsapp/ (package, with its
-        existing search command); src/worker/qwen.py; src/worker/handlers.py;
+        existing search command); src/worker/qwen/handler.py; src/worker/handlers.py;
         core.paths.output_dir in src/core/paths.py.
 
       Feature gcal-parity:

@@ -1,4 +1,4 @@
-"""Tests for worker.qwen.handle_qwen_patch: happy path, retry_map, guards.
+"""Tests for worker.qwen.handler.handle_qwen_patch: happy path, retry_map, guards.
 
 Every class here inherits QwenHandlerCase (tests/worker_tests/qwen_fixtures.py),
 which routes urllib.request.urlopen through a fixture and stubs the OTLP
@@ -41,9 +41,18 @@ from tests.worker_tests.qwen_fixtures import (
     require,
 )
 from worker import queue_ops as q
-from worker import qwen, qwen_telemetry
+from worker import qwen_telemetry
+from worker.qwen import contract as qwen_contract
+from worker.qwen import guards as qwen_guards
+from worker.qwen import handler as qwen_handler
+from worker.qwen import jobfiles as qwen_jobfiles
+from worker.qwen import modellock as qwen_modellock
+from worker.qwen import ollama as qwen_ollama
+from worker.qwen import patchcheck as qwen_patchcheck
+from worker.qwen import prompting as qwen_prompting
+from worker.qwen import responses as qwen_responses
 
-_PLAIN = qwen.TRANSIENT_OUTCOME_PREFIX
+_PLAIN = qwen_contract.TRANSIENT_OUTCOME_PREFIX
 _FAKE_TOKEN = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"  # nosec B105 - fixture value asserted as masked, not a real credential
 
 
@@ -109,7 +118,7 @@ class QwenHandlerHappyPathTests(QwenHandlerCase):
         self.assertEqual(
             body["options"], {"temperature": 0.2, "num_predict": 8192, "num_ctx": 16384}
         )
-        self.assertAlmostEqual(require(timeout), qwen._derived_timeout(8192), places=1)
+        self.assertAlmostEqual(require(timeout), qwen_prompting._derived_timeout(8192), places=1)
         self.assertIn("return the greeting", body["prompt"])
 
     def test_ollama_host_env_override_is_used(self) -> None:
@@ -127,14 +136,14 @@ class QwenHandlerHappyPathTests(QwenHandlerCase):
         (default 8192).  A smaller caller-supplied timeout is honoured; a
         larger one is capped at ollama_request_timeout_sec (2000).
         """
-        default = qwen._derived_timeout(8192)
+        default = qwen_prompting._derived_timeout(8192)
         cases: list[tuple[float | None, float]] = [
             (None, default),
             (42, 42),
             (7.5, 7.5),
             (300, 300),
             (1200, 1200),
-            (3600, qwen.THRESHOLDS.ollama_request_timeout_sec),
+            (3600, qwen_contract.THRESHOLDS.ollama_request_timeout_sec),
         ]
         for raw, expected in cases:
             with self.subTest(timeout=raw):
@@ -147,7 +156,9 @@ class QwenHandlerHappyPathTests(QwenHandlerCase):
                     self.assertEqual(sent, expected)
 
     def test_built_diff_passes_the_real_git_apply_check(self) -> None:
-        with mock.patch("worker.qwen._git_apply_check", wraps=REAL_GIT_APPLY_CHECK) as check:
+        with mock.patch(
+            "worker.qwen.patchcheck._git_apply_check", wraps=REAL_GIT_APPLY_CHECK
+        ) as check:
             ok, result = self.run_handler()
 
         self.assertTrue(ok, result)
@@ -231,14 +242,14 @@ class QwenRetryMapTests(QwenHandlerCase):
     def test_seam_error_shapes_classify_by_status(self) -> None:
         """The exact shapes _ollama_request emits, injected at the seam."""
         cases = (
-            (qwen.QwenGuardError("http-error-404"), "terminal-model-not-found"),
-            (qwen.QwenGuardError("http-error-503"), f"{_PLAIN}: http-error-503"),
+            (qwen_contract.QwenGuardError("http-error-404"), "terminal-model-not-found"),
+            (qwen_contract.QwenGuardError("http-error-503"), f"{_PLAIN}: http-error-503"),
             (ConnectionError("refused"), f"{_PLAIN}: refused"),
         )
         for exc, expected in cases:
             with (
                 self.subTest(exc=repr(exc)),
-                mock.patch("worker.qwen._ollama_request", side_effect=exc),
+                mock.patch("worker.qwen.ollama._ollama_request", side_effect=exc),
             ):
                 self.assertEqual(self.run_handler(), (False, expected))
 
@@ -288,7 +299,7 @@ class QwenRetryMapTests(QwenHandlerCase):
         self.assertEqual(self.patch_files(), [])
 
     def test_patch_fails_git_apply_check_is_terminal(self) -> None:
-        with mock.patch("worker.qwen._git_apply_check", return_value=False):
+        with mock.patch("worker.qwen.patchcheck._git_apply_check", return_value=False):
             ok, out = self.run_handler()
 
         self.assertFalse(ok)
@@ -315,7 +326,7 @@ class QwenRetryMapTests(QwenHandlerCase):
     def test_patch_too_broad_is_terminal(self) -> None:
         """Real check_patch_caps, fed through the handler: one edit to each of
         max_files + 1 input files."""
-        paths = [f"src/example/f{i}.py" for i in range(qwen.THRESHOLDS.max_files + 1)]
+        paths = [f"src/example/f{i}.py" for i in range(qwen_contract.THRESHOLDS.max_files + 1)]
         for i, path in enumerate(paths):
             (self.repo_root / path).write_text(f"line{i}\n", encoding="utf-8")
         self.generate_response = model_says(
@@ -329,7 +340,7 @@ class QwenRetryMapTests(QwenHandlerCase):
         self.assertEqual(self.patch_files(), [])
 
     def test_prompt_too_large_is_terminal(self) -> None:
-        with mock.patch("worker.qwen.THRESHOLDS", qwen.QwenThresholds(num_ctx=1)):
+        with mock.patch("worker.qwen.contract.THRESHOLDS", qwen_contract.QwenThresholds(num_ctx=1)):
             ok, out = self.run_handler()
 
         self.assertFalse(ok)
@@ -340,7 +351,7 @@ class QwenRetryMapTests(QwenHandlerCase):
         """num_ctx - 1 is the largest valid max_tokens; it leaves one token of
         budget, which no real prompt fits. Larger values are invalid payloads."""
         self.assertEqual(
-            self.run_handler({"max_tokens": qwen.THRESHOLDS.num_ctx - 1}),
+            self.run_handler({"max_tokens": qwen_contract.THRESHOLDS.num_ctx - 1}),
             (False, "terminal-prompt-too-large"),
         )
         self.assertEqual(self.generate_requests(), [])
@@ -369,7 +380,7 @@ class QwenBackwardCompatibilityTests(QwenHandlerCase):
         job = self.job()
         self.assertNotIn("heartbeat", job)
 
-        ok, _ = qwen.handle_qwen_patch(job)
+        ok, _ = qwen_handler.handle_qwen_patch(job)
 
         self.assertTrue(ok)
         self.assertNotIn("heartbeat", job)
@@ -400,7 +411,8 @@ class QwenTelemetryTests(QwenHandlerCase):
 
     def test_job_succeeds_when_telemetry_export_raises(self) -> None:
         with mock.patch(
-            "worker.qwen.export_job_span", side_effect=RuntimeError("collector unreachable")
+            "worker.qwen.jobtelemetry.export_job_span",
+            side_effect=RuntimeError("collector unreachable"),
         ):
             ok, result = self.run_handler()
 
@@ -483,7 +495,7 @@ class QwenTelemetryTests(QwenHandlerCase):
         self.assertEqual(call.args[0], "https://collector.test/traces-in")
 
     def test_terminal_outcome_emits_span_with_exact_outcome(self) -> None:
-        with mock.patch("worker.qwen._git_apply_check", return_value=False):
+        with mock.patch("worker.qwen.patchcheck._git_apply_check", return_value=False):
             self.run_handler()
 
         [attrs] = self.span_attrs()
@@ -510,7 +522,8 @@ class QwenTelemetryTests(QwenHandlerCase):
 
     def test_job_succeeds_when_metrics_export_raises(self) -> None:
         with mock.patch(
-            "worker.qwen.export_job_metrics", side_effect=RuntimeError("collector unreachable")
+            "worker.qwen.jobtelemetry.export_job_metrics",
+            side_effect=RuntimeError("collector unreachable"),
         ):
             ok, result = self.run_handler()
 
@@ -520,7 +533,8 @@ class QwenTelemetryTests(QwenHandlerCase):
 
     def test_metrics_export_failure_does_not_skip_span_export(self) -> None:
         with mock.patch(
-            "worker.qwen.export_job_metrics", side_effect=RuntimeError("collector unreachable")
+            "worker.qwen.jobtelemetry.export_job_metrics",
+            side_effect=RuntimeError("collector unreachable"),
         ):
             ok, _ = self.run_handler()
 
@@ -529,7 +543,8 @@ class QwenTelemetryTests(QwenHandlerCase):
 
     def test_span_export_failure_does_not_skip_metrics_export(self) -> None:
         with mock.patch(
-            "worker.qwen.export_job_span", side_effect=RuntimeError("collector unreachable")
+            "worker.qwen.jobtelemetry.export_job_span",
+            side_effect=RuntimeError("collector unreachable"),
         ):
             ok, _ = self.run_handler()
 
@@ -539,7 +554,7 @@ class QwenTelemetryTests(QwenHandlerCase):
 
 class QwenMemoryPrecheckTests(QwenHandlerCase):
     def test_low_memory_defers_and_does_not_call_model(self) -> None:
-        with mock.patch("worker.qwen._available_memory_bytes", return_value=1024**2):
+        with mock.patch("worker.qwen.guards._available_memory_bytes", return_value=1024**2):
             ok, out = self.run_handler()
 
         self.assertFalse(ok)
@@ -556,7 +571,7 @@ class QwenMemoryPrecheckTests(QwenHandlerCase):
     def test_memory_source_unavailable_proceeds_with_warning(self) -> None:
         """A precheck that fails closed would silently stop every qwen job."""
         with (
-            mock.patch("worker.qwen._available_memory_bytes", return_value=None),
+            mock.patch("worker.qwen.guards._available_memory_bytes", return_value=None),
             self.assertLogs("worker.qwen", level=logging.WARNING) as logs,
         ):
             ok, _ = self.run_handler()
@@ -575,8 +590,8 @@ class QwenMemoryPrecheckTests(QwenHandlerCase):
             "Pages wired down:                         50000.\n"
         )
 
-        self.assertEqual(qwen._parse_vm_stat(sample), (12345 + 20000 + 3000) * 16384)
-        self.assertIsNone(qwen._parse_vm_stat("no page size line"))
+        self.assertEqual(qwen_guards._parse_vm_stat(sample), (12345 + 20000 + 3000) * 16384)
+        self.assertIsNone(qwen_guards._parse_vm_stat("no page size line"))
 
 
 class QwenUtf8ValidationTests(QwenHandlerCase):
@@ -628,7 +643,7 @@ class QwenUtf8ValidationTests(QwenHandlerCase):
 
 class QwenDiskGuardTests(QwenHandlerCase):
     def test_low_disk_defers_and_writes_no_patch_file(self) -> None:
-        with mock.patch("worker.qwen._free_disk_bytes", return_value=1024):
+        with mock.patch("worker.qwen.guards._free_disk_bytes", return_value=1024):
             ok, out = self.run_handler()
 
         self.assertFalse(ok)
@@ -643,7 +658,7 @@ class QwenDiskGuardTests(QwenHandlerCase):
 
     def test_disk_source_unreadable_proceeds_with_warning(self) -> None:
         with (
-            mock.patch("worker.qwen._free_disk_bytes", return_value=None),
+            mock.patch("worker.qwen.guards._free_disk_bytes", return_value=None),
             self.assertLogs("worker.qwen", level=logging.WARNING) as logs,
         ):
             ok, _ = self.run_handler()
@@ -654,7 +669,7 @@ class QwenDiskGuardTests(QwenHandlerCase):
     def test_low_disk_deferral_persists_model_response(self) -> None:
         """After the model answers, a low-disk deferral must persist the
         response so a diagnostic file exists for the failed job."""
-        with mock.patch("worker.qwen._free_disk_bytes", return_value=1024):
+        with mock.patch("worker.qwen.guards._free_disk_bytes", return_value=1024):
             ok, out = self.run_handler()
 
         self.assertFalse(ok)
@@ -743,8 +758,8 @@ class QwenModelPinningTests(QwenHandlerCase):
             ]
         }
 
-        self.assertEqual(qwen._model_digest("http://localhost:11434", MODEL), RUNNING_DIGEST)
-        self.assertIsNone(qwen._model_digest("http://localhost:11434", "missing:1b"))
+        self.assertEqual(qwen_ollama._model_digest("http://localhost:11434", MODEL), RUNNING_DIGEST)
+        self.assertIsNone(qwen_ollama._model_digest("http://localhost:11434", "missing:1b"))
         self.assertEqual(self.requests[-1][0], "http://localhost:11434/api/tags")
 
 
@@ -752,7 +767,7 @@ class QwenDeferralBoundTests(QwenHandlerCase):
     """contract.deferral_bound: count and wall-clock ceilings, plus cleanup."""
 
     def _lock_unavailable(self) -> contextlib.AbstractContextManager[object]:
-        return mock.patch("worker.qwen._acquire_model_lock", return_value=False)
+        return mock.patch("worker.qwen.modellock._acquire_model_lock", return_value=False)
 
     def test_deferral_counter_persists_across_a_real_retry_cycle(self) -> None:
         """retry() reloads the job from disk and writes only attempts,
@@ -768,10 +783,10 @@ class QwenDeferralBoundTests(QwenHandlerCase):
         proc_path, _tok = claim
 
         with self._lock_unavailable():
-            ok, out = qwen.handle_qwen_patch(self.job(id=job.id))
+            ok, out = qwen_handler.handle_qwen_patch(self.job(id=job.id))
         q.retry(proc_path, delay_sec=60, reason=str(out), root=queue_root, count_attempt=False)
         with self._lock_unavailable():
-            qwen.handle_qwen_patch(self.job(id=job.id))
+            qwen_handler.handle_qwen_patch(self.job(id=job.id))
 
         self.assertFalse(ok)
         on_disk = json.loads(
@@ -784,7 +799,7 @@ class QwenDeferralBoundTests(QwenHandlerCase):
         self.assertEqual(counter["reasons"], {"qwen-busy": 2})
 
     def test_deferral_below_ceiling_stays_deferred(self) -> None:
-        ceiling = qwen.THRESHOLDS.deferral_ceiling_count
+        ceiling = qwen_contract.THRESHOLDS.deferral_ceiling_count
         self.seed_deferrals(ceiling - 2, "qwen-busy")
 
         with self._lock_unavailable():
@@ -795,7 +810,7 @@ class QwenDeferralBoundTests(QwenHandlerCase):
         self.assertEqual(state["count"], ceiling - 1)
 
     def test_deferral_limit_reached_at_exact_ceiling_is_terminal(self) -> None:
-        self.seed_deferrals(qwen.THRESHOLDS.deferral_ceiling_count - 1, "qwen-busy")
+        self.seed_deferrals(qwen_contract.THRESHOLDS.deferral_ceiling_count - 1, "qwen-busy")
 
         with self._lock_unavailable():
             ok, out = self.run_handler()
@@ -811,8 +826,8 @@ class QwenDeferralBoundTests(QwenHandlerCase):
             ("low-disk", "_free_disk_bytes"),
         ):
             with self.subTest(reason=reason):
-                self.seed_deferrals(qwen.THRESHOLDS.deferral_ceiling_count - 1, reason)
-                with mock.patch(f"worker.qwen.{seam}", return_value=1024):
+                self.seed_deferrals(qwen_contract.THRESHOLDS.deferral_ceiling_count - 1, reason)
+                with mock.patch(f"worker.qwen.guards.{seam}", return_value=1024):
                     ok, out = self.run_handler()
                 self.assertEqual((ok, out), (False, f"terminal-deferral-limit: {reason}"))
                 self.assertFalse(self.deferral_file().exists())
@@ -879,7 +894,9 @@ class QwenDeferralBoundTests(QwenHandlerCase):
 
 class QwenAdmissionCapTests(QwenHandlerCase):
     def test_excess_job_returns_terminal_lane_over_capacity(self) -> None:
-        with mock.patch("worker.qwen._lane_depth", return_value=qwen.THRESHOLDS.max_lane_depth):
+        with mock.patch(
+            "worker.qwen.guards._lane_depth", return_value=qwen_contract.THRESHOLDS.max_lane_depth
+        ):
             ok, out = self.run_handler()
 
         self.assertEqual((ok, out), (False, "terminal-lane-over-capacity"))
@@ -888,7 +905,7 @@ class QwenAdmissionCapTests(QwenHandlerCase):
     def test_lane_depth_counts_only_qwen_patch_jobs(self) -> None:
         """Ten pending jobs of another type must not fill the qwen lane."""
         queue_root = Path(self.tmpdir) / "queue"
-        for i in range(qwen.THRESHOLDS.max_lane_depth):
+        for i in range(qwen_contract.THRESHOLDS.max_lane_depth):
             q.enqueue(q.Job(id=f"cli-{i}", type="run_cli", payload={}), root=queue_root)
         q.enqueue(q.Job(id="qwen-a", type="qwen_patch", payload={}), root=queue_root)
         qwen_b = q.enqueue(q.Job(id="qwen-b", type="qwen_patch", payload={}), root=queue_root)
@@ -896,10 +913,12 @@ class QwenAdmissionCapTests(QwenHandlerCase):
 
         with (
             mock.patch("worker.queue_ops.QUEUE_ROOT", queue_root),
-            mock.patch("worker.qwen._lane_depth", wraps=REAL_LANE_DEPTH),
+            mock.patch("worker.qwen.guards._lane_depth", wraps=REAL_LANE_DEPTH),
         ):
-            self.assertEqual(qwen._lane_depth("qwen_patch"), 2)
-            self.assertEqual(qwen._lane_depth("run_cli"), qwen.THRESHOLDS.max_lane_depth)
+            self.assertEqual(qwen_guards._lane_depth("qwen_patch"), 2)
+            self.assertEqual(
+                qwen_guards._lane_depth("run_cli"), qwen_contract.THRESHOLDS.max_lane_depth
+            )
             ok, _ = self.run_handler()
 
         self.assertTrue(ok, "a full run_cli lane must not trip the qwen_patch admission cap")
@@ -914,14 +933,16 @@ class QwenAdmissionCapTests(QwenHandlerCase):
             ),
             root=queue_root,
         )
-        for i in range(qwen.THRESHOLDS.max_lane_depth - 1):
+        for i in range(qwen_contract.THRESHOLDS.max_lane_depth - 1):
             q.enqueue(q.Job(id=f"qwen-{i}", type="qwen_patch", payload={}), root=queue_root)
 
         with (
             mock.patch("worker.queue_ops.QUEUE_ROOT", queue_root),
-            mock.patch("worker.qwen._lane_depth", wraps=REAL_LANE_DEPTH),
+            mock.patch("worker.qwen.guards._lane_depth", wraps=REAL_LANE_DEPTH),
         ):
-            self.assertEqual(qwen._lane_depth("qwen_patch"), qwen.THRESHOLDS.max_lane_depth)
+            self.assertEqual(
+                qwen_guards._lane_depth("qwen_patch"), qwen_contract.THRESHOLDS.max_lane_depth
+            )
             ok, out = self.run_handler()
 
         self.assertEqual((ok, out), (False, "terminal-lane-over-capacity"))
@@ -953,8 +974,8 @@ class QwenRedactionTests(QwenHandlerCase):
 
     def test_secret_in_guard_error_is_masked(self) -> None:
         with mock.patch(
-            "worker.qwen._ollama_request",
-            side_effect=qwen.QwenGuardError(f"http-error-502 token={_FAKE_TOKEN}"),
+            "worker.qwen.ollama._ollama_request",
+            side_effect=qwen_contract.QwenGuardError(f"http-error-502 token={_FAKE_TOKEN}"),
         ):
             ok, out = self.run_handler()
 
@@ -974,7 +995,7 @@ class QwenExceptionBoundaryTests(QwenHandlerCase):
         secret_content = "MY-CONFIDENTIAL-FILE-CONTENTS-xyz"  # nosec B105 - fixture file content, not a real credential
         boom = ValueError(f"could not assemble prompt: saw {secret_content!r}")
 
-        with mock.patch("worker.qwen._build_prompt", side_effect=boom):
+        with mock.patch("worker.qwen.prompting._build_prompt", side_effect=boom):
             ok, out = self.run_handler()
 
         self.assertEqual((ok, out), (False, "terminal-internal-error: ValueError"))
@@ -982,8 +1003,10 @@ class QwenExceptionBoundaryTests(QwenHandlerCase):
 
 class QwenPatchCapsTests(unittest.TestCase):
     def test_check_patch_caps_max_files_exceeded(self) -> None:
-        self.assertEqual(qwen.check_patch_caps(_many_files_diff(9)), "terminal-patch-too-broad")
-        self.assertIsNone(qwen.check_patch_caps(_many_files_diff(8)))
+        self.assertEqual(
+            qwen_patchcheck.check_patch_caps(_many_files_diff(9)), "terminal-patch-too-broad"
+        )
+        self.assertIsNone(qwen_patchcheck.check_patch_caps(_many_files_diff(8)))
 
     def test_check_patch_caps_max_lines_exceeded(self) -> None:
         def big(n: int) -> str:
@@ -991,11 +1014,11 @@ class QwenPatchCapsTests(unittest.TestCase):
                 f"+l{i}\n" for i in range(n)
             )
 
-        self.assertEqual(qwen.check_patch_caps(big(401)), "terminal-patch-too-broad")
-        self.assertIsNone(qwen.check_patch_caps(big(400)))
+        self.assertEqual(qwen_patchcheck.check_patch_caps(big(401)), "terminal-patch-too-broad")
+        self.assertIsNone(qwen_patchcheck.check_patch_caps(big(400)))
 
     def test_check_patch_caps_ok_diff_returns_none(self) -> None:
-        self.assertIsNone(qwen.check_patch_caps(GREET_DIFF))
+        self.assertIsNone(qwen_patchcheck.check_patch_caps(GREET_DIFF))
 
     def test_denied_targets_including_case_and_path_variants(self) -> None:
         denied = (
@@ -1018,7 +1041,8 @@ class QwenPatchCapsTests(unittest.TestCase):
         for target in denied:
             with self.subTest(target=target):
                 self.assertEqual(
-                    qwen.check_patch_caps(_single_file_diff(target)), "terminal-patch-too-broad"
+                    qwen_patchcheck.check_patch_caps(_single_file_diff(target)),
+                    "terminal-patch-too-broad",
                 )
 
     def test_similar_but_allowed_targets_pass(self) -> None:
@@ -1030,7 +1054,7 @@ class QwenPatchCapsTests(unittest.TestCase):
             "src/./x.py",
         ):
             with self.subTest(target=target):
-                self.assertIsNone(qwen.check_patch_caps(_single_file_diff(target)))
+                self.assertIsNone(qwen_patchcheck.check_patch_caps(_single_file_diff(target)))
 
     def test_sensitive_names_are_denied_as_patch_targets(self) -> None:
         """The input denylist applies to what the model writes, not just what it reads."""
@@ -1045,7 +1069,8 @@ class QwenPatchCapsTests(unittest.TestCase):
         ):
             with self.subTest(target=target):
                 self.assertEqual(
-                    qwen.check_patch_caps(_single_file_diff(target)), "terminal-patch-too-broad"
+                    qwen_patchcheck.check_patch_caps(_single_file_diff(target)),
+                    "terminal-patch-too-broad",
                 )
 
     def test_targets_outside_the_allowlisted_directories_are_denied(self) -> None:
@@ -1060,15 +1085,16 @@ class QwenPatchCapsTests(unittest.TestCase):
         ):
             with self.subTest(target=target):
                 self.assertEqual(
-                    qwen.check_patch_caps(_single_file_diff(target)), "terminal-patch-too-broad"
+                    qwen_patchcheck.check_patch_caps(_single_file_diff(target)),
+                    "terminal-patch-too-broad",
                 )
 
     def test_quoted_header_path_is_unquoted_before_the_check(self) -> None:
         """git quotes a path holding special characters, a/ b/ prefix included."""
         diff = '--- "a/bin/quoted name"\n+++ "b/bin/quoted name"\n@@ -1 +1 @@\n-a\n+b\n'
 
-        self.assertEqual(qwen.diff_stats(diff)[0], ["bin/quoted name"])
-        self.assertEqual(qwen.check_patch_caps(diff), "terminal-patch-too-broad")
+        self.assertEqual(qwen_patchcheck.diff_stats(diff)[0], ["bin/quoted name"])
+        self.assertEqual(qwen_patchcheck.check_patch_caps(diff), "terminal-patch-too-broad")
 
     def test_rename_only_diff_into_denied_prefix_is_caught(self) -> None:
         """A pure rename has no ---/+++ lines; the extended headers name the paths."""
@@ -1079,14 +1105,14 @@ class QwenPatchCapsTests(unittest.TestCase):
             "rename to bin/tool\n"
         )
 
-        self.assertEqual(qwen.check_patch_caps(diff), "terminal-patch-too-broad")
-        self.assertEqual(qwen.diff_stats(diff)[0], ["src/tool.py", "bin/tool"])
+        self.assertEqual(qwen_patchcheck.check_patch_caps(diff), "terminal-patch-too-broad")
+        self.assertEqual(qwen_patchcheck.diff_stats(diff)[0], ["src/tool.py", "bin/tool"])
 
     def test_header_with_timestamp_is_parsed(self) -> None:
         diff = "--- a/bin/x\t2026-09-23 10:00:00\n+++ b/bin/x\t2026-09-23 10:00:01\n@@ -1 +1 @@\n-a\n+b\n"
 
-        self.assertEqual(qwen.diff_stats(diff), (["bin/x"], 2))
-        self.assertEqual(qwen.check_patch_caps(diff), "terminal-patch-too-broad")
+        self.assertEqual(qwen_patchcheck.diff_stats(diff), (["bin/x"], 2))
+        self.assertEqual(qwen_patchcheck.check_patch_caps(diff), "terminal-patch-too-broad")
 
 
 class QwenPatchHeaderParsingTests(unittest.TestCase):
@@ -1100,15 +1126,15 @@ class QwenPatchHeaderParsingTests(unittest.TestCase):
     def test_quoted_diff_git_header_with_spaces_into_denied_prefix(self) -> None:
         diff = 'diff --git "a/bin/x y" "b/bin/x y"\nold mode 100644\nnew mode 100755\n'
 
-        self.assertEqual(qwen.diff_stats(diff)[0], ["bin/x y"])
-        self.assertEqual(qwen.check_patch_caps(diff), "terminal-patch-too-broad")
+        self.assertEqual(qwen_patchcheck.diff_stats(diff)[0], ["bin/x y"])
+        self.assertEqual(qwen_patchcheck.check_patch_caps(diff), "terminal-patch-too-broad")
 
     def test_octal_escaped_quoted_names_are_decoded(self) -> None:
         """git writes non-ASCII bytes as C-style octal escapes: \\303\\251 is UTF-8 e-acute."""
         diff = 'diff --git "a/bin/caf\\303\\251" "b/bin/caf\\303\\251"\nold mode 100644\nnew mode 100755\n'
 
-        self.assertEqual(qwen.diff_stats(diff)[0], ["bin/café"])
-        self.assertEqual(qwen.check_patch_caps(diff), "terminal-patch-too-broad")
+        self.assertEqual(qwen_patchcheck.diff_stats(diff)[0], ["bin/café"])
+        self.assertEqual(qwen_patchcheck.check_patch_caps(diff), "terminal-patch-too-broad")
 
     def test_quoted_rename_headers_are_decoded(self) -> None:
         diff = (
@@ -1118,8 +1144,8 @@ class QwenPatchHeaderParsingTests(unittest.TestCase):
             'rename to "bin/t\\303\\251 x"\n'
         )
 
-        self.assertEqual(qwen.diff_stats(diff)[0], ["src/tool.py", "bin/té x"])
-        self.assertEqual(qwen.check_patch_caps(diff), "terminal-patch-too-broad")
+        self.assertEqual(qwen_patchcheck.diff_stats(diff)[0], ["src/tool.py", "bin/té x"])
+        self.assertEqual(qwen_patchcheck.check_patch_caps(diff), "terminal-patch-too-broad")
 
     def test_unparseable_path_header_fails_closed(self) -> None:
         for header in (
@@ -1132,7 +1158,7 @@ class QwenPatchHeaderParsingTests(unittest.TestCase):
         ):
             with self.subTest(header=header):
                 diff = f"{header}\nold mode 100644\nnew mode 100755\n"
-                self.assertEqual(qwen.check_patch_caps(diff), "terminal-patch-too-broad")
+                self.assertEqual(qwen_patchcheck.check_patch_caps(diff), "terminal-patch-too-broad")
 
     def test_binary_patches_are_too_broad_even_on_allowed_paths(self) -> None:
         git_binary = (
@@ -1149,21 +1175,21 @@ class QwenPatchHeaderParsingTests(unittest.TestCase):
         summary = "diff --git a/src/blob.bin b/src/blob.bin\nindex 1..2 100644\nBinary files a/src/blob.bin and b/src/blob.bin differ\n"
         for name, diff in (("git-binary-patch", git_binary), ("binary-files-differ", summary)):
             with self.subTest(name=name):
-                self.assertEqual(qwen.check_patch_caps(diff), "terminal-patch-too-broad")
+                self.assertEqual(qwen_patchcheck.check_patch_caps(diff), "terminal-patch-too-broad")
 
     def test_any_first_component_is_stripped_like_git_apply_p1(self) -> None:
         """git apply strips the first component whatever it is: +++ y/bin/qwen writes bin/qwen."""
         diff = "--- x/bin/qwen\n+++ y/bin/qwen\n@@ -1 +1 @@\n-a\n+b\n"
 
-        self.assertEqual(qwen.diff_stats(diff)[0], ["bin/qwen"])
-        self.assertEqual(qwen.check_patch_caps(diff), "terminal-patch-too-broad")
+        self.assertEqual(qwen_patchcheck.diff_stats(diff)[0], ["bin/qwen"])
+        self.assertEqual(qwen_patchcheck.check_patch_caps(diff), "terminal-patch-too-broad")
 
     def test_removed_line_that_reads_like_a_header_is_a_change(self) -> None:
         """Removing the SQL comment "-- note" shows as "--- note" inside the hunk."""
         diff = "--- a/src/q.sql\n+++ b/src/q.sql\n@@ -1,2 +1 @@\n--- note\n keep\n"
 
-        self.assertEqual(qwen.diff_stats(diff), (["src/q.sql"], 1))
-        self.assertIsNone(qwen.check_patch_caps(diff))
+        self.assertEqual(qwen_patchcheck.diff_stats(diff), (["src/q.sql"], 1))
+        self.assertIsNone(qwen_patchcheck.check_patch_caps(diff))
 
 
 class QwenPatchCapsThroughHandlerTests(QwenHandlerCase):
@@ -1183,7 +1209,9 @@ class QwenPatchCapsThroughHandlerTests(QwenHandlerCase):
         self._init_repo_with("bin/tool", "echo old\n")
         self.generate_response = model_says(edit_block("bin/tool", "echo old", "echo new"))
 
-        with mock.patch("worker.qwen._git_apply_check", wraps=REAL_GIT_APPLY_CHECK) as check:
+        with mock.patch(
+            "worker.qwen.patchcheck._git_apply_check", wraps=REAL_GIT_APPLY_CHECK
+        ) as check:
             ok, out = self.run_handler({"files": ["bin/tool"]})
 
         check.assert_called_once()
@@ -1203,7 +1231,10 @@ class QwenPatchCapsThroughHandlerTests(QwenHandlerCase):
             "SRC/example/greet.py",
             "/etc/passwd",
         ):
-            with self.subTest(target=target), mock.patch("worker.qwen._git_apply_check") as check:
+            with (
+                self.subTest(target=target),
+                mock.patch("worker.qwen.patchcheck._git_apply_check") as check,
+            ):
                 self.generate_response = model_says(edit_block(target, "def greet(name):", "x"))
                 self.assertEqual(self.run_handler(), (False, "terminal-edit-outside-inputs"))
                 check.assert_not_called()
@@ -1229,7 +1260,7 @@ class QwenOutputTruncationTests(QwenHandlerCase):
 
         ok, out = self.run_handler()
 
-        self.assertEqual((ok, out), (False, qwen.OUTPUT_TRUNCATED_OUTCOME))
+        self.assertEqual((ok, out), (False, qwen_contract.OUTPUT_TRUNCATED_OUTCOME))
         self.assertEqual(out, "terminal-output-truncated")
         self.assertEqual(self.patch_files(), [])
         self.assertEqual(
@@ -1254,7 +1285,7 @@ class QwenOutputTruncationTests(QwenHandlerCase):
         _, out = self.run_handler()
 
         self.assertTrue(str(out).startswith("terminal-"))
-        self.assertFalse(str(out).startswith(qwen.TRANSIENT_OUTCOME_PREFIX))
+        self.assertFalse(str(out).startswith(qwen_contract.TRANSIENT_OUTCOME_PREFIX))
 
     def test_other_done_reasons_keep_the_success_path(self) -> None:
         """Only "length" fails the job; an absent field (older Ollama) or an
@@ -1284,15 +1315,16 @@ class QwenThresholdInvariantTests(QwenHandlerCase):
     def test_stale_ceiling_exceeds_the_request_timeout(self) -> None:
         """A live job inside its model call must never make the lock look stale."""
         self.assertGreater(
-            qwen.THRESHOLDS.stale_ceiling_sec, qwen.THRESHOLDS.ollama_request_timeout_sec
+            qwen_contract.THRESHOLDS.stale_ceiling_sec,
+            qwen_contract.THRESHOLDS.ollama_request_timeout_sec,
         )
 
     def test_effective_request_timeout_never_reaches_the_stale_ceiling(self) -> None:
         """job_runtime copies a daemon --job-timeout into payload["timeout"];
         the timeout actually sent to Ollama must stay below the stale ceiling
         whatever that value is, while a smaller one is still honoured."""
-        default = qwen._derived_timeout(8192)
-        cap = qwen.THRESHOLDS.ollama_request_timeout_sec
+        default = qwen_prompting._derived_timeout(8192)
+        cap = qwen_contract.THRESHOLDS.ollama_request_timeout_sec
         cases: list[tuple[float | None, float | None]] = [
             (None, None),
             (300, 300),
@@ -1309,21 +1341,21 @@ class QwenThresholdInvariantTests(QwenHandlerCase):
                     self.assertAlmostEqual(sent, default, places=1)
                 else:
                     self.assertEqual(sent, expected)
-                self.assertLess(sent, qwen.THRESHOLDS.stale_ceiling_sec)
+                self.assertLess(sent, qwen_contract.THRESHOLDS.stale_ceiling_sec)
 
     def test_derived_timeout_scales_with_max_tokens(self) -> None:
         """Higher max_tokens must yield a larger timeout up to the hard ceiling."""
-        t_default = qwen._derived_timeout(qwen.DEFAULT_MAX_TOKENS)
-        t_max = qwen._derived_timeout(qwen.THRESHOLDS.num_ctx - 1)
+        t_default = qwen_prompting._derived_timeout(qwen_prompting.DEFAULT_MAX_TOKENS)
+        t_max = qwen_prompting._derived_timeout(qwen_contract.THRESHOLDS.num_ctx - 1)
         self.assertGreater(t_max, t_default)
 
     def test_derived_timeout_for_max_allowed_tokens_fits_below_stale_ceiling(self) -> None:
         """A valid request at the highest accepted max_tokens (num_ctx - 1) must
         time out before the lock's stale_ceiling_sec so the job is never wrongly
         marked stale while generation is still running."""
-        max_tokens = qwen.THRESHOLDS.num_ctx - 1
-        derived = qwen._derived_timeout(max_tokens)
-        self.assertLess(derived, qwen.THRESHOLDS.stale_ceiling_sec)
+        max_tokens = qwen_contract.THRESHOLDS.num_ctx - 1
+        derived = qwen_prompting._derived_timeout(max_tokens)
+        self.assertLess(derived, qwen_contract.THRESHOLDS.stale_ceiling_sec)
 
     def test_timeout_for_large_max_tokens_exceeds_old_fixed_ceiling(self) -> None:
         """Regression: under the old fixed 1200 s timeout a 13,000-token request
@@ -1333,7 +1365,7 @@ class QwenThresholdInvariantTests(QwenHandlerCase):
         # At 10.7 tok/s a 13,000-token response needs at least 1,215 s of
         # generation time alone; add overhead and the total exceeds 1,200.
         large_max_tokens = 13_000
-        derived = qwen._derived_timeout(large_max_tokens)
+        derived = qwen_prompting._derived_timeout(large_max_tokens)
         self.assertGreater(derived, 1200)
 
     def test_handler_sends_derived_timeout_for_large_max_tokens(self) -> None:
@@ -1344,20 +1376,20 @@ class QwenThresholdInvariantTests(QwenHandlerCase):
         self.run_handler({"max_tokens": large_max_tokens})
         [(_, _, sent_raw)] = self.generate_requests()
         sent = require(sent_raw)
-        expected = qwen._derived_timeout(large_max_tokens)
+        expected = qwen_prompting._derived_timeout(large_max_tokens)
         self.assertAlmostEqual(sent, expected, places=1)
         self.assertGreater(sent, 1200)
-        self.assertLess(sent, qwen.THRESHOLDS.stale_ceiling_sec)
+        self.assertLess(sent, qwen_contract.THRESHOLDS.stale_ceiling_sec)
 
     def test_default_max_tokens_leaves_half_the_context_for_the_prompt(self) -> None:
-        self.assertEqual(qwen.THRESHOLDS.num_ctx, 16384)
-        self.assertEqual(qwen.DEFAULT_MAX_TOKENS, 8192)
-        self.assertEqual(qwen.THRESHOLDS.num_ctx - qwen.DEFAULT_MAX_TOKENS, 8192)
+        self.assertEqual(qwen_contract.THRESHOLDS.num_ctx, 16384)
+        self.assertEqual(qwen_prompting.DEFAULT_MAX_TOKENS, 8192)
+        self.assertEqual(qwen_contract.THRESHOLDS.num_ctx - qwen_prompting.DEFAULT_MAX_TOKENS, 8192)
 
 
 class QwenExplainModeTests(QwenHandlerCase):
     def test_explain_mode_does_not_call_model_or_take_the_lock(self) -> None:
-        with mock.patch("worker.qwen._acquire_model_lock") as acquire:
+        with mock.patch("worker.qwen.modellock._acquire_model_lock") as acquire:
             ok, _ = self.run_handler({"explain": True})
 
         self.assertTrue(ok)
@@ -1393,14 +1425,14 @@ class QwenExplainModeTests(QwenHandlerCase):
             (("_available_memory_bytes", 1024), {**all_pass, "memory": "deferred-low-memory"}),
             (("_free_disk_bytes", 1024 * 1024), {**all_pass, "disk": "deferred-low-disk"}),
             (
-                ("_lane_depth", qwen.THRESHOLDS.max_lane_depth),
+                ("_lane_depth", qwen_contract.THRESHOLDS.max_lane_depth),
                 {**all_pass, "admission": "terminal-lane-over-capacity"},
             ),
         )
         for override, expected in cases:
             with self.subTest(override=override):
                 patcher = (
-                    mock.patch(f"worker.qwen.{override[0]}", return_value=override[1])
+                    mock.patch(f"worker.qwen.guards.{override[0]}", return_value=override[1])
                     if override
                     else contextlib.nullcontext()
                 )
@@ -1414,10 +1446,10 @@ class QwenExplainModeTests(QwenHandlerCase):
     def test_explain_mode_reports_the_real_prompt_budget_verdict(self) -> None:
         """The budget check runs on the assembled prompt, as a real run would."""
         big = self.repo_root / "src" / "example" / "big.py"
-        big.write_text("x" * (qwen.THRESHOLDS.max_file_bytes - 1000), encoding="utf-8")
+        big.write_text("x" * (qwen_contract.THRESHOLDS.max_file_bytes - 1000), encoding="utf-8")
         cases: tuple[tuple[dict[str, object], str], ...] = (
             ({}, "pass"),
-            ({"max_tokens": qwen.THRESHOLDS.num_ctx - 1}, "terminal-prompt-too-large"),
+            ({"max_tokens": qwen_contract.THRESHOLDS.num_ctx - 1}, "terminal-prompt-too-large"),
             ({"files": ["src/example/big.py"]}, "terminal-prompt-too-large"),
         )
         for extra, expected in cases:
@@ -1455,7 +1487,7 @@ class QwenSeamTests(unittest.TestCase):
                 self.subTest(stdout=completed.stdout),
                 mock.patch("subprocess.run", return_value=completed) as run,
             ):
-                self.assertIs(qwen._pid_is_worker(123), expected)
+                self.assertIs(qwen_modellock._pid_is_worker(123), expected)
                 self.assertEqual(run.call_args.args[0], ["ps", "-p", "123", "-o", "command="])
 
     def test_pid_is_worker_is_unknown_when_ps_cannot_run(self) -> None:
@@ -1465,13 +1497,13 @@ class QwenSeamTests(unittest.TestCase):
                 self.subTest(error=type(error).__name__),
                 mock.patch("subprocess.run", side_effect=error),
             ):
-                self.assertIsNone(qwen._pid_is_worker(123))
+                self.assertIsNone(qwen_modellock._pid_is_worker(123))
 
     def test_free_disk_bytes_is_none_on_error_and_int_for_a_real_file(self) -> None:
         missing = Path(os.sep) / "definitely" / "not" / "here"
         with mock.patch("shutil.disk_usage", side_effect=OSError("gone")):
-            self.assertIsNone(qwen._free_disk_bytes(missing))
-        self.assertIsInstance(qwen._free_disk_bytes(Path(__file__)), int)
+            self.assertIsNone(qwen_guards._free_disk_bytes(missing))
+        self.assertIsInstance(qwen_guards._free_disk_bytes(Path(__file__)), int)
 
 
 class QwenSystemPromptBudgetTests(QwenHandlerCase):
@@ -1479,7 +1511,7 @@ class QwenSystemPromptBudgetTests(QwenHandlerCase):
     context window, so the budget guard must count it."""
 
     def _oversized_system(self) -> str:
-        budget = qwen.THRESHOLDS.num_ctx - qwen.DEFAULT_MAX_TOKENS
+        budget = qwen_contract.THRESHOLDS.num_ctx - qwen_prompting.DEFAULT_MAX_TOKENS
         return "s" * (4 * budget + 4)
 
     def test_small_prompt_with_oversized_system_is_prompt_too_large(self) -> None:
@@ -1521,7 +1553,8 @@ class QwenOptionValidationTests(QwenHandlerCase):
         with (
             self.subTest(key=key, raw=raw),
             mock.patch(
-                "worker.qwen._resolve_real_path", side_effect=AssertionError("touched a file")
+                "worker.qwen.confinement._resolve_real_path",
+                side_effect=AssertionError("touched a file"),
             ),
         ):
             self.assertEqual(
@@ -1529,7 +1562,7 @@ class QwenOptionValidationTests(QwenHandlerCase):
             )
 
     def test_invalid_max_tokens_is_rejected(self) -> None:
-        upper = qwen.THRESHOLDS.num_ctx - 1
+        upper = qwen_contract.THRESHOLDS.num_ctx - 1
         for raw in (-1, 0, True, False, 4096.0, "4096", upper + 1, 10**9):
             self._assert_invalid("max_tokens", raw, f"max_tokens must be an int in [1, {upper}]")
         self.assertEqual(self.generate_requests(), [])
@@ -1561,7 +1594,7 @@ class QwenOptionValidationTests(QwenHandlerCase):
             self.run_handler({"explain": True, "max_tokens": -1}),
             (
                 False,
-                f"terminal-invalid-payload: max_tokens must be an int in [1, {qwen.THRESHOLDS.num_ctx - 1}]",
+                f"terminal-invalid-payload: max_tokens must be an int in [1, {qwen_contract.THRESHOLDS.num_ctx - 1}]",
             ),
         )
 
@@ -1636,7 +1669,7 @@ class QwenPersistResponseTests(_ResponseDirHelpers):
         that mask_text does not stall the worker on a multi-hundred-KB
         unbroken text run (old cap was ~260 KB; new cap is ~68 KB).
         """
-        max_input = qwen._MASK_INPUT_CHARS + qwen._MASK_MARGIN_CHARS
+        max_input = qwen_responses._MASK_INPUT_CHARS + qwen_responses._MASK_MARGIN_CHARS
         long_response = "x" * (max_input + 100_000)
         self.generate_response = model_says(long_response)
         received: list[str] = []
@@ -1645,7 +1678,7 @@ class QwenPersistResponseTests(_ResponseDirHelpers):
             received.append(text)
             return text
 
-        with mock.patch("worker.qwen.mask_text", side_effect=spy):
+        with mock.patch("worker.qwen.responses.mask_text", side_effect=spy):
             self.run_handler()
 
         mask_calls = [t for t in received if len(t) > 1]
@@ -1665,7 +1698,7 @@ class QwenPersistResponseTests(_ResponseDirHelpers):
         self.generate_response = model_says(f"```\n{GREET_EDIT}```")
         timeout_exc = sp.TimeoutExpired(["git"], 30)
 
-        with mock.patch("worker.qwen._git_apply_check", side_effect=timeout_exc):
+        with mock.patch("worker.qwen.patchcheck._git_apply_check", side_effect=timeout_exc):
             ok, out = self.run_handler()
 
         self.assertFalse(ok)
@@ -1692,7 +1725,7 @@ class QwenPersistResponseTests(_ResponseDirHelpers):
         self.generate_response = model_says(f"```\n{GREET_EDIT}```")
         boom = OSError("disk full")
 
-        with mock.patch("worker.qwen._finalize_success", side_effect=boom):
+        with mock.patch("worker.qwen.handler._finalize_success", side_effect=boom):
             ok, out = self.run_handler()
 
         self.assertFalse(ok)
@@ -1736,7 +1769,7 @@ class QwenPersistResponseTests(_ResponseDirHelpers):
         self.assertFalse(self.response_dir.is_symlink(), "response_dir should be a real directory")
 
     def test_direct_persist_writes_masked_0600_file_in_0700_dir(self) -> None:
-        qwen._persist_response("qwen-test-job", f"token={_FAKE_TOKEN} tail")
+        qwen_responses._persist_response("qwen-test-job", f"token={_FAKE_TOKEN} tail")
 
         saved = self.response_dir / "qwen-test-job.txt"
         text = saved.read_text(encoding="utf-8")
@@ -1750,18 +1783,18 @@ class QwenPersistResponseTests(_ResponseDirHelpers):
         outside = self._outside_dir()
         self.response_dir.symlink_to(outside)
 
-        qwen._persist_response("qwen-test-job", "some response")  # must not raise
+        qwen_responses._persist_response("qwen-test-job", "some response")  # must not raise
 
         self._assert_outside_untouched(outside)
 
     def test_persist_prunes_stale_responses_and_keeps_fresh_ones(self) -> None:
-        stale_days = qwen.THRESHOLDS.response_retention_days + 1
+        stale_days = qwen_contract.THRESHOLDS.response_retention_days + 1
         self._plant_response("old-job.txt", stale_days)
         self._plant_response(f".old-job.txt.{'a' * 32}", stale_days)
         self._plant_response("new-job.txt", 1)
         self._plant_response(f".new-job.txt.{'b' * 32}", 1)
 
-        qwen._persist_response("qwen-test-job", "some response")
+        qwen_responses._persist_response("qwen-test-job", "some response")
 
         self.assertEqual(
             self._response_names(),
@@ -1773,14 +1806,16 @@ class QwenPersistResponseTests(_ResponseDirHelpers):
             self._plant_response(name, age)
 
         with mock.patch.object(
-            qwen, "THRESHOLDS", qwen.QwenThresholds(response_retention_max_files=2)
+            qwen_contract,
+            "THRESHOLDS",
+            qwen_contract.QwenThresholds(response_retention_max_files=2),
         ):
-            qwen._persist_response("qwen-test-job", "some response")
+            qwen_responses._persist_response("qwen-test-job", "some response")
 
         self.assertEqual(self._response_names(), ["a-job.txt", "qwen-test-job.txt"])
 
     def test_prune_leaves_symlinks_and_foreign_names_untouched(self) -> None:
-        stale_days = qwen.THRESHOLDS.response_retention_days + 1
+        stale_days = qwen_contract.THRESHOLDS.response_retention_days + 1
         outside_file = self.response_dir.parent / "outside.txt"
         outside_file.write_text("keep me", encoding="utf-8")
         foreign = [
@@ -1791,7 +1826,7 @@ class QwenPersistResponseTests(_ResponseDirHelpers):
         stamp = time.time() - stale_days * 86400
         os.utime(link, (stamp, stamp), follow_symlinks=False)
 
-        qwen._persist_response("qwen-test-job", "some response")
+        qwen_responses._persist_response("qwen-test-job", "some response")
 
         self.assertEqual(
             self._response_names(), sorted([*foreign, "linked-job.txt", "qwen-test-job.txt"])
@@ -1800,10 +1835,14 @@ class QwenPersistResponseTests(_ResponseDirHelpers):
         self.assertEqual(outside_file.read_text(encoding="utf-8"), "keep me")
 
     def test_failed_unlink_does_not_stop_the_new_response_being_written(self) -> None:
-        stale = self._plant_response("old-job.txt", qwen.THRESHOLDS.response_retention_days + 1)
+        stale = self._plant_response(
+            "old-job.txt", qwen_contract.THRESHOLDS.response_retention_days + 1
+        )
 
-        with mock.patch.object(qwen.os, "unlink", side_effect=PermissionError("denied")) as unlink:
-            qwen._persist_response("qwen-test-job", "some response")
+        with mock.patch.object(
+            qwen_responses.os, "unlink", side_effect=PermissionError("denied")
+        ) as unlink:
+            qwen_responses._persist_response("qwen-test-job", "some response")
 
         unlink.assert_called_once()
         self.assertTrue(stale.exists())
@@ -1814,7 +1853,7 @@ class QwenPersistResponseTests(_ResponseDirHelpers):
         self.generate_response = model_says("no edit blocks here")
 
         with mock.patch.object(
-            qwen, "_response_entries", side_effect=OSError("listdir failed")
+            qwen_responses, "_response_entries", side_effect=OSError("listdir failed")
         ) as entries:
             ok, out = self.run_handler()
 
@@ -1839,7 +1878,7 @@ class QwenPersistResponseTests(_ResponseDirHelpers):
                 path.symlink_to(outside)
 
         with mock.patch.object(Path, "mkdir", racing_mkdir):
-            qwen._persist_response("qwen-test-job", "some response")  # must not raise
+            qwen_responses._persist_response("qwen-test-job", "some response")  # must not raise
 
         self.assertTrue(self.response_dir.is_symlink(), "the race was not staged")
         self._assert_outside_untouched(outside)
@@ -1856,7 +1895,7 @@ class QwenPruneResponsesTests(_ResponseDirHelpers):
         self._plant_response("new-job.txt", 1)
         self._plant_response(f".new-job.txt.{'b' * 32}", 1)
 
-        removed = qwen.prune_responses(self.window_sec)
+        removed = qwen_responses.prune_responses(self.window_sec)
 
         self.assertEqual(removed, 2)
         self.assertEqual(self._response_names(), [f".new-job.txt.{'b' * 32}", "new-job.txt"])
@@ -1866,9 +1905,11 @@ class QwenPruneResponsesTests(_ResponseDirHelpers):
             self._plant_response(name, age)
 
         with mock.patch.object(
-            qwen, "THRESHOLDS", qwen.QwenThresholds(response_retention_max_files=1)
+            qwen_contract,
+            "THRESHOLDS",
+            qwen_contract.QwenThresholds(response_retention_max_files=1),
         ):
-            removed = qwen.prune_responses(self.window_sec)
+            removed = qwen_responses.prune_responses(self.window_sec)
 
         self.assertEqual(removed, 0)
         self.assertEqual(self._response_names(), ["a-job.txt", "b-job.txt", "c-job.txt"])
@@ -1876,8 +1917,10 @@ class QwenPruneResponsesTests(_ResponseDirHelpers):
     def test_now_sets_the_cutoff(self) -> None:
         self._plant_response("old-job.txt", 3)
 
-        self.assertEqual(qwen.prune_responses(self.window_sec), 0)
-        self.assertEqual(qwen.prune_responses(self.window_sec, now=time.time() + 5 * 86400), 1)
+        self.assertEqual(qwen_responses.prune_responses(self.window_sec), 0)
+        self.assertEqual(
+            qwen_responses.prune_responses(self.window_sec, now=time.time() + 5 * 86400), 1
+        )
         self.assertEqual(self._response_names(), [])
 
     def test_leaves_symlinks_and_foreign_names_untouched(self) -> None:
@@ -1889,7 +1932,7 @@ class QwenPruneResponsesTests(_ResponseDirHelpers):
         stamp = time.time() - 30 * 86400
         os.utime(link, (stamp, stamp), follow_symlinks=False)
 
-        removed = qwen.prune_responses(self.window_sec)
+        removed = qwen_responses.prune_responses(self.window_sec)
 
         self.assertEqual(removed, 0)
         self.assertEqual(self._response_names(), sorted([*foreign, "linked-job.txt"]))
@@ -1897,7 +1940,7 @@ class QwenPruneResponsesTests(_ResponseDirHelpers):
         self.assertEqual(outside_file.read_text(encoding="utf-8"), "keep me")
 
     def test_absent_directory_returns_zero_and_is_not_created(self) -> None:
-        self.assertEqual(qwen.prune_responses(self.window_sec), 0)
+        self.assertEqual(qwen_responses.prune_responses(self.window_sec), 0)
         self.assertFalse(self.response_dir.exists())
         self.assertFalse(self.response_dir.is_symlink())
 
@@ -1910,7 +1953,7 @@ class QwenPruneResponsesTests(_ResponseDirHelpers):
         self.response_dir.symlink_to(outside)
 
         with self.assertRaises(OSError):
-            qwen.prune_responses(self.window_sec)
+            qwen_responses.prune_responses(self.window_sec)
 
         self.assertTrue(target.exists(), "a file was deleted through the symlinked responses/")
         self.assertEqual(
@@ -1927,8 +1970,8 @@ class QwenPruneResponsesTests(_ResponseDirHelpers):
                 raise PermissionError("denied")
             real_unlink(name, dir_fd=dir_fd)
 
-        with mock.patch.object(qwen.os, "unlink", side_effect=flaky_unlink):
-            removed = qwen.prune_responses(self.window_sec)
+        with mock.patch.object(qwen_responses.os, "unlink", side_effect=flaky_unlink):
+            removed = qwen_responses.prune_responses(self.window_sec)
 
         self.assertEqual(removed, 1)
         self.assertEqual(self._response_names(), ["a-job.txt"])
@@ -1940,24 +1983,24 @@ class QwenPruneResponsesTests(_ResponseDirHelpers):
         foreign = self._plant_response("notes.md", 30).name
         before = self._response_names()
 
-        self.assertEqual(qwen.prune_responses(self.window_sec, dry_run=True), 2)
+        self.assertEqual(qwen_responses.prune_responses(self.window_sec, dry_run=True), 2)
         self.assertEqual(self._response_names(), before)
         self.assertIn(foreign, before)
 
     def test_dry_run_of_an_absent_directory_is_zero_and_creates_nothing(self) -> None:
-        self.assertEqual(qwen.prune_responses(self.window_sec, dry_run=True), 0)
+        self.assertEqual(qwen_responses.prune_responses(self.window_sec, dry_run=True), 0)
         self.assertFalse(self.response_dir.exists())
 
     def test_dry_run_leaves_the_directory_mode_alone_and_a_real_purge_repairs_it(self) -> None:
         self._plant_response("old-job.txt", 8)
         os.chmod(self.response_dir, 0o755)  # nosec B103 - temp test dir; asserts the dry run does not chmod it
 
-        self.assertEqual(qwen.prune_responses(self.window_sec, dry_run=True), 1)
+        self.assertEqual(qwen_responses.prune_responses(self.window_sec, dry_run=True), 1)
         self.assertEqual(
             oct(self.response_dir.stat().st_mode & 0o777), oct(0o755), "a dry run changed the mode"
         )
 
-        self.assertEqual(qwen.prune_responses(self.window_sec), 1)
+        self.assertEqual(qwen_responses.prune_responses(self.window_sec), 1)
         self.assertEqual(oct(self.response_dir.stat().st_mode & 0o777), oct(0o700))
 
     def test_dry_run_still_refuses_a_symlinked_directory(self) -> None:
@@ -1969,7 +2012,7 @@ class QwenPruneResponsesTests(_ResponseDirHelpers):
         self.response_dir.symlink_to(outside)
 
         with self.assertRaises(OSError):
-            qwen.prune_responses(self.window_sec, dry_run=True)
+            qwen_responses.prune_responses(self.window_sec, dry_run=True)
 
         self.assertTrue(target.exists())
         self.assertEqual(
@@ -1997,23 +2040,23 @@ class QwenResponsesLockTests(_ResponseDirHelpers):
         return False
 
     def _recording(
-        self, name: str, seen: list[tuple[str, bool]]
+        self, module: object, name: str, seen: list[tuple[str, bool]]
     ) -> contextlib.AbstractContextManager[object]:
-        """Patch qwen.<name> to record whether the lock is held, then run it."""
-        real = getattr(qwen, name)
+        """Patch module.<name> to record whether the lock is held, then run it."""
+        real = getattr(module, name)
 
         def wrapper(*args: object, **kwargs: object) -> object:
             seen.append((name, self._lock_is_held()))
             return real(*args, **kwargs)
 
-        return mock.patch.object(qwen, name, side_effect=wrapper)
+        return mock.patch.object(module, name, side_effect=wrapper)
 
     def test_prune_responses_holds_the_lock_and_releases_it(self) -> None:
         self._plant_response("old-job.txt", 8)
         seen: list[tuple[str, bool]] = []
 
-        with self._recording("_prune_response_entries", seen):
-            self.assertEqual(qwen.prune_responses(self.window_sec), 1)
+        with self._recording(qwen_responses, "_prune_response_entries", seen):
+            self.assertEqual(qwen_responses.prune_responses(self.window_sec), 1)
 
         self.assertEqual(seen, [("_prune_response_entries", True)])
         self.assertFalse(self._lock_is_held(), "the lock outlived prune_responses")
@@ -2023,10 +2066,10 @@ class QwenResponsesLockTests(_ResponseDirHelpers):
         seen: list[tuple[str, bool]] = []
 
         with (
-            self._recording("_replace_file_at", seen),
-            self._recording("_prune_response_entries", seen),
+            self._recording(qwen_jobfiles, "_replace_file_at", seen),
+            self._recording(qwen_responses, "_prune_response_entries", seen),
         ):
-            qwen._persist_response("qwen-test-job", "some response")
+            qwen_responses._persist_response("qwen-test-job", "some response")
 
         self.assertEqual(seen, [("_replace_file_at", True), ("_prune_response_entries", True)])
         self.assertFalse(self._lock_is_held(), "the lock outlived _persist_response")
@@ -2037,9 +2080,9 @@ class QwenResponsesLockTests(_ResponseDirHelpers):
         the fresh response survives. Without the lock the fresh file would
         be written mid-prune and then unlinked by name."""
         job_id = "race-job"
-        name = qwen.response_path_for_job(job_id).name
+        name = qwen_jobfiles.response_path_for_job(job_id).name
         self._plant_response(name, 30)
-        real_entries = qwen._response_entries
+        real_entries = qwen_responses._response_entries
         deferred: list[bool] = []
 
         def entries_then_concurrent_write(dfd: int) -> list[tuple[float, str]]:
@@ -2049,15 +2092,17 @@ class QwenResponsesLockTests(_ResponseDirHelpers):
                     deferred.append(True)  # the writer blocks until the prune releases
                 else:
                     deferred.append(False)
-                    qwen._persist_response(job_id, "fresh response")  # the writer wins the race
+                    qwen_responses._persist_response(
+                        job_id, "fresh response"
+                    )  # the writer wins the race
             return entries
 
         with mock.patch.object(
-            qwen, "_response_entries", side_effect=entries_then_concurrent_write
+            qwen_responses, "_response_entries", side_effect=entries_then_concurrent_write
         ):
-            removed = qwen.prune_responses(self.window_sec)
+            removed = qwen_responses.prune_responses(self.window_sec)
         if deferred == [True]:
-            qwen._persist_response(job_id, "fresh response")  # the blocked writer resumes
+            qwen_responses._persist_response(job_id, "fresh response")  # the blocked writer resumes
 
         saved = self.response_dir / name
         self.assertTrue(

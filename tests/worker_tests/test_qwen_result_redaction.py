@@ -93,7 +93,7 @@ class QwenSuccessPathRedactionTests(QwenHandlerCase):
     def test_explain_report_and_logs_mask_every_payload_string(self) -> None:
         # An unreadable disk source makes the explain run log, so the log
         # side of the check is exercised rather than vacuous.
-        self._start(mock.patch("worker.qwen._free_disk_bytes", return_value=None))
+        self._start(mock.patch("worker.qwen.guards._free_disk_bytes", return_value=None))
 
         ok, report, log_lines = self._run_logged(explain=True)
 
