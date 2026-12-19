@@ -91,17 +91,17 @@ Phone (iOS) — Home Screen Scaffolding (advanced/step-by-step):
 
 Supervision identity helpers (silent install):
 - Convert a .p12 to DER cert/key for cfgutil:
-  - `./bin/ios-p12-to-der --p12 "/Users/you/Documents/sherwin family.p12" --pass 'PASSWORD' --out-dir ./cfgutil_identity --print-cfgutil`
+  - `./bin/ios-p12-to-der --p12 "/Users/you/Documents/family.p12" --pass 'PASSWORD' --out-dir ./cfgutil_identity --print-cfgutil`
 - Install using the identity directly:
-  - `./bin/ios-install-profile --udid <UDID> --profile ./ipad.hslayout.mobileconfig --p12 "/Users/you/Documents/sherwin family.p12" --p12-pass 'PASSWORD'`
+  - `./bin/ios-install-profile --udid <UDID> --profile ./ipad.hslayout.mobileconfig --p12 "/Users/you/Documents/family.p12" --p12-pass 'PASSWORD'`
 - Read from credentials.ini (preferred, descriptive names):
   - Put this in `~/.config/credentials.ini` (or `$CREDENTIALS`):
     [ios_layout_manager]
-    supervision_identity_p12 = /Users/you/Documents/SHERWIN.p12
+    supervision_identity_p12 = /Users/you/Documents/SUPERVISION.p12
     supervision_identity_pass = YOURPASSWORD
     # Optional alternate section also checked:
     # [ios_supervisor]
-    # supervision_identity_p12 = /Users/you/Documents/SHERWIN.p12
+    # supervision_identity_p12 = /Users/you/Documents/SUPERVISION.p12
     # supervision_identity_pass = YOURPASSWORD
   - Then run without passing secrets (defaults to [ios_layout_manager]):
     `./bin/ios-install-profile --udid <UDID> --profile ./ipad.hslayout.mobileconfig`

@@ -25,7 +25,7 @@ CALENDAR = "Your Family"
 ACTIVE_RH_RECEIPT = (
     "City of Richmond Hill - Online 225 East Beaver Creek Road Richmond Hill, ON "
     "L4B 3P4 Phone: (905) 771-8800 FAX: Email: recreation@richmondhill.ca Your "
-    "Receipt Number is: 3290632.001 Order Summary: Blass sherwin Enrollment in "
+    "Receipt Number is: 3290632.001 Order Summary: Rileyy example Enrollment in "
     "Indoor Baseball (# 151046) Enrollment Effective Date :August 30, 2026 "
     "Meeting Dates: From Sep 26, 2026 to Nov 28, 2026 Each Saturday from 6:30pm "
     "to 7:30pm Except the following dates: Saturday, October 24, 2026 Saturday, "
@@ -37,12 +37,12 @@ ACTIVE_RH_RECEIPT = (
 # (lowercase "enrollment in", abbreviated month) and once as a processed
 # transaction (no "Order Summary:" label, full month name).
 ACTIVE_RH_PENDING = (
-    "Order Summary: bennet sherwin Pending enrollment in Sportball Multi-Sport "
+    "Order Summary: jordan example Pending enrollment in Sportball Multi-Sport "
     "(# 142470) Meeting Dates: From Apr 12, 2026 to May 31, 2026 "
     "Each Sunday from 9:30am to 10:30am Location: Elgin West"
 )
 ACTIVE_RH_PROCESSED = (
-    "Thank you. Your transaction has been processed. bennet sherwin Enrollment in "
+    "Thank you. Your transaction has been processed. jordan example Enrollment in "
     "Sportball Multi-Sport (# 142470) Meeting Dates: From April 12, 2026 to "
     "May 31, 2026 Each Sunday from 9:30am to 10:30am Location: Elgin West"
 )
@@ -50,7 +50,7 @@ ACTIVE_RH_PROCESSED = (
 # --- Provider B: WD SWIM Richmond Inc. --------------------------------------
 
 WD_NEW_ENROLLMENT = (
-    "Dear Vanesa Echeveste Student: Bruce Sherwin Class: Glider2-3 Sun 9:30AM "
+    "Dear Vanesa Echeveste Student: Avery Example Class: Glider2-3 Sun 9:30AM "
     "Lane 5 Startdate: 09/11/2026 Dropdate: Status: wait Schedule: "
     "Sunday: 9:30am-10:00am"
 )
@@ -59,16 +59,16 @@ WD_NEW_ENROLLMENT = (
 WD_TRANSFER = (
     "Dear Vanesa Echeveste, your student was transfered from Glider2-3 Sun "
     "2:15PM Lane 6 to Glider2-3 Sun 12:45PM Lane 2: Old Enrollment: Type: "
-    "Enrollment Student: Blas Sherwin Class: Glider2-3 Sun 2:15PM Lane 6 "
+    "Enrollment Student: Riley Example Class: Glider2-3 Sun 2:15PM Lane 6 "
     "Start Date: 09/06/2026 Drop Date: 09/06/2026 Old Time: Sunday: "
     "2:15pm-2:45pm Status: active New Enrollment: Type: Enrollment Student: "
-    "Blas Sherwin Class: Glider2-3 Sun 12:45PM Lane 2 Start Date: 09/13/2026 "
+    "Riley Example Class: Glider2-3 Sun 12:45PM Lane 2 Start Date: 09/13/2026 "
     "Drop Date: New Time: Sunday: 12:45pm-1:15pm Status: active"
 )
 
 WD_MAKEUP_TOKEN = (  # nosec B105 - email body fixture, "token" here is a class makeup credit
     "Dear Vanesa Echeveste A makeup token from WD SWIM Richmond Inc. was "
-    "recently created. Student: Blas Sherwin Token Type: Excused Absence Token "
+    "recently created. Student: Riley Example Token Type: Excused Absence Token "
     "Expiration: 09/06/2027 For: (NEW)Glider2-3 Sun 2:15PM Lane 6 on 09/06/2026"
 )
 
@@ -94,7 +94,7 @@ class ActiveRhAttributionTests(unittest.TestCase):
     def test_emits_single_event_with_child_and_activity(self):
         events = extract(ACTIVE_RH_RECEIPT)
         self.assertEqual(len(events), 1)
-        self.assertEqual(events[0]["child"], "Blass Sherwin")
+        self.assertEqual(events[0]["child"], "Rileyy Example")
         self.assertEqual(events[0]["subject"], "Indoor Baseball")
 
     def test_preserves_existing_schedule_fields(self):
@@ -109,12 +109,12 @@ class ActiveRhAttributionTests(unittest.TestCase):
 
     def test_pending_registration_keeps_status_word_out_of_name(self):
         event = extract(ACTIVE_RH_PENDING)[0]
-        self.assertEqual(event["child"], "Bennet Sherwin")
+        self.assertEqual(event["child"], "Jordan Example")
         self.assertEqual(event["subject"], "Sportball Multi-Sport")
 
     def test_processed_transaction_variant_parses_without_order_summary(self):
         event = extract(ACTIVE_RH_PROCESSED)[0]
-        self.assertEqual(event["child"], "Bennet Sherwin")
+        self.assertEqual(event["child"], "Jordan Example")
         self.assertEqual(event["subject"], "Sportball Multi-Sport")
 
     def test_pending_and_processed_pair_collapses_to_one_event(self):
@@ -124,8 +124,8 @@ class ActiveRhAttributionTests(unittest.TestCase):
 
     def test_lowercase_registrant_name_is_normalized(self):
         self.assertEqual(
-            extract_child("Order Summary: bruce sherwin Enrollment in Chess (# 1)"),
-            "Bruce Sherwin",
+            extract_child("Order Summary: avery example Enrollment in Chess (# 1)"),
+            "Avery Example",
         )
 
 
@@ -173,7 +173,7 @@ class WdSwimAttributionTests(unittest.TestCase):
     def test_new_enrollment(self):
         events = extract(WD_NEW_ENROLLMENT)
         self.assertEqual(len(events), 1)
-        self.assertEqual(events[0]["child"], "Bruce Sherwin")
+        self.assertEqual(events[0]["child"], "Avery Example")
         self.assertEqual(events[0]["subject"], "Glider2-3")
         self.assertEqual(events[0]["byday"], ["SU"])
         self.assertEqual(events[0]["start_time"], "09:30")
@@ -184,7 +184,7 @@ class WdSwimAttributionTests(unittest.TestCase):
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["start_time"], "12:45")
         self.assertEqual(events[0]["end_time"], "13:15")
-        self.assertEqual(events[0]["child"], "Blas Sherwin")
+        self.assertEqual(events[0]["child"], "Riley Example")
 
     def test_transfer_does_not_emit_the_superseded_slot(self):
         times = {(ev["start_time"], ev["end_time"]) for ev in extract(WD_TRANSFER)}
@@ -200,8 +200,8 @@ class WdSwimAttributionTests(unittest.TestCase):
 
     def test_student_name_stops_before_next_label(self):
         self.assertEqual(
-            extract_child("Student: Bruce Sherwin Class: Glider2-3 Sun 9:30AM"),
-            "Bruce Sherwin",
+            extract_child("Student: Avery Example Class: Glider2-3 Sun 9:30AM"),
+            "Avery Example",
         )
 
 
@@ -218,7 +218,7 @@ class MissingAttributionTests(unittest.TestCase):
     def test_subject_falls_back_to_generic_class_without_an_activity(self):
         # WD Swim shape with a schedule but no "Class:" label to name it.
         body = (
-            "Dear Vanesa Echeveste Student: Bruce Sherwin Startdate: 09/11/2026 "
+            "Dear Vanesa Echeveste Student: Avery Example Startdate: 09/11/2026 "
             "Schedule: Monday: 5:00pm-6:00pm"
         )
         self.assertEqual(extract(body)[0]["subject"], "Class")
@@ -283,8 +283,8 @@ WD_ADULT_CLASS_ANNOUNCEMENT = (
 WD_PAYMENT_RECEIPT = (
     "WD Swim RH 563 Edward Ave Unit 12 Richmond Hill ON L4C9W7 Dear Vanesa "
     "Echeveste , A payment has been processed for your current charges, as of "
-    "04/25/2026: Charge Details Sep 2026 :: Sherwin, Blas :: Glider2-3 Sun "
-    "1:30PM Lane 3 $135.60 Oct 2026 :: Sherwin, Bruce :: Glider1 Sunday 1:30PM "
+    "04/25/2026: Charge Details Sep 2026 :: Example, Riley :: Glider2-3 Sun "
+    "1:30PM Lane 3 $135.60 Oct 2026 :: Example, Avery :: Glider1 Sunday 1:30PM "
     "Lane 2 $135.60 Payment Details AmericanExpress ending with 1002 -- $542.40 "
     "Outstanding Balance: $0.00"
 )
@@ -292,10 +292,10 @@ WD_PAYMENT_RECEIPT = (
 # 19c1b72a15e8884a - per-child skills report; dates like 02/01/2026 parsed as times.
 WD_SKILLS_REPORT = (
     "From: WD SWIM Richmond Inc. Sent: Sunday, February 1, 2026 5:38:17 PM "
-    "Subject: Skills Progress for Blas Check out what Blas has accomplished "
+    "Subject: Skills Progress for Riley Check out what Riley has accomplished "
     "lately! Side Breathing Kicking on Mat/Noodle[A] 02/01/2026 Flutter Kicks "
     "in Streamline Position - 3 meters [U] 02/01/2026 Passed Glider 2.1 Glider "
-    "// Glider 2.1 Sun, 02/01/2026 View Blas's Skill Tree"
+    "// Glider 2.1 Sun, 02/01/2026 View Riley's Skill Tree"
 )
 
 # 19fcd2633b93aba6 - a general news digest that matched only because the scan
@@ -312,7 +312,7 @@ UNRELATED_NEWSLETTER = (
 # one date with no "From ... to ...", and the session runs a legitimate 3 hours.
 ACTIVE_RH_SINGLE_SESSION = (
     "City of Richmond Hill - Online Your Receipt Number is: 1558625.001 "
-    "Order Summary: Blas Sherwin Enrollment in Adventure Series - Adventure Day "
+    "Order Summary: Riley Example Enrollment in Adventure Series - Adventure Day "
     "(# 146425) Enrollment Effective Date :June 10, 2026 Meeting Dates: "
     "Jul 11, 2026 Saturday from 1pm to 4pm Location: Phyllis Rawlinson Park"
 )
@@ -320,7 +320,7 @@ ACTIVE_RH_SINGLE_SESSION = (
 # 19e4c546bdbcfae6 - another real single session, 3h15m long.
 ACTIVE_RH_TOURNAMENT = (
     "City of Richmond Hill - Online Your Receipt Number is: 1549745.001 "
-    "Order Summary: Blas Sherwin Enrollment in Children's Basketball Tournament "
+    "Order Summary: Riley Example Enrollment in Children's Basketball Tournament "
     "& Drills (6-8 yrs. old) (# 147623) Enrollment Effective Date :May 21, 2026 "
     "Meeting Dates: Jun 6, 2026 Saturday from 1:30pm to 4:45pm "
     "Location: Oak Ridges CC - Gym A"
@@ -398,22 +398,22 @@ class ProseNameRejectionTests(unittest.TestCase):
     def test_still_accepts_lowercase_real_name(self):
         # Real names arrive lowercase, so a capitalization test would be wrong.
         self.assertEqual(
-            extract_child("Order Summary: bennet sherwin Pending enrollment in X (# 1)"),
-            "Bennet Sherwin",
+            extract_child("Order Summary: jordan example Pending enrollment in X (# 1)"),
+            "Jordan Example",
         )
 
     def test_still_accepts_vendor_typo_name(self):
         self.assertEqual(
-            extract_child("Order Summary: Blass sherwin Enrollment in Baseball (# 1)"),
-            "Blass Sherwin",
+            extract_child("Order Summary: Rileyy example Enrollment in Baseball (# 1)"),
+            "Rileyy Example",
         )
 
     def test_still_accepts_name_after_sentence_boundary(self):
         self.assertEqual(
             extract_child(
-                "Your transaction has been processed. bennet sherwin Enrollment in X (# 1)"
+                "Your transaction has been processed. jordan example Enrollment in X (# 1)"
             ),
-            "Bennet Sherwin",
+            "Jordan Example",
         )
 
 
@@ -459,7 +459,7 @@ class SingleSessionEnrollmentTests(unittest.TestCase):
     def test_single_session_survives(self):
         events = extract(ACTIVE_RH_SINGLE_SESSION)
         self.assertEqual(len(events), 1)
-        self.assertEqual(events[0]["child"], "Blas Sherwin")
+        self.assertEqual(events[0]["child"], "Riley Example")
         self.assertEqual(events[0]["subject"], "Adventure Series - Adventure Day")
         self.assertEqual(events[0]["start_time"], "13:00")
         self.assertEqual(events[0]["end_time"], "16:00")
@@ -467,7 +467,7 @@ class SingleSessionEnrollmentTests(unittest.TestCase):
     def test_tournament_survives(self):
         events = extract(ACTIVE_RH_TOURNAMENT)
         self.assertEqual(len(events), 1)
-        self.assertEqual(events[0]["child"], "Blas Sherwin")
+        self.assertEqual(events[0]["child"], "Riley Example")
         self.assertEqual(events[0]["subject"], "Children's Basketball Tournament & Drills")
         self.assertEqual(events[0]["start_time"], "13:30")
         self.assertEqual(events[0]["end_time"], "16:45")

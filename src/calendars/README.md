@@ -80,7 +80,7 @@ Key modules:
 - Agentic schema: `./bin/calendar --agentic --agentic-format yaml --agentic-compact`
 - LLM utilities (calendar): `./bin/llm --app calendar agentic --stdout` | `./bin/llm --app calendar domain-map --stdout` | `./bin/llm --app calendar derive-all --out-dir .llm`
 - Suppress reminders: add `--no-reminder` to any create command
-- Apply locations from YAML: `./bin/calendar --profile outlook_personal outlook apply-locations --config out/calendar/blas_current.plan.yaml --all-occurrences` (example path; adjust to your plan file)
+- Apply locations from YAML: `./bin/calendar --profile outlook_personal outlook apply-locations --config out/calendar/current.plan.yaml --all-occurrences` (example path; adjust to your plan file)
 - Turn off reminders in a window: `./bin/calendar --profile outlook_personal outlook reminders-off --calendar "Your Family" --from 2025-01-01 --to 2025-12-31 --all-occurrences`
 
 Appointment Settings (bulk)

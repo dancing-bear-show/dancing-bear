@@ -41,7 +41,7 @@ Honor token budgets from `.llm/AGENTIC_BUDGETS.yaml`.
   ```bash
   ./bin/mail filters plan --config filters.gmail.from_unified.yaml --delete-missing
   ./bin/mail outlook rules.plan --config filters.outlook.from_unified.yaml --move-to-folders
-  ./bin/calendar outlook add-from-config --config config/calendar/your_family_blas.yaml
+  ./bin/calendar outlook add-from-config --config config/calendar/your_family.yaml
   ```
   Outlook and config subcommands are dot-separated (`rules.plan`, `derive.filters`), not
   space-separated.

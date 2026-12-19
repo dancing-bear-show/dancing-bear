@@ -98,7 +98,7 @@ metadata:
 trigger:
   source: manual
   params:
-    profile: ""             # REQUIRED: profile prefix, e.g. "briancorysherwin_general"
+    profile: ""             # REQUIRED: profile prefix, e.g. "patexample_general"
     profile_dir: ""         # REQUIRED: dir holding experience.yaml; must be outside the repo checkout
     since: "90 days ago"    # evidence window; any git --since expression
     evidence_dirs: ""       # optional: comma-separated dirs of notes/brag docs

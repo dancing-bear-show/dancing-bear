@@ -541,7 +541,7 @@ class TestSectionBoundsAgainstUnrecognizedHeadings(unittest.TestCase):
     def _doc(self):
         return _make_helper(
             [
-                ("Brian Cory Sherwin", "Title"),
+                ("Pat Q Example", "Title"),
                 ("Education", "Heading 1"),
                 ("Bachelor of Science, Computer Science at University of Rochester", "Normal"),
                 ("Speaking & Publications", "Heading 1"),

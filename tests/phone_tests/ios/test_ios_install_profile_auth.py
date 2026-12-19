@@ -70,7 +70,7 @@ class TestIosInstallProfileAuth(unittest.TestCase):
         self.credentials = cfg_dir / "credentials.ini"
 
         # Dummy supervision identity .p12 and profile
-        self.p12 = self.tmpdir / "SHERWIN.p12"
+        self.p12 = self.tmpdir / "SUPERVISION.p12"
         self.p12.write_bytes(b"dummy p12")
         self.profile = self.tmpdir / "test.mobileconfig"
         self.profile.write_text("profile", encoding="utf-8")
