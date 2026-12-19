@@ -151,7 +151,7 @@ class TestTokenlessRequeueVerifiesUnderLock(unittest.TestCase, QueueRootIsolatio
 
         with (
             patch("worker.queue_transitions.start_processing", side_effect=_start_empty_token),
-            self.assertLogs("worker.job_runtime", "WARNING"),
+            self.assertLogs("worker.job_processing", "WARNING"),
             patch(
                 "worker.queue_transitions.requeue_processing", side_effect=qt.requeue_processing
             ) as spy,

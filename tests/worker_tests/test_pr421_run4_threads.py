@@ -68,7 +68,7 @@ class TestProcessOneMissingClaimToken(unittest.TestCase, QueueRootIsolationMixin
             ran.append(str(job_data.get("id")))
             return True, "ok"
 
-        self.stack.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"fast": _record}))
+        self.stack.enter_context(patch.dict("worker.job_processing.HANDLERS", {"fast": _record}))
         enqueue(Job(id="tok-ok", type="fast", payload={}), root=self.root)
 
         runner = _make_runner(self.root, max_per_tick=1)
@@ -92,7 +92,7 @@ class TestProcessOneMissingClaimToken(unittest.TestCase, QueueRootIsolationMixin
             ran.append(str(job_data.get("id")))
             return True, "ok"
 
-        self.stack.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"fast": _record}))
+        self.stack.enter_context(patch.dict("worker.job_processing.HANDLERS", {"fast": _record}))
         enqueue(Job(id="tok-none", type="fast", payload={}, attempts=1), root=self.root)
 
         # Simulate a metadata-write failure: start_processing returns the path
@@ -112,7 +112,7 @@ class TestProcessOneMissingClaimToken(unittest.TestCase, QueueRootIsolationMixin
 
         with (
             patch("worker.queue_transitions.start_processing", side_effect=_start_empty_token),
-            self.assertLogs("worker.job_runtime", "WARNING"),
+            self.assertLogs("worker.job_processing", "WARNING"),
         ):
             runner = _make_runner(self.root, max_per_tick=1)
             result = runner.run_once()

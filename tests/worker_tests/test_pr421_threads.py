@@ -74,7 +74,7 @@ class TestShutdownClaimRace(unittest.TestCase, QueueRootIsolationMixin):
         self.setup_queue_root()
         self.join_new_threads_before_restore()
         base = _patch_queue_root(self.root)
-        base.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"fast": _cheap_handler}))
+        base.enter_context(patch.dict("worker.job_processing.HANDLERS", {"fast": _cheap_handler}))
         self.addCleanup(base.close)
         self.addCleanup(self._join_new_threads)
         self._threads_before = set(threading.enumerate())
@@ -161,7 +161,7 @@ class TestDrainRequeuesOnlyConfirmedClaims(unittest.TestCase, QueueRootIsolation
 
         self.contested = _ContestedStart(self.root, "theirs")
         base = _patch_queue_root(self.root)
-        base.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"slow": _gated}))
+        base.enter_context(patch.dict("worker.job_processing.HANDLERS", {"slow": _gated}))
         base.enter_context(
             patch("worker.queue_transitions.start_processing", side_effect=self.contested)
         )
@@ -455,11 +455,11 @@ class TestStopHandlersInstalledBeforeRecovery(unittest.TestCase, QueueRootIsolat
         Post-fix: handlers are first, so a signal during recovery sets
         stop_event rather than terminating via the default handler.
         """
-        from worker import job_runtime as jr
+        from worker import daemon_support as ds
 
         call_order: list[str] = []
 
-        original_install = jr._install_stop_handlers
+        original_install = ds._install_stop_handlers
 
         def _recording_install(stop: threading.Event) -> dict:
             call_order.append("install_handlers")
@@ -474,7 +474,7 @@ class TestStopHandlersInstalledBeforeRecovery(unittest.TestCase, QueueRootIsolat
         runner.stop_event.set()
 
         with (
-            patch("worker.job_runtime._install_stop_handlers", side_effect=_recording_install),
+            patch("worker.daemon_support._install_stop_handlers", side_effect=_recording_install),
             patch(
                 "worker.queue_transitions.recover_staged_requeues", side_effect=_recording_recover
             ),

@@ -1322,7 +1322,7 @@ class QwenThresholdInvariantTests(QwenHandlerCase):
         )
 
     def test_effective_request_timeout_never_reaches_the_stale_ceiling(self) -> None:
-        """job_runtime copies a daemon --job-timeout into payload["timeout"];
+        """job_processing copies a daemon --job-timeout into payload["timeout"];
         the timeout actually sent to Ollama must stay below the stale ceiling
         whatever that value is, while a smaller one is still honoured."""
         default = qwen_prompting._derived_timeout(8192)

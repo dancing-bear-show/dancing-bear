@@ -81,7 +81,7 @@ class TestPruneLiveThreadsRequeuesDeadRecords(unittest.TestCase, QueueRootIsolat
         self.join_new_threads_before_restore()
         base = _patch_queue_root(self.root)
         base.enter_context(
-            patch.dict("worker.job_runtime.HANDLERS", {"fast": lambda _d: (True, "ok")})
+            patch.dict("worker.job_processing.HANDLERS", {"fast": lambda _d: (True, "ok")})
         )
         self.addCleanup(base.close)
 
@@ -194,7 +194,7 @@ class TestStartProcessingReturnsTokenAtomically(unittest.TestCase, QueueRootIsol
             return result
 
         with (
-            patch.dict("worker.job_runtime.HANDLERS", {"fast": _record}),
+            patch.dict("worker.job_processing.HANDLERS", {"fast": _record}),
             patch("worker.queue_transitions.start_processing", side_effect=_start_empty_token),
             self.assertLogs("worker.job_runtime", "WARNING"),
         ):
@@ -250,7 +250,7 @@ class TestDrainContinuesAfterRequeueError(unittest.TestCase, QueueRootIsolationM
             return True, "ok"
 
         base = _patch_queue_root(self.root)
-        base.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"slow": _slow}))
+        base.enter_context(patch.dict("worker.job_processing.HANDLERS", {"slow": _slow}))
         self.addCleanup(base.close)
 
         runner = _make_runner(self.root, max_per_tick=2)
@@ -285,7 +285,7 @@ class TestDrainContinuesAfterRequeueError(unittest.TestCase, QueueRootIsolationM
             return True, "ok"
 
         base = _patch_queue_root(self.root)
-        base.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"slow": _slow}))
+        base.enter_context(patch.dict("worker.job_processing.HANDLERS", {"slow": _slow}))
         self.addCleanup(base.close)
 
         runner = _make_runner(self.root, max_per_tick=2)
@@ -351,7 +351,7 @@ class TestDrainRespectsDeadlineViaLockTimeout(unittest.TestCase, QueueRootIsolat
             return True, "ok"
 
         base = _patch_queue_root(self.root)
-        base.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"slow": _slow}))
+        base.enter_context(patch.dict("worker.job_processing.HANDLERS", {"slow": _slow}))
         self.addCleanup(base.close)
 
         runner = _make_runner(self.root, max_per_tick=1)
@@ -383,7 +383,7 @@ class TestDrainRespectsDeadlineViaLockTimeout(unittest.TestCase, QueueRootIsolat
             return True, "ok"
 
         base = _patch_queue_root(self.root)
-        base.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"slow": _slow}))
+        base.enter_context(patch.dict("worker.job_processing.HANDLERS", {"slow": _slow}))
         self.addCleanup(base.close)
 
         runner = _make_runner(self.root, max_per_tick=1)

@@ -102,7 +102,7 @@ class _RuntimeTestBase(unittest.TestCase, QueueRootIsolationMixin):
                 t.join(timeout=10)
 
     def _handlers(self, mapping: dict) -> None:
-        self.stack.enter_context(patch.dict("worker.job_runtime.HANDLERS", mapping))
+        self.stack.enter_context(patch.dict("worker.job_processing.HANDLERS", mapping))
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +126,7 @@ class TestProcessOneRequeueIOError(_RuntimeTestBase):
         with (
             patch.object(qt, "start_processing", return_value=(fake_proc, "")),
             patch.object(qt, "requeue_processing", side_effect=OSError("disk full")),
-            self.assertLogs("worker.job_runtime", "ERROR"),
+            self.assertLogs("worker.daemon_support", "ERROR"),
         ):
             result = runner.processor.process_one(
                 self.root / "pending" / "io1.json",
@@ -167,7 +167,7 @@ class TestStartBatchTokenlessRequeueIOError(_RuntimeTestBase):
         with (
             patch.object(qt, "start_processing", side_effect=_fake_claim(fake_proc, "")),
             patch.object(qt, "requeue_processing", side_effect=OSError("disk full")),
-            self.assertLogs("worker.job_runtime", "ERROR"),
+            self.assertLogs("worker.daemon_support", "ERROR"),
         ):
             # tick() calls _start_batch; must not raise even when requeue fails
             result = runner.tick()

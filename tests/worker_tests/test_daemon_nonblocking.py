@@ -42,7 +42,8 @@ def _make_runner(root: Path, **config_kwargs: Any):
 
     from worker import queue_ops as q
     from worker._helpers import WORKER_STATE_DIR_ENV
-    from worker.job_runtime import DaemonRunner, JobProcessor, WorkerConfig
+    from worker.job_processing import JobProcessor, WorkerConfig
+    from worker.job_runtime import DaemonRunner
 
     q.QUEUE_ROOT = root
     # Also redirect the env var so any helper that resolves the state dir
@@ -67,7 +68,7 @@ def _patch_queue_root(job_root: Path) -> ExitStack:
     stack = ExitStack()
     # process_one logs every outcome to the real worker perf log
     # (<state dir>/logs/perf-worker-*.jsonl); keep that off disk.
-    stack.enter_context(patch("worker.job_runtime.log_perf_jsonl"))
+    stack.enter_context(patch("worker.job_processing.log_perf_jsonl"))
     stack.enter_context(
         patch(
             "worker.queue_maintenance.reap_stale_processing_jobs",
@@ -212,7 +213,7 @@ class TestDaemonNonblockingTick(unittest.TestCase, QueueRootIsolationMixin):
         base = _patch_queue_root(self.root)
         base.enter_context(
             patch.dict(
-                "worker.job_runtime.HANDLERS", {"slow": _cheap_handler, "cheap": _cheap_handler}
+                "worker.job_processing.HANDLERS", {"slow": _cheap_handler, "cheap": _cheap_handler}
             )
         )
         self.addCleanup(base.close)
@@ -238,7 +239,9 @@ class TestDaemonNonblockingTick(unittest.TestCase, QueueRootIsolationMixin):
         with (
             _patch_queue_root(self.root),
             patch.dict(
-                "worker.job_runtime.HANDLERS", {"slow": slow, "cheap": _cheap_handler}, clear=False
+                "worker.job_processing.HANDLERS",
+                {"slow": slow, "cheap": _cheap_handler},
+                clear=False,
             ),
         ):
             started1 = runner.tick()
@@ -283,7 +286,7 @@ class TestDaemonNonblockingTick(unittest.TestCase, QueueRootIsolationMixin):
         with (
             _patch_queue_root(self.root),
             _hold_claimed_threads(runner, gate) as held,
-            patch.dict("worker.job_runtime.HANDLERS", {"cheap": handler}, clear=False),
+            patch.dict("worker.job_processing.HANDLERS", {"cheap": handler}, clear=False),
         ):
             started1 = runner.tick()
             self.assertEqual(started1, 2, "max_inflight=2 must cap the first tick at 2")
@@ -314,7 +317,7 @@ class TestDaemonNonblockingTick(unittest.TestCase, QueueRootIsolationMixin):
         with (
             _patch_queue_root(self.root),
             _hold_claimed_threads(runner, gate) as held,
-            patch.dict("worker.job_runtime.HANDLERS", {"cheap": handler}, clear=False),
+            patch.dict("worker.job_processing.HANDLERS", {"cheap": handler}, clear=False),
         ):
             self.assertEqual(runner.tick(), 1)
             self.assertTrue(_wait_for(lambda: held.waiting == 1, timeout=5))
@@ -342,7 +345,7 @@ class TestDaemonNonblockingTick(unittest.TestCase, QueueRootIsolationMixin):
 
         with (
             _patch_queue_root(self.root),
-            patch.dict("worker.job_runtime.HANDLERS", {"slow": slow}, clear=False),
+            patch.dict("worker.job_processing.HANDLERS", {"slow": slow}, clear=False),
         ):
             started1 = runner.tick()
             self.assertEqual(started1, 2, "max_per_tick=2 must cap an unbounded tick at 2")
@@ -380,7 +383,9 @@ class TestDaemonNonblockingTick(unittest.TestCase, QueueRootIsolationMixin):
         with (
             _patch_queue_root(self.root),
             patch.dict(
-                "worker.job_runtime.HANDLERS", {"slow": slow, "cheap": _cheap_handler}, clear=False
+                "worker.job_processing.HANDLERS",
+                {"slow": slow, "cheap": _cheap_handler},
+                clear=False,
             ),
         ):
             caller = threading.Thread(target=lambda: results.append(runner.run_once()), daemon=True)
@@ -446,7 +451,9 @@ class TestDaemonNonblockingTick(unittest.TestCase, QueueRootIsolationMixin):
         with (
             _patch_queue_root(self.root),
             patch.dict(
-                "worker.job_runtime.HANDLERS", {"slow": slow, "cheap": _cheap_handler}, clear=False
+                "worker.job_processing.HANDLERS",
+                {"slow": slow, "cheap": _cheap_handler},
+                clear=False,
             ),
         ):
             enqueue(Job(id="claimed", type="slow", payload={}), root=self.root)
@@ -481,12 +488,12 @@ class TestDaemonNonblockingTick(unittest.TestCase, QueueRootIsolationMixin):
 
         with (
             _patch_queue_root(self.root),
-            patch.dict("worker.job_runtime.HANDLERS", {"slow": slow}, clear=False),
+            patch.dict("worker.job_processing.HANDLERS", {"slow": slow}, clear=False),
         ):
             self.assertEqual(runner.tick(), 1)
             self.assertTrue(slow.started.wait(timeout=5))
             with patch(
-                "worker.job_runtime._processing_stems", side_effect=OSError("queue unreadable")
+                "worker.daemon_support._processing_stems", side_effect=OSError("queue unreadable")
             ):
                 allowed = runner._calculate_allowed_jobs()
             gate.set()
@@ -504,7 +511,7 @@ class TestDaemonNonblockingTick(unittest.TestCase, QueueRootIsolationMixin):
 
         with (
             _patch_queue_root(self.root),
-            patch.dict("worker.job_runtime.HANDLERS", {"cheap": _cheap_handler}, clear=False),
+            patch.dict("worker.job_processing.HANDLERS", {"cheap": _cheap_handler}, clear=False),
         ):
             started1 = runner.tick()
             self.assertEqual(started1, 1)
@@ -550,7 +557,7 @@ class TestDaemonNonblockingTick(unittest.TestCase, QueueRootIsolationMixin):
                 self._register_live_thread(runner, "fin")
                 # processing/ on disk stays empty: the job's file is gone by
                 # the time any later read of the directory would run.
-                with patch("worker.job_runtime._processing_stems", return_value=set(listing)):
+                with patch("worker.daemon_support._processing_stems", return_value=set(listing)):
                     allowed = runner._calculate_allowed_jobs()
                 self.assertEqual(allowed, expected)
                 self.assertLessEqual(allowed, cap)
@@ -569,7 +576,9 @@ class TestDaemonNonblockingTick(unittest.TestCase, QueueRootIsolationMixin):
 
         with (
             _patch_queue_root(self.root),
-            patch.dict("worker.job_runtime.HANDLERS", {"slow": slow, "cheap": cheap}, clear=False),
+            patch.dict(
+                "worker.job_processing.HANDLERS", {"slow": slow, "cheap": cheap}, clear=False
+            ),
         ):
             self.assertEqual(runner.tick(), 1)
             self.assertTrue(slow.started.wait(timeout=5), "long job never started")

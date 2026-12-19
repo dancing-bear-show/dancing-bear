@@ -69,7 +69,7 @@ class TestMissingClaimTokenAbandonsClaim(unittest.TestCase, QueueRootIsolationMi
         self.join_new_threads_before_restore()
         base = _patch_queue_root(self.root)
         base.enter_context(
-            patch.dict("worker.job_runtime.HANDLERS", {"fast": lambda _d: (True, "ok")})
+            patch.dict("worker.job_processing.HANDLERS", {"fast": lambda _d: (True, "ok")})
         )
         self.addCleanup(base.close)
 
@@ -148,7 +148,7 @@ class TestDrainSkipsRequeueOnTokenMismatch(unittest.TestCase, QueueRootIsolation
             return True, "ok"
 
         base = _patch_queue_root(self.root)
-        base.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"slow": _gated}))
+        base.enter_context(patch.dict("worker.job_processing.HANDLERS", {"slow": _gated}))
         self.addCleanup(base.close)
         self.addCleanup(self.gate.set)
         self._threads_before = set(threading.enumerate())

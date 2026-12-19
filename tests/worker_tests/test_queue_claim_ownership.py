@@ -91,7 +91,7 @@ class _RuntimeTestBase(unittest.TestCase, QueueRootIsolationMixin):
     def _handlers(
         self, mapping: dict[str, Callable[[dict[str, object]], tuple[bool, object]]]
     ) -> None:
-        self.stack.enter_context(patch.dict("worker.job_runtime.HANDLERS", mapping))
+        self.stack.enter_context(patch.dict("worker.job_processing.HANDLERS", mapping))
 
 
 # ---------------------------------------------------------------------------

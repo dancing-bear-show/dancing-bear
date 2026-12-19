@@ -170,7 +170,7 @@ class TestReapLoopsSkipMalformedRecords(_Base):
         self.assertIn("bad.json", _names(self.paths["processing"]))
 
     def test_daemon_reaper(self) -> None:
-        from worker.job_runtime import _reap_stale_unowned
+        from worker.daemon_support import _reap_stale_unowned
 
         self._plant_malformed_and_stale()
         with self.assertLogs("worker.queue_maintenance", "WARNING"):
@@ -207,7 +207,7 @@ class TestStartupRecoveryIsIsolated(_Base):
         runner = _make_runner(self.root, max_per_tick=0)
         with (
             patch.object(qt, "recover_staged_requeues", side_effect=OSError("lock dir unreadable")),
-            self.assertLogs("worker.job_runtime", "ERROR") as logs,
+            self.assertLogs("worker.daemon_support", "ERROR") as logs,
         ):
             self.assertEqual(runner.run_once(), 0)
         self.assertEqual(_names(self.paths["pending"]), ["m1.json"])
@@ -228,7 +228,7 @@ class TestStartupRecoveryIsIsolated(_Base):
             patch.object(qs, "recover_shutdown_timeout_markers", side_effect=OSError("boom")),
             patch.object(jr.DaemonRunner, "drain_live_threads", _drain),
             patch("worker.job_runtime.os.chdir"),
-            self.assertLogs("worker.job_runtime", "ERROR"),
+            self.assertLogs("worker.daemon_support", "ERROR"),
         ):
             self.assertEqual(runner.run_daemon(), 0)
         self.assertTrue(drained.is_set())
@@ -284,7 +284,7 @@ class TestUnrunClaimPolicy(_Base):
         with (
             patch.object(qt, "start_processing", return_value=(proc, "")),
             patch.object(qt, "requeue_processing", side_effect=OSError("disk full")),
-            self.assertLogs("worker.job_runtime", "ERROR") as logs,
+            self.assertLogs("worker.daemon_support", "ERROR") as logs,
         ):
             self.assertEqual(runner.processor.process_one(proc, {"id": "t1"}), 0)
         self.assertTrue(any("t1" in line for line in logs.output))
@@ -296,7 +296,7 @@ class TestUnrunClaimPolicy(_Base):
         with (
             patch.object(qt, "start_processing", return_value=(proc, "")),
             patch.object(qt, "requeue_processing", side_effect=OSError("disk full")),
-            self.assertLogs("worker.job_runtime", "ERROR"),
+            self.assertLogs("worker.daemon_support", "ERROR"),
         ):
             runner._start_batch([(proc, {"id": "t2"})])
         self.assertIn("t2", runner._live_threads, "the failed claim is not tracked")
@@ -388,11 +388,11 @@ class TestDrainProbesEveryClaimWithinTheDeadline(_Base):
 
     def test_stalled_marker_write_does_not_extend_the_lock_wait(self) -> None:
         """The lock budget is measured after the marker write, not before it."""
-        from worker import job_runtime as jr
+        from worker import daemon_support as ds
 
         runner = _make_runner(self.root)
         self._dead_thread_claim(runner, "slowfs1")
-        real_write = jr._write_shutdown_timeout_marker
+        real_write = ds._write_shutdown_timeout_marker
         budgets: list[float | None] = []
 
         def _slow_write(job_id: str, token: str | None, root: Path, **kw: Any) -> None:
@@ -404,7 +404,7 @@ class TestDrainProbesEveryClaimWithinTheDeadline(_Base):
             return _REAL_REQUEUE(job_id, **kw)
 
         with (
-            patch.object(jr, "_write_shutdown_timeout_marker", side_effect=_slow_write),
+            patch.object(ds, "_write_shutdown_timeout_marker", side_effect=_slow_write),
             patch.object(qt, "requeue_processing", side_effect=_capture),
         ):
             runner._drain_one_stem(

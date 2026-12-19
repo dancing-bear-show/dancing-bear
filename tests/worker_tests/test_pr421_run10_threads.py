@@ -19,7 +19,8 @@ from typing import Any
 
 from tests.worker_tests.helpers import QueueRootIsolationMixin
 from worker import queue_transitions as qt
-from worker.job_runtime import DaemonRunner, JobProcessor, WorkerConfig
+from worker.job_processing import JobProcessor, WorkerConfig
+from worker.job_runtime import DaemonRunner
 from worker.queue_ops import Job, enqueue
 
 

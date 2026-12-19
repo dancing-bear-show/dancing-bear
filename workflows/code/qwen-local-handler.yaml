@@ -8,7 +8,7 @@ description: >
   queue is NOT replaced. worker/handlers.py's REGISTRY is already the seam for
   a new job type — a qwen handler registered there inherits priority ordering,
   not_before scheduling, attempts/backoff, the deferred-/terminal- outcome
-  protocol (worker/job_runtime.py), max_inflight clamping, stale-job reaping,
+  protocol (worker/job_processing.py), max_inflight clamping, stale-job reaping,
   and the whole `worker list/status/show/retry/purge` CLI for free. A message
   broker (beanstalkd et al.) was considered and rejected: it adds a third
   daemon, a dependency against a dependency-light repo, a rewrite of
@@ -37,7 +37,7 @@ description: >
       therefore never fires: the premise does not reproduce.
     - The real ceiling is job_runtime.py's `_join_with_timeout`, an in-process
       thread join on `_effective_job_timeout` that NO heartbeat write can
-      extend, plus the per-job `timeout_sec` that job_runtime injects into the
+      extend, plus the per-job `timeout_sec` that job_processing injects into the
       handler's own payload as `timeout`.
 
   So the survey stage records BOTH paths and the design stage must state which
@@ -437,7 +437,7 @@ stages:
            (bool, object) return contract, how REGISTRY is populated, and how
            ShellJobProcessor wraps SafeProcessor. Note the nosec comment
            convention on subprocess calls.
-        2. src/worker/job_runtime.py — the outcome dispatch in _handle_outcome.
+        2. src/worker/job_processing.py — the outcome dispatch in _handle_outcome.
            Record verbatim how a result string prefixed "deferred-" and
            "terminal-" is treated differently from a plain failure, and where
            attempts/max_attempts are read. This is the retry protocol the new
@@ -872,7 +872,7 @@ stages:
       5b2. DEFERRAL BOUND — required by every guard that returns a
          "deferred-" outcome (5b busy, 5c low-memory, 5g low-disk).
 
-         THE PROBLEM, verified in source: job_runtime's `_handle_outcome`
+         THE PROBLEM, verified in source: job_processing's `_handle_outcome`
          routes any "deferred-" prefix to `q.retry(..., count_attempt=False)`,
          which moves the job back to pending/ with `attempts` unchanged,
          inside the same transition. That is deliberate and correct — waiting on a
@@ -1078,7 +1078,7 @@ stages:
              core.paths.output_dir(), outside the checkout, and
              validate-config verifies that. Say so here.
 
-         (3) One persistence path the handler does NOT control: job_runtime's
+         (3) One persistence path the handler does NOT control: job_processing's
              SafeProcessor path writes `envelope.diagnostics["message"]`
              straight into the job record with no masking. A traceback raised
              from inside prompt assembly can therefore carry a fragment of
@@ -1288,7 +1288,7 @@ stages:
           "deferral_bound": {"mechanism": "derived-wallclock|side-channel-file|queue-field", "where_persisted": "<the exact file/field the retry path actually writes>", "verified_against": "<how you proved it survives queue_transitions.retry reloading from disk>", "ceiling": N, "ceiling_unit": "count|minutes", "on_exceeded": "terminal-deferral-limit", "reasons_counted_separately": true, "cleanup": "<required for side-channel: when the entry is removed>"},
           "input_confinement": {"allowlist_dirs": ["..."], "denylist": ["..."], "resolution": "realpath+symlink", "check_before_open": true, "toctou": "closed-via-fd|accepted-with-rationale", "max_file_bytes": N, "on_violation": "terminal-path-not-allowed", "logs_contents": false},
           "patch_caps": {"max_files": N, "max_lines": N, "denied_prefixes": ["..."], "on_breach": "terminal-patch-too-broad", "records_size_always": true},
-          "redaction": {"helper": "core.secrets.mask_text", "applies_to": ["..."], "prompt_never_persisted": true, "contents_reach_disk_only_in": ["the patch artifact", "the masked model response kept on failure: output_dir('qwen')/responses/<job_id>.txt, capped at 256 KiB, file 0600, dir 0700"], "patch_dir_outside_checkout": true, "exception_boundary": "handler catches and returns a masked content-free string; job_runtime's envelope.diagnostics path is NOT masked", "known_limit": "pattern-based; no novel secret formats"},
+          "redaction": {"helper": "core.secrets.mask_text", "applies_to": ["..."], "prompt_never_persisted": true, "contents_reach_disk_only_in": ["the patch artifact", "the masked model response kept on failure: output_dir('qwen')/responses/<job_id>.txt, capped at 256 KiB, file 0600, dir 0700"], "patch_dir_outside_checkout": true, "exception_boundary": "handler catches and returns a masked content-free string; job_processing's envelope.diagnostics path is NOT masked", "known_limit": "pattern-based; no novel secret formats"},
           "disk_guard": {"path": "...", "min_free_gb": N, "on_insufficient": "deferred-low-disk", "unavailable_fallback": "no-op with warning"},
           "admission": {"max_lane_depth": N, "counts": "pending+processing for this type only", "enforced_at": "handler-side|operator-limit|follow-up", "on_exceeded": "terminal-lane-over-capacity" | null, "stops_the_enqueue": false, "other_types_unconstrained": true},
           "model_pinning": {"digest_source": "...", "recorded_at": "install", "on_mismatch": "record and surface, do not fail"},
@@ -1515,7 +1515,7 @@ stages:
           exceptions at the handler boundary and return your own masked,
           content-free failure string. An exception that escapes into
           SafeProcessor's envelope is written to the job record by
-          job_runtime with NO masking, so a traceback raised during prompt
+          job_processing with NO masking, so a traceback raised during prompt
           assembly could carry file content to disk.
         - PATCH CAPS, per contract.json's "patch_caps". Parse the edit
           blocks' target paths yourself and check them against the denied
@@ -1927,7 +1927,7 @@ stages:
           message embeds file content, and assert the handler returns its own
           masked, content-free string rather than letting it propagate. A
           test that only checks the job failed would pass while the content
-          reached the job record through job_runtime's unmasked diagnostics
+          reached the job record through job_processing's unmasked diagnostics
           path.
         - DEFERRAL BOUND — test the PERSISTENCE first, because that is where
           the first design failed. Drive the counter through a REAL retry

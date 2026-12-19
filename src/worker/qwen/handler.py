@@ -250,11 +250,11 @@ def handle_qwen_patch(job: dict[str, object]) -> tuple[bool, object]:  # noqa - 
     Never raises: the whole body runs inside one outer exception boundary
     that returns a masked, content-free string rather than letting a
     traceback (which could carry file content raised during prompt assembly)
-    reach job_runtime's unmasked error path.
+    reach job_processing's unmasked error path.
 
     The boundary is also the single exit every outcome passes through, so
     three rules are applied here once rather than at each return site: every
-    failure string is masked (job_runtime writes it to last_error verbatim);
+    failure string is masked (job_processing writes it to last_error verbatim);
     the deferral side-channel file is deleted on success and on every
     terminal-* exit (contract.deferral_bound.cleanup); and exactly one span
     plus metrics are emitted for every outcome - guard exits, deferrals and

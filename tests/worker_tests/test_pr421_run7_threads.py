@@ -278,7 +278,7 @@ class TestMarkerParserValidatesToken(_Base):
 
 class TestDeferredRetryIsAtomic(_Base):
     def test_rival_generation_attempts_are_not_reset(self) -> None:
-        from worker.job_runtime import JobContext, OutcomeContext, WorkerConfig, _handle_outcome
+        from worker.job_processing import JobContext, OutcomeContext, WorkerConfig, _handle_outcome
 
         proc, token = self._claimed("def1")
         pending = self.root / "pending" / "def1.json"
