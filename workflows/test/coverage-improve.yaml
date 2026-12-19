@@ -81,7 +81,8 @@ stages:
 
         If that report fails, write a stub with the reason:
           { "files": {}, "totals": {}, "note": "coverage report failed: <first error line>" }
-        Record the note in this stage's result data so the gap is visible.
+        Record the note in this stage's result data as "coverage_note" so the
+        gap is visible.
 
       Step 4 — build domain work list from Phase 1 report:
         Read coverage-report.json[].domains.

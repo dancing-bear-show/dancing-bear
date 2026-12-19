@@ -62,7 +62,8 @@ stages:
         If that report fails, write an empty coverage.json stub with the reason:
           { "files": {}, "totals": {}, "note": "coverage report failed: <first error line>" }
         and continue — domain-scan agents will note files as "coverage unknown".
-        Record the note in this stage's result data so the gap is visible.
+        Record the note in this stage's result data as "coverage_note" so the
+        gap is visible; consolidate quotes it in the report.
 
       Step 3 — collect git log for context:
         git log --oneline -20 > {workspace}/analysis/git-log.txt
@@ -236,7 +237,11 @@ stages:
           - Functions missing sad-path only (count)
           - Functions missing both (count)
           - Overall weighted-average coverage (sum of covered_lines / sum of total_lines
-            if available; else average of per-file coverage_pct values)
+            if available; else average of per-file coverage_pct values, skipping
+            nulls)
+        Also read {workspace}/analysis/coverage.json. If it has a "note", the
+        baseline is a stub: report overall coverage as "unknown" with that note
+        quoted, never as an average of null values or as 0%.
 
       Step 2 — write {workspace}/reports/coverage-report.md:
 
@@ -246,7 +251,7 @@ stages:
         ## Executive Summary
         - Domains analysed: N
         - Source files analysed: N
-        - Overall coverage: X%
+        - Overall coverage: X% (or "unknown: <note>" when coverage.json is a stub)
         - Files in HIGH priority tier: N (< 50% or has missing_both gaps)
         - Files in MEDIUM priority tier: N
         - Files in LOW priority tier: N
