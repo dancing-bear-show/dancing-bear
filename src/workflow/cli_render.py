@@ -15,9 +15,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from core.cli_errors import CLIError, ExitCode
-from core.cli_output import emit_rows
+from core.cli_output import emit_rows, normalize_for_output
 from core.fileutil import atomic_write_json, atomic_write_text
 from workflow.cli_dispatch import _load_manifest
+from workflow.cli_dispatch_inspect import _stage_names_from_plan
 from workflow.cli_lifecycle import _workspace_or_none
 from workflow.dispatch import build_dispatch_instruction
 from workflow.models import ResolvedStage
@@ -55,6 +56,29 @@ def _select_stages(resolved: dict[str, ResolvedStage], wanted: list[str]) -> lis
     return sorted(chosen, key=lambda st: st.index)
 
 
+def _check_plan_matches(workspace: Path, resolved: dict[str, ResolvedStage]) -> None:
+    """Raise CLIError if the recompiled stages differ from the workspace plan.json.
+
+    The compiler assigns ``index`` by flattening the parallel groups in order, and
+    plan.json stores those same groups, so the flattened plan order must equal the
+    recompiled stages sorted by index.  Comparing ordered lists therefore catches
+    add, remove, rename and reorder (an index change that renames dispatch files).
+
+    A missing or unreadable plan.json skips the check: init-workspace always
+    writes one, but workspaces created before that may not have it.
+    """
+    planned = _stage_names_from_plan(workspace)
+    if not planned:
+        return
+    current = [st.spec.name for st in sorted(resolved.values(), key=lambda st: st.index)]
+    if planned != current:
+        raise CLIError(
+            f"Workflow YAML changed since init-workspace: plan.json stages {planned} "
+            f"!= recompiled stages {current}",
+            ExitCode.ERROR,
+        )
+
+
 def _write_stage(stage: ResolvedStage, workflow_name: str, workspace: Path) -> RenderedStage:
     """Write one stage's dispatch .json and .prompt.md files."""
     instruction = build_dispatch_instruction(stage, workflow_name, workspace)
@@ -64,7 +88,7 @@ def _write_stage(stage: ResolvedStage, workflow_name: str, workspace: Path) -> R
     json_path = out_dir / f"{stem}.json"
     prompt_path = out_dir / f"{stem}.prompt.md"
     prompt = str(instruction["prompt"])
-    atomic_write_json(json_path, instruction)
+    atomic_write_json(json_path, normalize_for_output(instruction))
     atomic_write_text(prompt_path, prompt)
     return RenderedStage(
         stage=stage.spec.name,
@@ -81,6 +105,7 @@ def _cmd_render_dispatch(args: argparse.Namespace) -> int:
     workspace = _workspace_or_none(args.workspace_dir)
     if workspace is None:
         return ExitCode.ERROR
+    workspace = workspace.resolve()
     try:
         manifest_data = _read_manifest_json(workspace)
         yaml_path = str(manifest_data.get("yaml_path") or "")
@@ -91,6 +116,7 @@ def _cmd_render_dispatch(args: argparse.Namespace) -> int:
             yaml_path,
             trigger_params=params if isinstance(params, dict) and params else None,
         )
+        _check_plan_matches(workspace, manifest.resolved_stages)
         stages = _select_stages(manifest.resolved_stages, args.stage or [])
     except CLIError as exc:
         print(f"Error: {exc}", file=sys.stderr)
@@ -102,6 +128,7 @@ def _cmd_render_dispatch(args: argparse.Namespace) -> int:
                 "stage": r.stage,
                 "index": r.index,
                 "agent_type": r.agent_type,
+                "prompt_chars": r.prompt_chars,
                 "json_path": str(r.json_path),
                 "prompt_path": str(r.prompt_path),
             }

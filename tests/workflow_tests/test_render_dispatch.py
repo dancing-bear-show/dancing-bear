@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -69,9 +70,55 @@ class RenderDispatchTests(unittest.TestCase):
         rows = json.loads(out)
         self.assertEqual(sorted(r["stage"] for r in rows), sorted(_STAGES))
         for row in rows:
-            self.assertEqual(set(row), {"stage", "index", "agent_type", "json_path", "prompt_path"})
+            self.assertEqual(
+                set(row),
+                {"stage", "index", "agent_type", "prompt_chars", "json_path", "prompt_path"},
+            )
+            self.assertGreater(row["prompt_chars"], 0)
+            self.assertTrue(Path(row["json_path"]).is_absolute())
             self.assertTrue(Path(row["json_path"]).is_file())
             self.assertTrue(Path(row["prompt_path"]).is_file())
+
+    def test_relative_workspace_yields_absolute_paths(self) -> None:
+        rel = os.path.relpath(self.ws)
+        self.assertFalse(Path(rel).is_absolute())
+        code, out, err = _run("render-dispatch", rel, "--format", "json")
+        self.assertEqual(code, 0, err)
+        for row in json.loads(out):
+            self.assertTrue(Path(row["json_path"]).is_absolute())
+            self.assertTrue(Path(row["prompt_path"]).is_absolute())
+
+    def test_plan_drift_exits_1_and_writes_nothing(self) -> None:
+        plan_path = self.ws / "plan.json"
+        plan = json.loads(plan_path.read_text())
+        plan["parallel_groups"].append({"group": 99, "stages": ["old-stage"], "parallelism": 1})
+        plan_path.write_text(json.dumps(plan))
+        before = _tree(self.ws)
+        code, _, err = _run("render-dispatch", str(self.ws))
+        self.assertEqual(code, 1)
+        self.assertIn("old-stage", err)
+        self.assertIn("changed since init-workspace", err)
+        self.assertEqual(_tree(self.ws), before)
+
+    def test_plan_reorder_exits_1_and_writes_nothing(self) -> None:
+        plan_path = self.ws / "plan.json"
+        plan = json.loads(plan_path.read_text())
+        names = [n for g in plan["parallel_groups"] for n in g["stages"]]
+        reordered = list(reversed(names))
+        self.assertNotEqual(reordered, names)
+        plan["parallel_groups"] = [{"group": 0, "stages": reordered, "parallelism": 1}]
+        plan_path.write_text(json.dumps(plan))
+        before = _tree(self.ws)
+        code, _, err = _run("render-dispatch", str(self.ws))
+        self.assertEqual(code, 1)
+        self.assertIn("changed since init-workspace", err)
+        self.assertEqual(_tree(self.ws), before)
+
+    def test_missing_plan_skips_drift_check(self) -> None:
+        (self.ws / "plan.json").unlink()
+        code, _, err = _run("render-dispatch", str(self.ws))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self._dispatch_files()), 2 * len(_STAGES))
 
     def test_stage_subset_writes_only_that_stage(self) -> None:
         code, _, err = _run("render-dispatch", str(self.ws), "--stage", "check-domain")

@@ -1,9 +1,9 @@
 """Engine subcommand registrations for the workflow CLI.
 
 Registers parse, compile, run, lint, list, status, init-workspace,
-render-dispatch, resume, set-state and seed-pr-lifecycle (plus parse-overview, check-paths and
-select-concerns) on ``cli_app.app``, in that order: registration order is
-the order ``--help`` lists them.
+render-dispatch, resume, set-state and seed-pr-lifecycle (plus
+parse-overview, check-paths and select-concerns) on ``cli_app.app``, in
+that order: registration order is the order ``--help`` lists them.
 """
 
 from __future__ import annotations
