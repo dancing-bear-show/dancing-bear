@@ -6,7 +6,8 @@
 #       depends_on: [prior-stage]
 #       reads_from: [prior-stage]
 #
-# Stages injected (prefixed): cov-identify-gaps → cov-expand-coverage-files → cov-verify-coverage
+# Stages injected (prefixed): cov-identify-gaps → cov-write-coverage-tests (fan_out, one
+#   tester per domain) → cov-expand-coverage-files (merge) → cov-verify-coverage
 #   → cov-coverage-gate (FAILS unless every target meets the threshold; downstream
 #   stages depend on cov-coverage-gate, not cov-verify-coverage)
 # Helper scripts: workflows/shared/scripts/{suite_verdict,coverage_classify}.py
@@ -53,7 +54,7 @@
 # every code path, including failure.
 fragment: true
 name: expand-coverage
-version: "1.3.1"
+version: "1.4.0"
 description: >
   Shared coverage expansion fragment. Identifies files below the coverage threshold
   in the changed-file set (or a given source root), spawns tester agents to write
@@ -179,6 +180,9 @@ stages:
               "has_test_file": true
             }
           ],
+          "domains": [
+            {"domain": "forms", "test_dir": "tests/forms_tests", "gaps": [{"src_path": "...", "coverage": 45, "policy": "whole-file", "missing_changed_lines": [], "has_test_file": true}]}
+          ],
           "excluded_by_config": [],
           "unmeasured": [],
           "skipped": [],
@@ -189,6 +193,15 @@ stages:
 
       Only include files with a measure strictly below {min_coverage}% in
       "gaps". Files with no test file at all are listed first.
+
+      "domains" regroups the same gap entries (same fields) by package: the
+      domain is the second path component of src_path (src/forms/x.py ->
+      "forms"; a file directly under src/ uses its own stem). It is the
+      fan-out source of write-coverage-tests, which runs one tester agent per
+      domain so files of one package are never edited concurrently. Keep each
+      domain's gaps in the order of "gaps"; "domains" is [] when "gaps" is [].
+      "test_dir" is tests/<domain>_tests when that directory exists, else
+      {test_path}.
     agent:
       role: researcher
       model: sonnet
@@ -207,17 +220,23 @@ stages:
   # Stage 2: Write tests for all files below threshold
   # ===========================================================================
 
-  - name: expand-coverage-files
+  # No agent spawns another agent (a subagent has no Task tool): the tester
+  # work is a fan_out, one tester per domain, and a merge stage that verifies
+  # and writes the contract files downstream stages read.
+  - name: write-coverage-tests
     kind: execute
     depends_on: [identify-gaps]
     reads_from: [identify-gaps]
     description: >
-      Read {workspace}/outputs/coverage/gap-report.json and write tests for
-      every file in its "gaps" array. If {workspace}/outputs/concerns-final.md
-      exists, read it first and write defensively against every concern in it
-      that applies to the tests you write.
+      You are the tester for ONE domain: {domain}. Do the work yourself; do not
+      spawn other agents. Read {workspace}/outputs/coverage/gap-report.json and
+      take the entry of its "domains" array whose "domain" is {domain}; its
+      "gaps" are your files. If {workspace}/outputs/concerns-final.md exists,
+      read it first and write defensively against every concern in it that
+      applies to the tests you write.
 
-      For each entry in gap-report.json "gaps":
+      For each gap, in order (files with no test file first, then lowest
+      coverage first):
 
         1. Read the source file to understand what to test. For policy
            "changed-lines" the gate measures only the lines this change
@@ -232,44 +251,93 @@ stages:
                                                  shared_fixtures.py or helpers.py, so ls first
              tests/fakes/                      — offline Gmail, Outlook and DOCX fakes
 
-        3. Spawn a tester agent for the file:
-             Task(
-               subagent_type="tester",
-               prompt=(
-                 "Write tests for {src_path} targeting {min_coverage}%+ coverage. "
-                 "Read tests/fixtures.py and the fixtures module in tests/<domain>_tests/ first for available factories. "
-                 "Follow project conventions: make_* factories (no manual dicts), "
-                 "subTest() loops for multi-scenario cases (unittest has no @parametrize), "
-                 "specific assertions (assertEqual/assertIn, not assertTrue), patch at the call site. "
-                 "After writing tests, run: ./bin/py -m unittest discover -s {test_path} -t . -q and fix any failures. "
-                 "Reply with the repo-relative path of every file you created or edited."
-               )
-             )
+        3. Write tests targeting {min_coverage}%+ coverage of the file. Follow
+           project conventions: make_* factories (no manual dicts), subTest()
+           loops for multi-scenario cases (unittest has no @parametrize),
+           specific assertions (assertEqual/assertIn, not assertTrue), patch at
+           the call site. Every test must assert behaviour; never write a test
+           whose only purpose is to import a module.
 
-        4. After the tester agent returns, verify the tests pass. LONG
-           COMMAND (up to about 6 minutes): run it with `run_in_background:
-           true`, never in the foreground, and wait with the Monitor tool (an
-           until-loop on the exit-code file); a missing exit-code file means
-           FAILED, never 0 (`timeout: 600000` is a foreground fallback only):
-             ./bin/py -m unittest discover -s {test_path} -t . -q > {workspace}/outputs/coverage/fix-run.log 2>&1; echo "$?" > {workspace}/outputs/coverage/fix-run-exit.txt
-
-           If the exit code is non-zero: read fix-run.log, fix the specific
+        4. Verify. LONG COMMAND (up to about 6 minutes): run it with
+           `run_in_background: true`, never in the foreground, and wait with the
+           Monitor tool (an until-loop on the exit-code file); a missing
+           exit-code file means FAILED, never 0 (`timeout: 600000` is a
+           foreground fallback only). TEST_DIR is the "test_dir" of your
+           domain entry (read it from the file; do not build it from the
+           domain name):
+             ./bin/py -m unittest discover -s TEST_DIR -t . -q > {workspace}/outputs/coverage/domain-{fan_out_index}-run.log 2>&1; echo "$?" > {workspace}/outputs/coverage/domain-{fan_out_index}-exit.txt
+           If the exit code is non-zero: read the log, fix the specific
            failure, and re-run. Up to 2 fix cycles per file. A failure that
-           also appears in branch.json "baseline_failing_tests" (when that
-           file exists) is pre-existing: do not try to fix it.
+           also appears in {workspace}/outputs/branch.json
+           "baseline_failing_tests" (when that file exists) is pre-existing:
+           do not try to fix it.
 
-      Process files in order: 0%-coverage files first (no test file), then
-      lowest-coverage files ascending. Spawn tester agents in parallel for
-      files in different domains; serialize within the same domain to avoid
-      conflicting edits to its shared fixtures module.
+      Other domains are handled by other agents at the same time: edit only
+      test files under your domain's "test_dir" (create it with an __init__.py
+      when it is a new tests/<name>_tests/ package). Do not edit
+      tests/fixtures.py or tests/fakes/; note any need for that in "notes".
 
-      If "gaps" is empty, write the files_touched list as empty and the table
-      below with "Total: 0 new tests across 0 files."
+      Write {workspace}/outputs/coverage/shards/{domain}.json on EVERY path,
+      including when {domain} has no entry in "domains" (then rows and
+      files_touched are empty):
+        {"domain": "{domain}",
+          "rows": [{"file": "src/...", "before_pct": 45, "tests_added": 8, "status": "PASS|FAIL"}],
+          "files_touched": ["tests/<domain>_tests/test_module.py"],
+          "notes": []}
+      files_touched lists every repo-relative path you created or edited (test
+      files AND any fixtures module of your domain), no ":line" suffixes.
+    agent:
+      role: tester
+      model: sonnet
+      tools: [Read, Write, Edit, Bash]
+      access: read-write
+    outputs:
+      - name: domain-shard
+        mode: generate
+        description: >
+          Write tests for every gap of one domain, then write outputs/coverage/shards/{domain}.json with the rows and files touched.
+    required: true
+    fan_out:
+      source: identify-gaps
+      field: domains
+      key: domain
+      mode: agent
+    writes_to:
+      - outputs/coverage/shards/{domain}.json
 
-      Write a summary to {workspace}/outputs/coverage/tests-added.md. It MUST
-      end with a "Files touched" section listing, one per line, every
-      repo-relative path any tester or you created or edited (test files AND
-      any shared fixtures module), with no ":line" suffixes:
+  # The merge keeps the pre-split stage name and output contract, so
+  # verify-coverage and every includer that reads files-touched.json or
+  # tests-added.md are unchanged.
+  - name: expand-coverage-files
+    kind: execute
+    depends_on: [write-coverage-tests]
+    reads_from: [write-coverage-tests, identify-gaps]
+    description: >
+      Merge the per-domain shards written by write-coverage-tests and prove the
+      combined result passes. Do the work yourself; do not spawn other agents.
+      You MUST write both output files on EVERY path.
+
+      Step 1 — read every {workspace}/outputs/coverage/shards/*.json (none when
+      gap-report.json "gaps" is empty). A domain in gap-report.json "domains"
+      with no shard file is a failure: list it under "Missing shards" in
+      tests-added.md and fail this stage after writing both files.
+
+      Step 2 — verify the whole test path together, since the shards were
+      written concurrently. LONG COMMAND (up to about 6 minutes): run it with
+      `run_in_background: true`, never in the foreground, and wait with the
+      Monitor tool (an until-loop on the exit-code file); a missing exit-code
+      file means FAILED, never 0 (`timeout: 600000` is a foreground fallback
+      only):
+        ./bin/py -m unittest discover -s {test_path} -t . -q > {workspace}/outputs/coverage/fix-run.log 2>&1; echo "$?" > {workspace}/outputs/coverage/fix-run-exit.txt
+      If the exit code is non-zero: read fix-run.log, fix the specific
+      failure, and re-run. Up to 2 fix cycles. A failure that also appears in
+      branch.json "baseline_failing_tests" (when that file exists) is
+      pre-existing: do not try to fix it. Skip this step when "gaps" is empty.
+
+      Step 3 — write {workspace}/outputs/coverage/tests-added.md. It MUST end
+      with a "Files touched" section listing, one per line, every repo-relative
+      path from the shards' files_touched plus any file you edited in Step 2,
+      de-duplicated, with no ":line" suffixes:
 
         ## Coverage Expansion Results
 
@@ -281,6 +349,9 @@ stages:
 
         ## Files touched
         - tests/<domain>_tests/test_module.py
+
+      If "gaps" is empty, write the table empty and "Total: 0 new tests across
+      0 files."
 
       Also write the same paths as {"files_touched": ["..."]} to
       {workspace}/outputs/coverage/files-touched.json. Downstream commit
@@ -294,7 +365,7 @@ stages:
       - name: tests-added
         mode: generate
         description: >
-          Write tests for every gap in gap-report.json, then write outputs/coverage/tests-added.md and outputs/coverage/files-touched.json listing every file touched.
+          Merge the domain shards, verify the combined suite, then write outputs/coverage/tests-added.md and outputs/coverage/files-touched.json listing every file touched.
     required: true
     writes_to:
       - outputs/coverage/tests-added.md
