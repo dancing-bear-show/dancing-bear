@@ -118,7 +118,7 @@ def _split_words(text: str, newlines: bool = True) -> list[str] | None:
     text = _CONTINUATION.sub(" ", text)
     lexer = shlex.shlex(text, posix=True, punctuation_chars="();<>|&" + "\n" * newlines)
     lexer.whitespace = " \t\r" + "\n" * (not newlines)
-    lexer.whitespace_split = True
+    lexer.whitespace_split = True  # noqa
     try:
         return list(lexer)
     except ValueError:
