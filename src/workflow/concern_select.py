@@ -341,3 +341,20 @@ def reachable_guides() -> set[str]:
         reachable.add(guide)
 
     return reachable
+
+
+def guide_concern_ids(guide: str) -> set[str]:
+    """Return the concern ids a guide defines: its ``### <id>`` headings.
+
+    Every ``###`` heading in concerns/*.md is a bare kebab-case id, and the swarm
+    itself locates a concern with ``^### <concern_id>$``; this is the same rule.
+    ``guide`` must name a catalogued guide (see :func:`all_concern_guides`);
+    anything else returns an empty set rather than reading an arbitrary path.
+    """
+    if guide not in all_concern_guides():
+        return set()
+    ids: set[str] = set()
+    for line in (_CONCERNS_DIR / guide).read_text(encoding="utf-8").splitlines():
+        if line.startswith("### ") and len(line.split()) == 2:
+            ids.add(line[4:].strip())
+    return ids

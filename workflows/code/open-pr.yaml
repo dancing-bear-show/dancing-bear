@@ -38,13 +38,15 @@ trigger:
   params:
     pr_title: ""          # Required: conventional-commit title e.g. "feat(mail): add label sync"
     test_cmd: ""          # Optional: override test command e.g. './bin/py -m unittest discover -s tests/mail_tests/ -t . -q'
-    source_root: ""       # Source directory to scope mypy + qlty e.g. "src/mail/"
+    source_root: ""       # Source directory to scope qlty e.g. "src/mail/" (mypy runs on changed files)
     test_path: ""         # Test directory path e.g. "tests/mail_tests/" (used when test_cmd is empty)
     min_coverage: "80"    # Minimum coverage threshold (percent)
     auth_domains: "github,qlty"  # Comma-separated services for pre-flight auth check
     local: "true"         # Fixed: concern swarm always runs in local mode (no PR yet)
   param_rules:
     local: 'true'         # no PR exists yet, so the included swarm cannot run in PR mode
+    test_path: '(tests(/[A-Za-z0-9_-]+)*/?)?'   # reaches the coverage command in scan-validate
+    min_coverage: '[0-9]{1,3}'
 
 workspace_dir: "{work_dir}/open-pr"
 
@@ -98,9 +100,11 @@ stages:
     depends_on: [check-auth]
     reads_from: [check-auth]
     description: >
-      Run four quality checks against {source_root}. Fix issues in a loop before
-      proceeding. Qlty and coverage failures block the human gate; mypy failures
-      are documented and the human gate decides whether to proceed.
+      Run the quality checks: mypy over the files this branch changes, qlty and
+      ruff over {source_root} and the changed files, then tests with coverage.
+      Fix issues in a loop before proceeding. Qlty and coverage failures block
+      the human gate; mypy failures left after the fix cycles are documented
+      and the human gate decides whether to proceed (CI blocks on them).
 
       A tool that is absent is NOT a passing gate. Whenever a check below is
       skipped because its tool is missing or its scan was excluded, record it
@@ -108,21 +112,21 @@ stages:
       human gate sees the real coverage of this run.
 
       Step 1 — Type checking (mypy):
-        Distinguish "no venv" from "mypy missing" so the recorded reason is
-        accurate — they call for different follow-up.
-          test -x .venv/bin/python
-        If that fails, the venv has not been created — record
-        "UNAVAILABLE: no .venv present; run make venv" and skip to Step 2.
-        Otherwise:
-          ./bin/py -m mypy --version
-        If THAT exits non-zero, the venv exists but mypy is not installed in
-        it, and CI does not enforce mypy — record "UNAVAILABLE: mypy not
-        installed in .venv; CI does not run it" and skip to Step 2. Do NOT
-        pip install it.
-        Otherwise: ./bin/py -m mypy {source_root} --ignore-missing-imports
-        If exit != 0: show errors, attempt fixes (type annotations, imports),
-        re-run. Up to 3 fix cycles. If still failing after 3 cycles, write
-        the errors and continue — do not abort; report in scan-results.md.
+        Run the blocking gate CI runs, over the files this branch changed
+        versus main:
+          make typecheck-changed
+        The target depends on dev-deps, so it creates .venv and installs mypy
+        itself when they are missing; a fresh worktree needs no setup first.
+        It checks changed files, not {source_root}. Capture stderr too.
+        If it exits non-zero with mypy errors: show them, attempt fixes (type
+        annotations, imports), re-run. Up to 3 fix cycles. If still failing
+        after 3 cycles, write the errors and continue — do not abort; report
+        in scan-results.md.
+        Record "UNAVAILABLE" only when the environment itself is broken —
+        make could not build .venv or install the dev deps (e.g. `make venv`
+        fails, or dev-deps reports a symlinked .venv lacking mypy) — and quote
+        the make error as the reason. A missing mypy is no longer a reason:
+        make installs it.
 
       Step 2 — Lint (qlty + ruff):
         qlty scans correctly from an agent worktree — the exclusion was narrowed
@@ -181,12 +185,24 @@ stages:
         tests/mail_tests/test_config_resolver.py for the house style.
 
       Step 3 — Test suite with coverage:
+        coverage is not guaranteed to be in .venv. Install it first; the target
+        is a no-op when it is already present:
+          make cov-deps
+        Its pip install ends in `|| true`, so exit 0 does not prove coverage
+        is installed. Confirm it:
+          ./bin/py -m coverage --version
+        If make fails (e.g. a symlinked .venv lacking coverage) or that
+        version check fails, record the Coverage check as UNAVAILABLE with
+        the error. Run coverage only
+        as `./bin/py -m coverage`, never a bare `coverage`, so it resolves
+        to this checkout's .venv.
+
         Determine the test command:
           - If {test_cmd} is non-empty: use it verbatim.
           - Else if {test_path} is non-empty:
-              coverage run -m unittest discover -s {test_path} -t . -q
+              ./bin/py -m coverage run -m unittest discover -s {test_path} -t . -q
           - Else:
-              coverage run -m unittest discover -q
+              ./bin/py -m coverage run -m unittest discover -q
 
         Run the determined command. Capture it with stderr merged and confirm
         the `Ran N tests` line: exit 0 alone is not evidence the suite ran.
@@ -195,19 +211,19 @@ stages:
         `coverage report` reads whatever `.coverage` file is lying around -- stale
         data from another run, or none. So when {test_cmd} was used, produce the
         coverage data explicitly before reporting:
-          - {test_path} non-empty: coverage run -m unittest discover -s {test_path} -t . -q
+          - {test_path} non-empty: ./bin/py -m coverage run -m unittest discover -s {test_path} -t . -q
           - otherwise:             make cov
         Record in scan-results.md which command produced the coverage number.
 
-        Then run coverage report:
-          coverage report --show-missing --fail-under={min_coverage}
+        Then run the report through ./bin/py:
+          ./bin/py -m coverage report --show-missing --fail-under={min_coverage}
           (No --rcfile flag needed — .coveragerc sits at the repo root and is
           picked up automatically. Do not pass --source or --omit overrides on
           the command line: .coveragerc's omit rules, e.g. */__main__.py, are
           deliberate, and overriding them measures a different denominator
           than CI reports.)
 
-        If coverage report exits non-zero (threshold not met):
+        If that report command exits non-zero (threshold not met):
           Record the actual coverage % from the output.
           Do NOT abort — report the gap in scan-results.md; the human gate
           will decide whether to proceed.
@@ -248,7 +264,7 @@ stages:
     validation:
       strategy: deliverable
       criteria:
-        - mypy exits 0, errors are documented, or it is recorded UNAVAILABLE with a reason
+        - make typecheck-changed exits 0, errors are documented, or it is recorded UNAVAILABLE with the make error as the reason
         - qlty check exits 0 on {source_root}, or is recorded UNAVAILABLE with a reason
         - make lint exits 0 (this one has no UNAVAILABLE escape — it is what CI enforces)
         - No check is recorded PASS on the basis of a missing tool or an excluded scan

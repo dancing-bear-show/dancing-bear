@@ -31,6 +31,7 @@ from workflow.json_read import JsonReadError, JsonReadFailure, read_json
 RECORD_SUBDIR = ("dancing-bear", "concern-sweeps")
 CHANGED_FILES_NAME = "changed-files.txt"
 INDEX_NAME = "concern-sweep-index.json"
+GUIDES_READ_FIELD = "guides_read"
 CONTEXT_NAME = "pr-context.json"
 # Both swarm paths write the same file: the small path's review-consolidated
 # stage and the large path's consolidate stage each list consolidated.json in
@@ -136,7 +137,8 @@ def index_guides(workspace: Path) -> list[str]:
     return guides
 
 
-def _require_review_output(workspace: Path) -> None:
+def _require_review_output(workspace: Path) -> dict[str, object]:
+    """Return the swarm's consolidated report, refusing a missing or skipped one."""
     outputs = workspace / "outputs"
     names = sorted(set(REVIEW_OUTPUTS.values()))
     for name in names:
@@ -149,12 +151,59 @@ def _require_review_output(workspace: Path) -> None:
                     f"outputs/{name} has no findings list, so no review wrote it "
                     "(a skipped stage leaves {})"
                 )
-            return
+            return data
     raise SweepRecordError(
         "no swarm review output in the workspace: expected outputs/"
         + " or outputs/".join(names)
         + " (review-consolidated or consolidate stage)"
     )
+
+
+def _require_guides_read(report: dict[str, object], guides: list[str]) -> None:
+    """The reviewer must attest that it read every guide the index assigned it.
+
+    ``guides_read`` is the reviewer's own record of the guides it opened. It is
+    self-reported, so it proves nothing alone; it turns "never opened them" from a
+    silent pass into a statement the reviewer has to make falsely. The concern ids
+    in the findings are then checked against what those guides really define.
+    """
+    read = report.get(GUIDES_READ_FIELD)
+    if not isinstance(read, list):
+        raise SweepRecordError(
+            f"consolidated.json has no '{GUIDES_READ_FIELD}' list: the reviewer must "
+            "record every guide it read"
+        )
+    seen = {g for g in read if isinstance(g, str)}
+    missing = [g for g in guides if g not in seen]
+    if missing:
+        raise SweepRecordError(
+            f"consolidated.json '{GUIDES_READ_FIELD}' does not cover the guides in "
+            f"{INDEX_NAME}: " + ", ".join(missing)
+        )
+
+
+def _require_known_concern_ids(report: dict[str, object], guides: list[str]) -> None:
+    """Every finding's ``concern_id`` must be a ``###`` id defined in a swept guide."""
+    from workflow.concern_select import guide_concern_ids
+
+    defined: set[str] = set()
+    for guide in guides:
+        defined |= guide_concern_ids(guide)
+    findings = report.get("findings")
+    bad = [
+        str(i)
+        for i, f in enumerate(findings if isinstance(findings, list) else [])
+        if not (
+            isinstance(f, dict)
+            and isinstance(f.get("concern_id"), str)
+            and f["concern_id"] in defined
+        )
+    ]
+    if bad:
+        raise SweepRecordError(
+            "consolidated.json findings whose concern_id is not defined in any swept guide "
+            "(finding indexes): " + ", ".join(bad)
+        )
 
 
 def _require_selected_guides(workspace: Path, guides: list[str]) -> None:
@@ -338,7 +387,9 @@ def write_swept(repo: Path, head: str, workspace: Path) -> tuple[Path, SweepReco
         raise SweepRecordError(f"--workspace is not a directory: {ws}")
     guides = index_guides(ws)
     _require_selected_guides(ws, guides)
-    _require_review_output(ws)
+    report = _require_review_output(ws)
+    _require_guides_read(report, guides)
+    _require_known_concern_ids(report, guides)
     _require_workspace_swept_head(ws, head)
     _require_diff_matches_workspace(root, ws, head)
     record = SweepRecord(
