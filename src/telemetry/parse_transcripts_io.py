@@ -16,6 +16,7 @@ from typing import BinaryIO
 from core.cli_errors import CLIError
 from core.date_utils import now_utc, parse_duration_seconds
 from core.fileutil import atomic_write_json, safe_load_json
+from core.paths import claude_projects_dir
 from telemetry._menubar_budget import _to_int
 from telemetry._transcript_record_parser import _process_one_record
 from telemetry.parse_transcripts_emit import ParseResult
@@ -295,7 +296,7 @@ def run_parse_transcripts(
         state: dict[str, object] = raw_state if isinstance(raw_state, dict) else {}
 
         if projects_dir is None:
-            projects_dir = Path.home() / ".claude" / "projects"
+            projects_dir = claude_projects_dir()
 
         since_dt = _parse_since_window(since)
         files = _find_jsonl_files(projects_dir, since_dt)
