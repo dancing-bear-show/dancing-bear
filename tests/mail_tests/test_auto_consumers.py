@@ -249,6 +249,20 @@ class TestAutoConsumersSadPaths(TempDirMixin, unittest.TestCase):
         self.assertEqual(cm.exception.code, ExitCode.ERROR)
         self.assertIn("Invalid JSON", str(cm.exception))
 
+    def test_propose_consume_default_protect_not_shared_between_payloads(self):
+        ctx = make_mock_mail_context()
+        out_path = Path("p.json")
+        first = AutoProposeConsumer(ctx, out_path=out_path, days=7, pages=5).consume()
+        second = AutoProposeConsumer(ctx, out_path=out_path, days=7, pages=5).consume()
+        first.protect.append("boss@example.com")
+        self.assertEqual(first.protect, ["boss@example.com"])
+        self.assertEqual(second.protect, [])
+        explicit = ["a@example.com"]
+        third = AutoProposeConsumer(
+            ctx, out_path=out_path, days=7, pages=5, protect=explicit
+        ).consume()
+        self.assertIs(third.protect, explicit)
+
 
 if __name__ == "__main__":
     unittest.main()
