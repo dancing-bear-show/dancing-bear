@@ -169,19 +169,16 @@ ignore_decorators = [
 ignore_names = [
   # argparse/registry CLI dispatch: called via set_defaults(func=...) or an
   # assistant registry, never invoked directly by name.
-  "cmd_*", "register",
+  "cmd_*",
   # Textual TUI framework callbacks/attrs: dispatched via reflection by the
   # Textual runtime, not called directly in this codebase.
-  "compose", "on_mount", "action_*", "on_*_selected", "cursor_type",
-  "display", "BINDINGS", "CSS", "TITLE",
+  "on_mount", "on_*_selected", "cursor_type",
   # http.server.BaseHTTPRequestHandler overrides: invoked by the base
   # class's request-handling loop, not called directly.
   "do_GET", "do_POST", "log_message",
   # python-docx property setters: assignment triggers the docx library's
   # XML serialization; the "read" happens inside the library, not here.
-  "left_indent", "right_indent", "first_line_indent", "hanging_indent",
-  "space_before", "space_after", "bottom_margin", "top_margin",
-  "left_margin", "right_margin", "autofit",
+  "bottom_margin", "autofit",
   # Generic type aliases (Name = RequestConsumer[SomeRequest]): vulture does
   # not resolve assignment-style aliases, so each reads as an unused variable
   # even though other modules import it by name.
@@ -209,7 +206,7 @@ ignore_names = [
   # and commands_reply.py all consume them that way. Suppressed by name rather
   # than excluding the whole module, which would blind vulture to real dead
   # code in those files.
-  "due_at", "raw_b64", "timeout_sec", "enqueued_at",
+  "due_at", "raw_b64", "enqueued_at",
   # result_size_bytes: read as string key "tool_result_size_bytes" in
   #   src/telemetry/otel/menubar_parsers.py:213.
   "result_size_bytes",
@@ -229,20 +226,6 @@ ignore_names = [
   # __getattr__: PEP 562 module-level __getattr__ for lazy attribute access;
   #   the import system calls it, not any code in this repo.
   "__getattr__",
-  # Protocol self-types (`def m(self: "_FoldersHost")`): each declares the
-  #   combined cross-mixin surface a mixin's methods need from their host
-  #   class. They are referenced only inside string annotations, which vulture
-  #   does not resolve, so every one reads as an unused class. Deleting any
-  #   breaks mypy, not runtime — which is exactly why they exist.
-  "_FoldersHost", "_LabelsHost", "_OutlookMailHost",
-  "_ContentHost", "_ImageHost", "_ShapeUtilsHost", "_TableHost",
-  "_QueueHost",
-  # github: read via a string-keyed loop over ("website", "linkedin",
-  #   "github") in docx_base.py:405 and docx_writer.py:94, not by attribute
-  #   access. Its two siblings escape detection only because the PDF/text
-  #   parsers also assign them by name; the same dict-key blind spot as
-  #   old_from and due_at above.
-  "github",
   # html.parser.HTMLParser overrides in a vendored-BeautifulSoup stand-in
   #   (tests/calendars_tests/importer/test_rh_vendor_bs4_paths.py): the base
   #   class's feed() dispatches to them, nothing calls them by name.
@@ -255,15 +238,6 @@ ignore_names = [
   #   referenced by name. Only these two are flagged because they sit in a
   #   module whose other classes are referenced from its own helpers.
   "SubprocessEnvironment", "InvocationParsing",
-  # function: parameter name on a Protocol's addCleanup stub
-  #   (tests/worker_tests/helpers.py:22). It must match unittest.TestCase's
-  #   real signature; the stub body is `...`, so the binding is never read.
-  "function",
-  # python-pptx object protocol attributes set on Mock/stub objects in tests.
-  # The code under test reads these via the python-pptx object model; setting
-  # them on MagicMock satisfies the attribute lookup at test time.
-  "slide_layouts", "slide_masters", "slide_width", "has_notes_slide",
-  "rId", "_runs", "element",
   # Context-manager protocol attributes (__enter__, __exit__) set on Mock
   # objects so that `with mock_obj:` works in the code under test.
   "__enter__", "__exit__",
@@ -276,23 +250,15 @@ ignore_names = [
   # __self__: Python function protocol attribute (bound-method back-reference);
   #   set on a mock to satisfy isinstance/identity checks in test assertions.
   "__self__",
-  # Stub/stand-in parameters in method overrides where the parameter name
-  # must match the real method signature (callers pass it by keyword), but
-  # the stub body is intentionally a no-op.
-  "inherit_style", "keep_body",
   # Stand-in keyword parameter matching the Google API camelCase interface;
   # the mock must accept it so the stub signature is compatible.
   "userId",
-  # Stand-in keyword parameter passed by functools.partial at call sites;
-  # the stub must declare it so partial binding works even though the body
-  # raises unconditionally.
-  "api_key",
   # Shared test-fixture library (tests/fixtures.py, tests/phone_tests/fixtures.py).
   # These are a deliberate public helper API for the suite — siblings such as
   # write_csv_content are imported across test modules — so an individual helper
   # having no current caller is spare capacity in a library, not a leftover.
   # Genuinely uncalled private helpers were deleted rather than listed here.
-  "repo_path", "write_csv", "temp_csv", "temp_json_file", "temp_module_path",
+  "write_csv", "temp_csv", "temp_json_file", "temp_module_path",
   "make_mock_layout_export",
   # FakeOutlookClient (tests/fakes/outlook.py) is a duck-typed stand-in for the
   # real Outlook client. Its module header declares that the fake must match the
