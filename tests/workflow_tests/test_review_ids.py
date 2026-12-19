@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import subprocess  # nosec B404 - runs the repo's own ./bin/workflow wrapper
@@ -200,6 +201,30 @@ class TestBodyFingerprint(unittest.TestCase):
 
     def test_is_lowercase_sha256_hex(self) -> None:
         self.assertRegex(body_fingerprint("x"), r"\A[0-9a-f]{64}\Z")
+
+    def test_empty_and_whitespace_only_bodies_equal_sha256_of_empty(self) -> None:
+        empty = hashlib.sha256(b"").hexdigest()
+        self.assertEqual(body_fingerprint(""), empty)
+        self.assertEqual(body_fingerprint(" \t\r\n \n  "), empty)
+        self.assertNotEqual(body_fingerprint("x"), empty)
+
+    def test_leading_and_trailing_blank_lines_are_stripped(self) -> None:
+        self.assertEqual(body_fingerprint("\n\n a\nb \n\n"), body_fingerprint("a\nb"))
+        self.assertNotEqual(body_fingerprint("a\nb"), body_fingerprint("a\nc"))
+
+    def test_interior_blank_line_is_kept(self) -> None:
+        self.assertNotEqual(body_fingerprint("a\n\nb"), body_fingerprint("a\nb"))
+
+    def test_zero_width_space_is_not_stripped(self) -> None:
+        """U+200B is not whitespace to str.split, so it changes the fingerprint."""
+        self.assertNotEqual(body_fingerprint("a​b"), body_fingerprint("ab"))
+        self.assertNotEqual(body_fingerprint("a​"), body_fingerprint("a"))
+        self.assertEqual(body_fingerprint("a​ b"), body_fingerprint("a​  b"))
+
+    def test_non_ascii_body_is_hashed_as_utf8(self) -> None:
+        expected = hashlib.sha256("café".encode()).hexdigest()
+        self.assertEqual(body_fingerprint("café"), expected)
+        self.assertNotEqual(body_fingerprint("café"), body_fingerprint("cafe"))
 
 
 class TestThreadFingerprints(_JsonFiles):
