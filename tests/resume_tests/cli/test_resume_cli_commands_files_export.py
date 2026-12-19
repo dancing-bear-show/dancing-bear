@@ -6,13 +6,13 @@ import argparse
 import os
 import sys
 import tempfile
-import unittest
+from unittest import TestCase, mock
 
 from core.cli_errors import CLIError, ExitCode
 from tests.fixtures import TempDirMixin, run, temp_yaml_file
 
 
-class TestResumeCLIFilesTidy(unittest.TestCase):
+class TestResumeCLIFilesTidy(TestCase):
     """Test resume files tidy command functionality."""
 
     def test_files_tidy_archive(self):
@@ -100,7 +100,7 @@ class TestResumeCLIFilesTidy(unittest.TestCase):
             self.assertFalse(os.path.exists(temp_path))
 
 
-class TestResumeCLIExperienceExport(unittest.TestCase):
+class TestResumeCLIExperienceExport(TestCase):
     """Test resume experience export command functionality."""
 
     def test_experience_export_from_data(self):
@@ -187,7 +187,7 @@ class TestResumeCLIExperienceExport(unittest.TestCase):
             self.assertIn("--data", proc.stderr.lower() + proc.stdout.lower())
 
 
-class TestResumeCLIExportPdf(unittest.TestCase):
+class TestResumeCLIExportPdf(TestCase):
     """Test resume export-pdf subcommand.
 
     BLOCKER 4 strategy: Option A (subprocess-based) for all tests.
@@ -375,7 +375,7 @@ class TestResumeCLIExportPdf(unittest.TestCase):
             )
 
 
-class TestResumeCLIDirectCommandSadPaths(TempDirMixin, unittest.TestCase):
+class TestResumeCLIDirectCommandSadPaths(TempDirMixin, TestCase):
     """Sad paths for command functions called directly (no subprocess)."""
 
     def _write(self, name: str, text: str) -> str:
@@ -455,8 +455,6 @@ class TestResumeCLIDirectCommandSadPaths(TempDirMixin, unittest.TestCase):
         self.assertFalse(os.path.exists(out))
 
     def test_cmd_structure_without_python_docx_raises_runtime_error(self):
-        from unittest import mock
-
         from resume.cli.cmd_render import cmd_structure
 
         out = os.path.join(self.tmpdir, "struct.json")
@@ -467,8 +465,6 @@ class TestResumeCLIDirectCommandSadPaths(TempDirMixin, unittest.TestCase):
         self.assertFalse(os.path.exists(out))
 
     def test_cmd_structure_rejects_path_traversal_profile(self):
-        from unittest import mock
-
         from resume.cli.cmd_render import cmd_structure
 
         args = self._args(source="ref.docx", profile="../evil")

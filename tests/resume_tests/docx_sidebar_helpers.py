@@ -1,22 +1,4 @@
-"""Shared cell and writer factories for the docx sidebar coverage tests.
-
-Targets the 129 uncovered lines+branches in the module, with emphasis on
-sad paths (empty/None inputs, missing optional fields, invalid colours).
-
-Functions tested (module-level):
-  _add_colored_bullet_run
-  _render_exp_entry
-  _render_pres_entry
-
-Methods tested (SidebarResumeWriter):
-  _normalize_summary_items  (staticmethod)
-  _render_centered_header_line
-  _render_page_header
-  _render_sidebar_summary
-  _render_sidebar_skills
-  _render_sidebar_content
-  _render_main_content
-"""
+"""Shared cell and writer factories for the docx sidebar coverage tests."""
 
 from __future__ import annotations
 
