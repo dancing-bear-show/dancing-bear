@@ -13,9 +13,6 @@ from core.date_utils import now_utc
 from telemetry._menubar_display import _window_since_impl
 from telemetry.models import SessionSummary
 
-_CLAUDE_DIR = Path.home() / ".claude"
-_PROJECTS_DIR = _CLAUDE_DIR / "projects"
-
 _STORAGE_WARN_DAYS = 30
 _VERSION = "v1.1.0"
 

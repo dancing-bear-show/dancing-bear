@@ -45,7 +45,6 @@ from telemetry._menubar_app import (
 )
 from telemetry._menubar_app_state import (
     _OTEL_WINDOWS,  # noqa: F401
-    _PROJECTS_DIR,  # noqa: F401
     _STORAGE_WARN_DAYS,  # noqa: F401
     _WINDOWS,  # noqa: F401
     _app_version_cache,  # noqa: F401
