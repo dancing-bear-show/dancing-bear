@@ -486,5 +486,111 @@ class TestTechnologiesSectionRendererEdgeCases(unittest.TestCase):
         self.assertEqual(self._texts(doc), ["A • B"])
 
 
+@mock_docx_modules
+class TestSectionRenderersSadPaths(unittest.TestCase):
+    """Edge/empty-input branches of summary, skills, and experience renderers."""
+
+    def _renderer(self, module: str, cls: str):
+        import importlib
+
+        return make_fake_renderer(getattr(importlib.import_module(module), cls))
+
+    def _texts(self, doc) -> list[str]:
+        return [p.text for p in doc.paragraphs]
+
+    def test_summary_empty_scalar_and_no_headline_renders_nothing(self):
+        renderer, doc = self._renderer("resume.docx_sections_skills", "SummarySectionRenderer")
+        renderer.render(Resume.from_dict({"summary": ""}))
+        self.assertEqual(len(doc.paragraphs), 0)
+
+    def test_summary_empty_scalar_falls_back_to_headline(self):
+        """Positive control: the same empty scalar renders once a headline exists."""
+        renderer, doc = self._renderer("resume.docx_sections_skills", "SummarySectionRenderer")
+        renderer.render(Resume.from_dict({"summary": "", "headline": "Staff Engineer"}))
+        self.assertEqual(len(doc.paragraphs), 1)
+
+    def test_summary_no_summary_and_whitespace_headline_renders_nothing(self):
+        renderer, doc = self._renderer("resume.docx_sections_skills", "SummarySectionRenderer")
+        renderer.render(Resume.from_dict({"headline": "   "}))
+        self.assertEqual(len(doc.paragraphs), 0)
+
+    def test_summary_all_blank_list_does_not_fall_back_to_headline(self):
+        renderer, doc = self._renderer("resume.docx_sections_skills", "SummarySectionRenderer")
+        renderer.render(Resume.from_dict({"summary": ["", {"text": ""}], "headline": "Engineer"}))
+        self.assertEqual(len(doc.paragraphs), 0)
+
+    def test_summary_list_with_content_renders_despite_headline(self):
+        """Positive control: a non-blank list renders its items, not the headline."""
+        renderer, doc = self._renderer("resume.docx_sections_skills", "SummarySectionRenderer")
+        renderer.render(Resume.from_dict({"summary": ["", "Real point"], "headline": "Engineer"}))
+        self.assertEqual(len(doc.paragraphs), 1)
+        self.assertIn("Real point", self._texts(doc)[0])
+
+    def test_skills_empty_resume_renders_nothing(self):
+        renderer, doc = self._renderer("resume.docx_sections_skills", "SkillsSectionRenderer")
+        renderer.render(Resume.from_dict({}))
+        self.assertEqual(len(doc.paragraphs), 0)
+
+    def test_skills_group_with_only_blank_items_is_skipped(self):
+        renderer, doc = self._renderer("resume.docx_sections_skills", "SkillsSectionRenderer")
+        data = {
+            "skills_groups": [
+                {"title": "Empty Group", "items": ["", {"name": ""}]},
+                {"title": "Real Group", "items": ["Python"]},
+            ]
+        }
+        renderer.render(Resume.from_dict(data))
+        rendered = "\n".join(self._texts(doc))
+        self.assertNotIn("Empty Group", rendered)
+        self.assertIn("Real Group", rendered)
+
+    def test_skills_groups_present_but_empty_does_not_use_flat_skills(self):
+        """A group list that renders nothing is not backed off to flat skills."""
+        renderer, doc = self._renderer("resume.docx_sections_skills", "SkillsSectionRenderer")
+        data = {"skills": ["FlatSkill"], "skills_groups": [{"title": "G", "items": [""]}]}
+        renderer.render(Resume.from_dict(data))
+        self.assertNotIn("FlatSkill", "\n".join(self._texts(doc)))
+
+    def test_skills_flat_used_when_no_groups(self):
+        """Positive control: flat skills render when skills_groups is absent."""
+        renderer, doc = self._renderer("resume.docx_sections_skills", "SkillsSectionRenderer")
+        renderer.render(Resume.from_dict({"skills": ["FlatSkill"]}))
+        self.assertIn("FlatSkill", "\n".join(self._texts(doc)))
+
+    def test_bullet_limit_max_bullets_caps_recent_role(self):
+        renderer, _ = self._renderer("resume.docx_sections_exp", "ExperienceSectionRenderer")
+        self.assertEqual(renderer._calculate_bullet_limit(0, 2, 2, 5, 3), 2)
+        self.assertEqual(renderer._calculate_bullet_limit(0, 10, 2, 5, 3), 5)
+
+    def test_bullet_limit_max_bullets_caps_prior_role(self):
+        renderer, _ = self._renderer("resume.docx_sections_exp", "ExperienceSectionRenderer")
+        self.assertEqual(renderer._calculate_bullet_limit(3, 1, 2, 5, 3), 1)
+        self.assertEqual(renderer._calculate_bullet_limit(3, 10, 2, 5, 3), 3)
+
+    def test_bullet_limit_recency_boundary_index_is_prior(self):
+        renderer, _ = self._renderer("resume.docx_sections_exp", "ExperienceSectionRenderer")
+        self.assertEqual(renderer._calculate_bullet_limit(1, 10, 2, 5, 3), 5)
+        self.assertEqual(renderer._calculate_bullet_limit(2, 10, 2, 5, 3), 3)
+
+    def test_bullet_limit_zero_recent_max_yields_zero(self):
+        renderer, _ = self._renderer("resume.docx_sections_exp", "ExperienceSectionRenderer")
+        self.assertEqual(renderer._calculate_bullet_limit(0, 10, 2, 0, 3), 0)
+
+    def test_normalize_present_is_case_insensitive(self):
+        renderer, _ = self._renderer("resume.docx_sections_exp", "ExperienceSectionRenderer")
+        self.assertEqual(renderer._normalize_present("PRESENT"), "Present")
+        self.assertEqual(renderer._normalize_present("Current"), "Present")
+
+    def test_normalize_present_empty_string_unchanged(self):
+        renderer, _ = self._renderer("resume.docx_sections_exp", "ExperienceSectionRenderer")
+        self.assertEqual(renderer._normalize_present(""), "")
+
+    def test_normalize_present_does_not_strip_whitespace_or_match_substrings(self):
+        renderer, _ = self._renderer("resume.docx_sections_exp", "ExperienceSectionRenderer")
+        self.assertEqual(renderer._normalize_present(" present"), " present")
+        self.assertEqual(renderer._normalize_present("presently"), "presently")
+        self.assertEqual(renderer._normalize_present("present"), "Present")
+
+
 if __name__ == "__main__":
     unittest.main()
