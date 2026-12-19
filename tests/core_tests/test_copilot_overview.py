@@ -1076,7 +1076,7 @@ class TestCheckPathsCli(unittest.TestCase):
         import contextlib
         import io
 
-        from workflow.cli_dispatch_review import _cmd_check_paths
+        from workflow.cli_dispatch_gate import _cmd_check_paths
 
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):

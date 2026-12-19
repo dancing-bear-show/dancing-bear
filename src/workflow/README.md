@@ -144,8 +144,12 @@ Set `human_gate: true` on any stage to pause execution for human review after th
 
 ## Key Modules
 
-- `cli.py` — CLIApp-based dispatch; `_emit_one` delegates to `core.cli_output` (table renders `key: value`)
-- `cli_dispatch.py` — argument resolution; errors raise `CLIError` (not `SystemExit`)
+- `cli.py` — entry point (`main`); imports the `cli_commands*` modules so their subcommands register
+- `cli_app.py` — `CLIApp` wiring; `_emit_one` delegates to `core.cli_output` (table renders `key: value`)
+- `cli_commands.py` / `cli_commands_review.py` / `cli_commands_groups.py` — subcommand registrations (registration order is `--help` order)
+- `cli_dispatch.py` — argument resolution, parse/run/lint/init-workspace; errors raise `CLIError` (not `SystemExit`)
+- `cli_dispatch_inspect.py` — list/status/resume/check-params handlers
+- `cli_dispatch_review.py` / `cli_dispatch_gate.py` / `cli_dispatch_sweep.py` — PR-review-thread, checkout-gate and concern-sweep handlers
 - `cli_compile.py` — `_cmd_compile` implementation
 - `compiler.py` — BFS topological sort; `WorkflowCompileError` subclasses `CLIError`; splits human-gated stages into isolated groups
 - `parser.py` / `parser_fields.py` / `parser_errors.py` — YAML parsing and field validation

@@ -84,6 +84,29 @@ class TestFormatDelta(unittest.TestCase):
         self.assertIn("%", result)
 
 
+class TestFormatDeltaEdges(unittest.TestCase):
+    def test_zero_float_has_no_sign_and_four_decimals(self):
+        self.assertEqual(_format_delta(0.0), "0.0000")
+
+    def test_zero_int_renders_bare_zero(self):
+        self.assertEqual(_format_delta(0), "0")
+
+    def test_negative_float_exact_and_no_plus(self):
+        self.assertEqual(_format_delta(-0.02), "-0.0200")
+
+    def test_negative_int_has_thousands_separator_and_no_plus(self):
+        self.assertEqual(_format_delta(-1500), "-1,500")
+
+    def test_positive_int_has_plus_and_thousands_separator(self):
+        self.assertEqual(_format_delta(1500), "+1,500")
+
+    def test_negative_int_suffix_appended(self):
+        self.assertEqual(_format_delta(-5, suffix="m"), "-5m")
+
+    def test_zero_float_with_suffix(self):
+        self.assertEqual(_format_delta(0.0, suffix="%"), "0.0000%")
+
+
 # ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------

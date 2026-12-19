@@ -30,7 +30,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.worker_tests.helpers import QueueRootIsolationMixin
+from worker import queue_maintenance as qm
 from worker import queue_ops as q
+from worker import queue_publish as qp
+from worker import queue_transitions as qt
 
 _JOB_ID = "j1"
 _real_link = os.link
@@ -43,7 +46,7 @@ def _link_without_hardlinks_for_staged(
 
     Sends ``_publish_no_clobber`` down the ``_copy_exclusive`` temp-link path.
     """
-    if str(src).endswith(q._REQUEUE_STAGING_SUFFIX):
+    if str(src).endswith(qp._REQUEUE_STAGING_SUFFIX):
         raise OSError(errno.EPERM, "hard links unsupported")
     _real_link(src, dst)
 
@@ -59,7 +62,7 @@ class _Base(unittest.TestCase, QueueRootIsolationMixin):
         self.pending = paths["pending"]
         self.processing = paths["processing"]
         self.done = paths["done"]
-        self.staged = self.processing / f"{_JOB_ID}.json{q._REQUEUE_STAGING_SUFFIX}"
+        self.staged = self.processing / f"{_JOB_ID}.json{qp._REQUEUE_STAGING_SUFFIX}"
         self.dest = self.pending / f"{_JOB_ID}.json"
         self.runs = 0
 
@@ -67,7 +70,7 @@ class _Base(unittest.TestCase, QueueRootIsolationMixin):
         q.enqueue(q.Job(id=_JOB_ID, type="noop", payload=dict(payload)), root=self.root)
 
     def _claim(self) -> tuple[Path, str]:
-        claim = q.start_processing(self.dest, self.root)
+        claim = qt.start_processing(self.dest, self.root)
         if claim is None:
             self.fail(f"could not claim {self.dest.name}")
         self.runs += 1
@@ -79,7 +82,7 @@ class _Base(unittest.TestCase, QueueRootIsolationMixin):
             if hard_links:
                 publish()
             else:
-                with patch.object(q.os, "link", _link_without_hardlinks_for_staged):
+                with patch.object(qp.os, "link", _link_without_hardlinks_for_staged):
                     publish()
         self.assertTrue(self.staged.exists())
         self.assertTrue(self.dest.exists())
@@ -89,18 +92,18 @@ class _Base(unittest.TestCase, QueueRootIsolationMixin):
         self._claim()
         self.runs = 0
         self._crash_after_publish(
-            lambda: q.requeue_processing(_JOB_ID, reason="shutdown", root=self.root),
+            lambda: qt.requeue_processing(_JOB_ID, reason="shutdown", root=self.root),
             hard_links=hard_links,
         )
 
     def _drain(self) -> None:
         """Recover, then claim and finish every eligible pending job, as a daemon tick would."""
-        q.recover_staged_requeues(self.root)
+        qt.recover_staged_requeues(self.root)
         for path, _ in q.list_pending(self.root):
-            claim = q.start_processing(path, self.root)
+            claim = qt.start_processing(path, self.root)
             if claim is not None:
                 self.runs += 1
-                q.finish(claim[0], True, root=self.root, claim_token=claim[1])
+                qt.finish(claim[0], True, root=self.root, claim_token=claim[1])
 
     def _publish_temps(self) -> list[str]:
         return sorted(p.name for p in self.pending.glob(f".{_JOB_ID}.json.tmp.*"))
@@ -115,21 +118,21 @@ class TestClaimedBeforeRecoveryHardLink(_Base):
         self._requeue_crash(hard_links=self.hard_links)
         proc_path, token = self._claim()
 
-        self.assertEqual(q.recover_staged_requeues(self.root), [])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [])
 
         self.assertFalse(self.staged.exists())
         self.assertEqual(self._publish_temps(), [])
         self.assertEqual(sorted(p.name for p in self.pending.iterdir()), [])
-        q.finish(proc_path, True, root=self.root, claim_token=token)
+        qt.finish(proc_path, True, root=self.root, claim_token=token)
         self._drain()
         self.assertEqual(self.runs, 1)
 
     def test_finished_publish_is_not_republished(self) -> None:
         self._requeue_crash(hard_links=self.hard_links)
         proc_path, token = self._claim()
-        q.finish(proc_path, True, root=self.root, claim_token=token)
+        qt.finish(proc_path, True, root=self.root, claim_token=token)
 
-        self.assertEqual(q.recover_staged_requeues(self.root), [])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [])
 
         self.assertFalse(self.staged.exists())
         self.assertEqual(self._publish_temps(), [])
@@ -139,7 +142,7 @@ class TestClaimedBeforeRecoveryHardLink(_Base):
     def test_new_enqueue_of_same_id_still_runs(self) -> None:
         self._requeue_crash(hard_links=self.hard_links)
         proc_path, token = self._claim()
-        q.finish(proc_path, True, root=self.root, claim_token=token)
+        qt.finish(proc_path, True, root=self.root, claim_token=token)
         self._drain()
 
         self._enqueue(second=True)
@@ -153,7 +156,7 @@ class TestClaimedBeforeRecoveryHardLink(_Base):
         """No recovery pass between the first run and the re-enqueue."""
         self._requeue_crash(hard_links=self.hard_links)
         proc_path, token = self._claim()
-        q.finish(proc_path, True, root=self.root, claim_token=token)
+        qt.finish(proc_path, True, root=self.root, claim_token=token)
         self._enqueue(second=True)
 
         self._drain()
@@ -178,15 +181,15 @@ class TestRetryPublishClaimedBeforeRecovery(_Base):
         self._enqueue()
         proc_path, token = self._claim()
         self._crash_after_publish(
-            lambda: q.retry(proc_path, delay_sec=0, root=self.root, claim_token=token),
+            lambda: qt.retry(proc_path, delay_sec=0, root=self.root, claim_token=token),
             hard_links=True,
         )
         second_path, second_token = self._claim()
 
-        self.assertEqual(q.recover_staged_requeues(self.root), [])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [])
 
         self.assertFalse(self.staged.exists())
-        q.finish(second_path, True, root=self.root, claim_token=second_token)
+        qt.finish(second_path, True, root=self.root, claim_token=second_token)
         self._drain()
         self.assertEqual(self.runs, 2)
 
@@ -199,7 +202,7 @@ class TestUnpublishedStagedIsStillPublished(_Base):
         (self.done / f"{_JOB_ID}.json").write_text(json.dumps(stale))
         self.staged.write_text(json.dumps({**stale, "status": "processing"}))
 
-        self.assertEqual(q.recover_staged_requeues(self.root), [_JOB_ID])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [_JOB_ID])
 
         self.assertTrue(self.dest.exists())
         self.assertNotEqual(json.loads(self.dest.read_text())[q.REQUEUE_ID_FIELD], "a" * 32)
@@ -209,7 +212,7 @@ class TestUnpublishedStagedIsStillPublished(_Base):
         (self.done / f"{_JOB_ID}.json").write_text(json.dumps(record))
         self.staged.write_text(json.dumps(record))
 
-        self.assertEqual(q.recover_staged_requeues(self.root), [_JOB_ID])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [_JOB_ID])
         self.assertTrue(self.dest.exists())
 
 
@@ -245,17 +248,17 @@ class TestRewriteFailureIsNotPublished(_Base):
         self._claim()
         self.runs = 0
         with (
-            patch.object(q, "atomic_write_json", _fail_writes),
+            patch.object(qt, "atomic_write_json", _fail_writes),
             patch.object(Path, "unlink", _no_unlink),
             contextlib.suppress(OSError),
         ):
-            q.requeue_processing(_JOB_ID, reason="shutdown", root=self.root)
+            qt.requeue_processing(_JOB_ID, reason="shutdown", root=self.root)
 
     def test_rewrite_failure_raises_and_keeps_staged(self) -> None:
         self._enqueue()
         self._claim()
-        with patch.object(q, "atomic_write_json", _fail_writes), self.assertRaises(OSError):
-            q.requeue_processing(_JOB_ID, reason="shutdown", root=self.root)
+        with patch.object(qt, "atomic_write_json", _fail_writes), self.assertRaises(OSError):
+            qt.requeue_processing(_JOB_ID, reason="shutdown", root=self.root)
 
         self.assertTrue(self.staged.exists())
         self.assertFalse(self.dest.exists())
@@ -264,7 +267,7 @@ class TestRewriteFailureIsNotPublished(_Base):
         self._requeue_with_failed_rewrite()
         if self.dest.exists():  # another daemon claims whatever was published
             proc_path, token = self._claim()
-            q.finish(proc_path, True, root=self.root, claim_token=token)
+            qt.finish(proc_path, True, root=self.root, claim_token=token)
 
         self._drain()
         self._drain()
@@ -297,7 +300,7 @@ class TestUnreadableCandidateKeepsStaged(_Base):
 
     def _recover_with_eio(self) -> list[str]:
         with _eio_reading(self.proc):
-            return q.recover_staged_requeues(self.root)
+            return qt.recover_staged_requeues(self.root)
 
     def test_read_error_keeps_staged_then_clean_pass_discards_it(self) -> None:
         self._write_claimed(self._requeue_id)
@@ -306,7 +309,7 @@ class TestUnreadableCandidateKeepsStaged(_Base):
         self.assertTrue(self.staged.exists())
         self.assertFalse(self.dest.exists())
 
-        self.assertEqual(q.recover_staged_requeues(self.root), [])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [])
         self.assertFalse(self.staged.exists())
         self.assertFalse(self.dest.exists())
 
@@ -317,21 +320,21 @@ class TestUnreadableCandidateKeepsStaged(_Base):
         self.assertTrue(self.staged.exists())
 
         self.proc.unlink()
-        self.assertEqual(q.recover_staged_requeues(self.root), [_JOB_ID])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [_JOB_ID])
         self.assertTrue(self.dest.exists())
         self.assertFalse(self.staged.exists())
 
     def test_unparseable_candidate_keeps_staged(self) -> None:
         self.proc.write_text("{not json")
 
-        self.assertEqual(q.recover_staged_requeues(self.root), [])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [])
         self.assertTrue(self.staged.exists())
         self.assertFalse(self.dest.exists())
 
     def test_claim_survives_a_failed_reconcile(self) -> None:
         self.dest.write_text(self.staged.read_text())
-        with patch.object(q, "_discard_superseded_staged", side_effect=OSError(errno.EIO, "x")):
-            claim = q.start_processing(self.dest, self.root)
+        with patch.object(qp, "_discard_superseded_staged", side_effect=OSError(errno.EIO, "x")):
+            claim = qt.start_processing(self.dest, self.root)
 
         self.assertIsNotNone(claim)
         self.assertTrue(self.staged.exists())
@@ -345,10 +348,10 @@ class TestClaimReconcilesStagedHardLink(_Base):
     def test_purge_before_recovery_does_not_republish(self) -> None:
         self._requeue_crash(hard_links=self.hard_links)
         proc_path, token = self._claim()
-        q.finish(proc_path, True, root=self.root, claim_token=token)
-        q.purge(0, root=self.root)
+        qt.finish(proc_path, True, root=self.root, claim_token=token)
+        qm.purge(0, root=self.root)
 
-        self.assertEqual(q.recover_staged_requeues(self.root), [])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [])
         self._drain()
         self.assertEqual(self.runs, 1)
         self.assertFalse(self.staged.exists())
@@ -357,12 +360,12 @@ class TestClaimReconcilesStagedHardLink(_Base):
     def test_same_id_replacement_before_recovery_does_not_republish(self) -> None:
         self._requeue_crash(hard_links=self.hard_links)
         proc_path, token = self._claim()
-        q.finish(proc_path, True, root=self.root, claim_token=token)
+        qt.finish(proc_path, True, root=self.root, claim_token=token)
         self._enqueue(second=True)
         proc_path, token = self._claim()
-        q.finish(proc_path, True, root=self.root, claim_token=token)
+        qt.finish(proc_path, True, root=self.root, claim_token=token)
 
-        self.assertEqual(q.recover_staged_requeues(self.root), [])
+        self.assertEqual(qt.recover_staged_requeues(self.root), [])
         self._drain()
         self.assertEqual(self.runs, 2)
         record = json.loads((self.done / f"{_JOB_ID}.json").read_text())

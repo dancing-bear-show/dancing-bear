@@ -393,6 +393,28 @@ class TestConfigToText(unittest.TestCase):
         text = _config_to_text(cfg)
         self.assertIn("monthly_budget: 4000", text)
 
+    def test_config_to_text_missing_otel_sections_render_off(self) -> None:
+        cfg = self._default_cfg()
+        cfg["sections"]["otel_tools"] = {"enabled": True}
+        del cfg["sections"]["otel_usage"]
+        lines = _config_to_text(cfg).splitlines()
+        self.assertIn("  otel_usage: off", lines)
+        self.assertIn("  otel_tools: on", lines)
+
+    def test_config_to_text_missing_icon_display_uses_default_template(self) -> None:
+        cfg = self._default_cfg()
+        del cfg["icon_display"]
+        lines = _config_to_text(cfg).splitlines()
+        self.assertIn(f"icon_display: {_DEFAULT_ICON_TEMPLATE}", lines)
+
+    def test_config_to_text_missing_poll_and_multiplier_use_defaults(self) -> None:
+        cfg = self._default_cfg()
+        del cfg["poll_interval"]
+        del cfg["cost_multiplier"]
+        lines = _config_to_text(cfg).splitlines()
+        self.assertIn(f"poll_interval: {_DEFAULT_POLL_INTERVAL}", lines)
+        self.assertIn(f"cost_multiplier: {_DEFAULT_COST_MULTIPLIER}", lines)
+
 
 class TestParseBudget(unittest.TestCase):
     def test_valid_positive_budget_applied(self) -> None:

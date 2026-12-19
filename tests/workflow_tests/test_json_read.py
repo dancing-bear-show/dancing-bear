@@ -9,7 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from workflow.cli_dispatch_review import _load_json_object, _read_json_file
+from workflow.cli_dispatch_gate import _load_json_object
+from workflow.cli_dispatch_review import _read_json_file
 from workflow.json_read import JsonReadError, JsonReadFailure, read_json
 from workflow.sweep_record import SweepRecordError, _load_json
 

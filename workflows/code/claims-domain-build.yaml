@@ -28,6 +28,8 @@
 #       |
 #   fix-integration
 #       |
+#   [dc-find-oversized -> dc-decompose]   -- split files the run created or grew past 500/700 lines
+#       |
 #   verify                   -- RUNS the code
 #       |
 #   human-gate
@@ -57,8 +59,25 @@ trigger:
   source: manual
   params:
     run_qlty: "true"
+    # --- consumed by the decompose fragment (dc-*; fragments share this namespace) ---
+    decompose_base: "main"             # git ref the branch is measured against
+    decompose_source_threshold: "500"  # lines: src/ files created or grown past this are split
+    decompose_test_threshold: "700"    # lines: tests/ files created or grown past this are split
+  param_rules:
+    decompose_base: '[A-Za-z0-9][A-Za-z0-9._/-]*'
+    decompose_source_threshold: '[1-9][0-9]{2,4}'
+    decompose_test_threshold: '[1-9][0-9]{2,4}'
 
 workspace_dir: "{work_dir}/claims-domain-build"
+
+include:
+  # Decompose pass: split files this branch created or grew past the line
+  # thresholds, no re-export facades (preexisting monsters are only reported).
+  # Injects: dc-find-oversized -> dc-decompose
+  - path: workflows/shared/decompose.yaml
+    prefix: dc
+    depends_on: [fix-integration]
+    reads_from: [fix-integration, implement-claims]
 
 stages:
 
@@ -672,8 +691,8 @@ stages:
 
   - name: verify
     kind: gather
-    depends_on: [fix-integration]
-    reads_from: [fix-integration, implement-claims]
+    depends_on: [dc-decompose]
+    reads_from: [dc-decompose, fix-integration, implement-claims]
     description: >
       Full verification pass: RUNS the code (tests, CLI smoke, render check).
       Do not skip execution in favour of reading.

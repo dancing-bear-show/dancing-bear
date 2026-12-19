@@ -150,7 +150,7 @@ def validate_rules(rules: dict) -> list[str]:
     If jsonschema is not installed, returns an empty list (validation skipped).
     """
     try:
-        import jsonschema  # noqa: PLC0415 - lazy import; jsonschema is optional
+        import jsonschema  # lazy import; jsonschema is optional
     except ImportError:
         return []  # jsonschema not installed — skip validation
 

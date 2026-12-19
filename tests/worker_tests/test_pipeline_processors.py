@@ -2,7 +2,7 @@
 
 Covers the SafeProcessor/BaseProducer wrappers introduced in normalize-domains:
 - JobSafeProcessor: happy-path (known handler) and sad-paths (unknown handler, handler raises)
-- JobResultProducer: happy-path (success outcome dispatched to q.finish)
+- JobResultProducer: happy-path (success outcome dispatched to qt.finish)
 - ShellJobProcessor: happy-path (exit-0 subprocess) and sad-paths (timeout, OSError)
 """
 
@@ -24,12 +24,12 @@ class TestJobSafeProcessorHappyPath(unittest.TestCase):
 
     def test_known_handler_success_returns_job_result(self):
         from core.pipeline import RequestConsumer
-        from worker.job_runtime import JobRequest, JobResult, JobSafeProcessor
+        from worker.job_processing import JobRequest, JobResult, JobSafeProcessor
 
         def _ok_handler(job_data):
             return (True, {"output": "done"})
 
-        with patch("worker.job_runtime.HANDLERS", {"my_type": _ok_handler}):
+        with patch("worker.job_processing.HANDLERS", {"my_type": _ok_handler}):
             proc = JobSafeProcessor("my_type", {"type": "my_type", "payload": {}})
             request = JobRequest(job_id="abc", payload={})
             envelope = proc.process(RequestConsumer(request).consume())
@@ -41,12 +41,12 @@ class TestJobSafeProcessorHappyPath(unittest.TestCase):
 
     def test_known_handler_failure_outcome_carries_error_string(self):
         from core.pipeline import RequestConsumer
-        from worker.job_runtime import JobRequest, JobResult, JobSafeProcessor
+        from worker.job_processing import JobRequest, JobResult, JobSafeProcessor
 
         def _fail_handler(job_data):
             return (False, "something went wrong")
 
-        with patch("worker.job_runtime.HANDLERS", {"bad_type": _fail_handler}):
+        with patch("worker.job_processing.HANDLERS", {"bad_type": _fail_handler}):
             proc = JobSafeProcessor("bad_type", {"type": "bad_type", "payload": {}})
             request = JobRequest(job_id="xyz", payload={})
             envelope = proc.process(RequestConsumer(request).consume())
@@ -63,9 +63,9 @@ class TestJobSafeProcessorSadPaths(unittest.TestCase):
 
     def test_unknown_handler_raises_usage_error(self):
         from core.pipeline import RequestConsumer
-        from worker.job_runtime import JobRequest, JobSafeProcessor
+        from worker.job_processing import JobRequest, JobSafeProcessor
 
-        with patch("worker.job_runtime.HANDLERS", {}):
+        with patch("worker.job_processing.HANDLERS", {}):
             proc = JobSafeProcessor("nonexistent_type", {"type": "nonexistent_type"})
             request = JobRequest(job_id="u1", payload={})
             # SafeProcessor catches the raised UsageError and wraps it in a failed envelope
@@ -77,12 +77,12 @@ class TestJobSafeProcessorSadPaths(unittest.TestCase):
 
     def test_handler_exception_produces_failed_envelope(self):
         from core.pipeline import RequestConsumer
-        from worker.job_runtime import JobRequest, JobSafeProcessor
+        from worker.job_processing import JobRequest, JobSafeProcessor
 
         def _boom(job_data):
             raise RuntimeError("handler exploded")
 
-        with patch("worker.job_runtime.HANDLERS", {"boom_type": _boom}):
+        with patch("worker.job_processing.HANDLERS", {"boom_type": _boom}):
             proc = JobSafeProcessor("boom_type", {"type": "boom_type"})
             request = JobRequest(job_id="b1", payload={})
             envelope = proc.process(RequestConsumer(request).consume())
@@ -98,11 +98,11 @@ class TestJobSafeProcessorSadPaths(unittest.TestCase):
 
 
 class TestJobResultProducerHappyPath(unittest.TestCase, QueueRootIsolationMixin):
-    """Consumer → JobSafeProcessor → JobResultProducer: success outcome → q.finish."""
+    """Consumer → JobSafeProcessor → JobResultProducer: success outcome → qt.finish."""
 
     def setUp(self):
         self.setup_queue_root()
-        from worker.queue_ops import finish as _real_finish
+        from worker.queue_transitions import finish as _real_finish
 
         self._real_finish = _real_finish
 
@@ -113,14 +113,15 @@ class TestJobResultProducerHappyPath(unittest.TestCase, QueueRootIsolationMixin)
     def test_success_outcome_dispatches_to_queue_finish(self):
         from core.pipeline import ResultEnvelope
         from worker import queue_ops as q
-        from worker.job_runtime import (
+        from worker.job_processing import (
             JobContext,
             JobResult,
             JobResultProducer,
             OutcomeContext,
             WorkerConfig,
         )
-        from worker.queue_ops import Job, enqueue, start_processing
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         q.QUEUE_ROOT = self.root
         pending = enqueue(Job(id="rp_ok", type="noop", payload={}), root=self.root)
@@ -140,8 +141,8 @@ class TestJobResultProducerHappyPath(unittest.TestCase, QueueRootIsolationMixin)
         )
         producer = JobResultProducer(outcome_ctx)
         with (
-            patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.job_processing.log_perf_jsonl"),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             producer.produce(envelope)
 
@@ -151,8 +152,14 @@ class TestJobResultProducerHappyPath(unittest.TestCase, QueueRootIsolationMixin)
         """BaseProducer.produce() skips _produce_success on failed envelopes."""
         from core.pipeline import ResultEnvelope
         from worker import queue_ops as q
-        from worker.job_runtime import JobContext, JobResultProducer, OutcomeContext, WorkerConfig
-        from worker.queue_ops import Job, enqueue, start_processing
+        from worker.job_processing import (
+            JobContext,
+            JobResultProducer,
+            OutcomeContext,
+            WorkerConfig,
+        )
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         q.QUEUE_ROOT = self.root
         pending = enqueue(Job(id="rp_err", type="noop", payload={}), root=self.root)

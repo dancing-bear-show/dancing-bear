@@ -401,5 +401,90 @@ class TestTechnologiesSectionRenderer(unittest.TestCase):
         self.assertTrue(any("Container platform" in t for t in texts))
 
 
+@mock_docx_modules
+class TestTechnologiesSectionRendererEdgeCases(unittest.TestCase):
+    """Edge cases for TechnologiesSectionRenderer: empty, unmatched, bad limits."""
+
+    def _get_renderer(self):
+        from resume.docx_sections_skills import TechnologiesSectionRenderer
+
+        return make_fake_renderer(TechnologiesSectionRenderer)
+
+    @staticmethod
+    def _texts(doc) -> list[str]:
+        return ["".join(r.text for r in p.runs) for p in doc.paragraphs]
+
+    def test_no_technologies_renders_nothing_but_valid_input_does(self):
+        renderer, doc = self._get_renderer()
+        renderer.render(Resume.from_dict({"technologies": []}))
+        self.assertEqual(doc.paragraphs, [])
+
+        control, control_doc = self._get_renderer()
+        control.render(Resume.from_dict({"technologies": ["Docker"]}))
+        self.assertEqual(len(control_doc.paragraphs), 1)
+
+    def test_items_with_empty_name_are_dropped(self):
+        renderer, _ = self._get_renderer()
+        resume = Resume.from_dict({"technologies": [{"name": ""}, {"name": "Docker"}]})
+        result = renderer._collect_tech_items(resume, None)
+        self.assertEqual([it.text for it in result], ["Docker"])
+
+    def test_skills_group_with_non_technology_title_is_not_a_fallback(self):
+        renderer, _ = self._get_renderer()
+        resume = Resume.from_dict(
+            {
+                "technologies": [],
+                "skills_groups": [{"title": "Languages", "items": ["Python"]}],
+            }
+        )
+        self.assertEqual(renderer._collect_tech_items(resume, None), [])
+
+    def test_skills_group_title_match_is_case_insensitive_and_trimmed(self):
+        renderer, _ = self._get_renderer()
+        resume = Resume.from_dict(
+            {
+                "technologies": [],
+                "skills_groups": [{"title": "  TOOLS ", "items": ["Git"]}],
+            }
+        )
+        result = renderer._collect_tech_items(resume, None)
+        self.assertEqual([it.text for it in result], ["Git"])
+
+    def test_explicit_technologies_win_over_skills_groups_fallback(self):
+        renderer, _ = self._get_renderer()
+        resume = Resume.from_dict(
+            {
+                "technologies": ["Docker"],
+                "skills_groups": [{"title": "Technologies", "items": ["Git"]}],
+            }
+        )
+        result = renderer._collect_tech_items(resume, None)
+        self.assertEqual([it.text for it in result], ["Docker"])
+
+    def test_max_items_truncates_rendered_items(self):
+        renderer, doc = self._get_renderer()
+        resume = Resume.from_dict({"technologies": ["A", "B", "C"]})
+        renderer.render(resume, sec={"max_items": 2, "bullets": False})
+        self.assertEqual(self._texts(doc), ["A • B"])
+
+    def test_non_numeric_max_items_falls_back_to_no_limit(self):
+        renderer, doc = self._get_renderer()
+        resume = Resume.from_dict({"technologies": ["A", "B", "C"]})
+        renderer.render(resume, sec={"max_items": "lots", "bullets": False})
+        self.assertEqual(self._texts(doc), ["A • B • C"])
+
+    def test_negative_max_items_means_no_limit(self):
+        renderer, doc = self._get_renderer()
+        resume = Resume.from_dict({"technologies": ["A", "B", "C"]})
+        renderer.render(resume, sec={"max_items": -1, "bullets": False})
+        self.assertEqual(self._texts(doc), ["A • B • C"])
+
+    def test_empty_separator_falls_back_to_default_bullet_separator(self):
+        renderer, doc = self._get_renderer()
+        resume = Resume.from_dict({"technologies": ["A", "B"]})
+        renderer.render(resume, sec={"separator": "", "bullets": False})
+        self.assertEqual(self._texts(doc), ["A • B"])
+
+
 if __name__ == "__main__":
     unittest.main()

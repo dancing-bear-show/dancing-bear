@@ -1,5 +1,6 @@
 """Behavioral tests for the stdlib helper scripts under workflows/shared/scripts/
-(changed-set parser, suite verdict, coverage classifier), plus structural pins
+(changed-set parser, suite verdict, coverage classifier; the oversized-file finder is
+tested in test_oversized_files.py), plus structural pins
 that every stage needing a helper invokes it by path and no inline copy remains.
 
 The scripts are run as the stages run them: a fresh interpreter with ``-I`` and
@@ -21,6 +22,7 @@ WORKFLOW = REPO / "workflows" / "code" / "cli-expansion-build.yaml"
 SHARED = REPO / "workflows" / "shared"
 EXPAND_COVERAGE = SHARED / "expand-coverage.yaml"
 BATCH_FIX_VERIFY = SHARED / "batch-fix-verify.yaml"
+DECOMPOSE = SHARED / "decompose.yaml"
 CONSOLIDATE_SCHEMA = REPO / "workflows" / "resume" / "consolidate-schema.yaml"
 CLAIMED_RE = re.compile(r"CLAIMED SET \(canonical text.*?by definition\)\.", re.S)
 VERDICT_TEXT_RE = re.compile(r"SUITE VERDICT \(workflows/shared/scripts/.*?is red\.", re.S)
@@ -371,6 +373,10 @@ class HelperReferenceTests(unittest.TestCase):
             "coverage-gate": ("suite_verdict",),
         },
         BATCH_FIX_VERIFY: {"verify-fixes": ("suite_verdict",)},
+        DECOMPOSE: {
+            "find-oversized": ("oversized_files",),
+            "decompose": ("oversized_files", "suite_verdict"),
+        },
     }
 
     def test_every_stage_references_its_helper_by_path(self):
@@ -383,8 +389,20 @@ class HelperReferenceTests(unittest.TestCase):
                             f"./bin/py -I workflows/shared/scripts/{helper}.py", stages[stage]
                         )
 
+    def test_scaffold_impl_verifies_decompose_output_before_human_gate(self):
+        stages = {
+            st["name"]: st
+            for st in yaml.safe_load(
+                (REPO / "workflows" / "code" / "scaffold-impl.yaml").read_text()
+            )["stages"]
+        }
+        self.assertEqual(stages["verify-decompose"]["depends_on"], ["dc-decompose"])
+        self.assertIn("verify-decompose", stages["human-gate"]["depends_on"])
+        self.assertIn("verify-decompose", stages["human-gate"]["reads_from"])
+        self.assertNotIn("dc-decompose", stages["human-gate"]["depends_on"])
+
     def test_helper_scripts_exist(self):
-        for name in ("changed_set", "suite_verdict", "coverage_classify"):
+        for name in ("changed_set", "suite_verdict", "coverage_classify", "oversized_files"):
             self.assertTrue((SCRIPTS / f"{name}.py").is_file(), name)
 
     def test_no_inline_copy_remains_in_any_workflow(self):

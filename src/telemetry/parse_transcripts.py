@@ -102,7 +102,7 @@ def _run_parse_transcripts(request: TranscriptParseRequest, fmt: str) -> None:
     writer = OutputWriter()
     envelope = TranscriptParseProcessor().process(RequestConsumer(request).consume())
     if envelope.ok():
-        TranscriptParseProducer(writer=writer)._produce_success(  # noqa: SLF001 - direct call to pass fmt context
+        TranscriptParseProducer(writer=writer)._produce_success(
             envelope.unwrap(),
             {"fmt": fmt},
         )

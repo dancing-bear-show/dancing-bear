@@ -197,7 +197,7 @@ def _resolve_timeout(payload: dict[str, object], max_tokens: int) -> float:
     from max_tokens via _derived_timeout so that a request using a large
     token budget is not misclassified as a transport failure.
 
-    payload["timeout"] is only injected by job_runtime, and only for a
+    payload["timeout"] is only injected by job_processing, and only for a
     positive resolved timeout_sec (a per-job timeout_sec or the daemon's
     --job-timeout); anything else there was put in the payload by hand and
     is rejected like any other invalid option. A smaller value is honoured.

@@ -24,14 +24,10 @@ from tests.workflow_tests.helpers.factories import (
 from workflow.cli_dispatch import (
     _build_plan_json,
     _build_resolved_params,
-    _build_stage_row,
     _cmd_init_workspace,
     _cmd_lint,
-    _cmd_list,
     _cmd_parse,
-    _cmd_resume,
     _cmd_run,
-    _cmd_status,
     _cmd_validate_fragment,
     _confirm_execution,
     _generate_run_id,
@@ -40,10 +36,16 @@ from workflow.cli_dispatch import (
     _parse_params,
     _parse_workflow_safe,
     _resolve_base_dir,
+)
+from workflow.cli_dispatch_gate import _cmd_snapshot_dirty
+from workflow.cli_dispatch_inspect import (
+    _build_stage_row,
+    _cmd_list,
+    _cmd_resume,
+    _cmd_status,
     _stage_names_from_manifest,
     _stage_names_from_plan,
 )
-from workflow.cli_dispatch_review import _cmd_snapshot_dirty
 from workflow.models import StageStatus
 
 # ---------------------------------------------------------------------------
@@ -1045,7 +1047,7 @@ class TestCmdListImportError(unittest.TestCase):
             args = _make_args(format="json")
             with (
                 patch("os.getcwd", return_value=tmp_dir),
-                patch("workflow.cli_dispatch.parse_workflow", side_effect=err),
+                patch("workflow.cli_dispatch_inspect.parse_workflow", side_effect=err),
             ):
                 with self.assertRaises(CLIError) as ctx:
                     _cmd_list(args)

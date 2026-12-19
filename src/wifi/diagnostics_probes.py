@@ -110,7 +110,7 @@ def run_diagnosis(
     resolver: Callable[[str], DnsResult] | None = None,
     http_probe_fn: Callable[[str], HttpResult] | None = None,
 ) -> Report:
-    from .diagnostics_report import (  # noqa: PLC0415 - local import to avoid circular dependency
+    from .diagnostics_report import (  # local import to avoid circular dependency
         DiagnoseResults,
         Report,
         _detect_icmp_filtered,

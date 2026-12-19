@@ -59,6 +59,26 @@ class TestAddArgumentWithHelp(unittest.TestCase):
         args = parser.parse_args(["--verbose"])
         self.assertTrue(args.verbose)
 
+    def test_empty_help_text_is_passed_through_not_treated_as_none(self):
+        """help_text="" takes the help= branch; only None omits help."""
+        parser = argparse.ArgumentParser()
+        _add_argument_with_help(parser, "--empty", "")
+        _add_argument_with_help(parser, "--absent", None)
+
+        actions = {a.dest: a for a in parser._actions}
+        self.assertEqual(actions["empty"].help, "")
+        self.assertIsNone(actions["absent"].help)
+
+    def test_kwargs_forwarded_when_help_text_is_none(self):
+        """The None branch still forwards extra kwargs and sets no help."""
+        parser = argparse.ArgumentParser()
+        _add_argument_with_help(parser, "--port", None, default=8080, type=int)
+
+        action = next(a for a in parser._actions if a.dest == "port")
+        self.assertIsNone(action.help)
+        self.assertEqual(parser.parse_args([]).port, 8080)
+        self.assertEqual(parser.parse_args(["--port", "9"]).port, 9)
+
 
 class TestAddOutlookAuthArgsHelpers(unittest.TestCase):
     """Test add_outlook_auth_args uses helper functions correctly."""

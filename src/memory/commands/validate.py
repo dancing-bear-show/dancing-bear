@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 
 from core.cli_output import emit_rows
+from memory.check_types import CheckResult
 from memory.commands._common import (
     ALL_STORES_ARG,
     DRY_RUN_ARG,
@@ -22,7 +23,7 @@ from memory.commands._common import (
 )
 from memory.discovery import discover_stores, load_store
 from memory.models import MemoryStore
-from memory.validation import CHECK_REGISTRY, CheckResult, run_checks
+from memory.validation import CHECK_REGISTRY, run_checks
 
 _VALIDATE_HEADERS = ["check_id", "severity", "target", "message", "fixable"]
 

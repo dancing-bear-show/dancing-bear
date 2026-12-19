@@ -81,7 +81,7 @@ def _compile_cache_path(
 
 def _render_compile_output(payload: dict, fmt: str) -> None:
     """Render compile output in the requested format."""
-    from workflow.cli import _emit_one
+    from workflow.cli_app import _emit_one
 
     _excluded = ("groups", "resolutions", "contract_warnings_detail")
     summary = {k: v for k, v in payload.items() if k not in _excluded}

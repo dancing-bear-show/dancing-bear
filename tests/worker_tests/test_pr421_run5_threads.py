@@ -43,6 +43,7 @@ from tests.worker_tests.test_daemon_nonblocking import (
     _wait_for,
 )
 from worker import queue_ops as q
+from worker import queue_transitions as qt
 from worker.queue_ops import Job, enqueue
 
 
@@ -69,7 +70,7 @@ class TestPruneLiveThreadsSurvivesRequeueError(unittest.TestCase, QueueRootIsola
         self.join_new_threads_before_restore()
         base = _patch_queue_root(self.root)
         base.enter_context(
-            patch.dict("worker.job_runtime.HANDLERS", {"fast": lambda _d: (True, "ok")})
+            patch.dict("worker.job_processing.HANDLERS", {"fast": lambda _d: (True, "ok")})
         )
         self.addCleanup(base.close)
 
@@ -101,7 +102,7 @@ class TestPruneLiveThreadsSurvivesRequeueError(unittest.TestCase, QueueRootIsola
         and terminate run_daemon.
         """
         pending = enqueue(Job(id="prune5-err", type="fast", payload={}, attempts=1), root=self.root)
-        real_start = q.start_processing
+        real_start = qt.start_processing
         claim = real_start(pending, self.root)
         self.assertIsNotNone(claim)
         assert claim is not None  # nosec B101 - narrows Optional for type checker
@@ -118,7 +119,7 @@ class TestPruneLiveThreadsSurvivesRequeueError(unittest.TestCase, QueueRootIsola
             raise OSError("simulated I/O error during prune")
 
         with (
-            patch("worker.job_runtime.q.requeue_processing", side_effect=_raise),
+            patch("worker.queue_transitions.requeue_processing", side_effect=_raise),
             self.assertLogs("worker.job_runtime", "ERROR"),
         ):
             runner._prune_live_threads()  # must not raise
@@ -155,7 +156,7 @@ class TestDrainLockBudgetFloorsAtZero(unittest.TestCase, QueueRootIsolationMixin
             return True, "ok"
 
         base = _patch_queue_root(self.root)
-        base.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"slow": _slow}))
+        base.enter_context(patch.dict("worker.job_processing.HANDLERS", {"slow": _slow}))
         self.addCleanup(base.close)
 
         runner = _make_runner(self.root, max_per_tick=1)
@@ -187,7 +188,7 @@ class TestDrainLockBudgetFloorsAtZero(unittest.TestCase, QueueRootIsolationMixin
             return True, "ok"
 
         base = _patch_queue_root(self.root)
-        base.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"slow": _slow}))
+        base.enter_context(patch.dict("worker.job_processing.HANDLERS", {"slow": _slow}))
         self.addCleanup(base.close)
 
         runner = _make_runner(self.root, max_per_tick=1)
@@ -200,14 +201,14 @@ class TestDrainLockBudgetFloorsAtZero(unittest.TestCase, QueueRootIsolationMixin
         )
 
         captured_timeouts: list[float | None] = []
-        real_requeue = q.requeue_processing
+        real_requeue = qt.requeue_processing
 
         def _capture(*args: object, **kwargs: object) -> Path | None:
             captured_timeouts.append(kwargs.get("lock_timeout"))  # type: ignore[arg-type]
             return real_requeue(*args, **kwargs)  # type: ignore[arg-type]
 
         with (
-            patch("worker.job_runtime.q.requeue_processing", side_effect=_capture),
+            patch("worker.queue_transitions.requeue_processing", side_effect=_capture),
             self.assertLogs("worker.job_runtime", "WARNING"),
         ):
             # grace=0 means time.monotonic() + 0 as the deadline: by the time

@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import ClassVar
 from unittest.mock import patch
 
+from memory.check_types import CheckResult
 from memory.models import IndexEntry, MemoryStore
-from memory.validation import CHECK_REGISTRY, CheckResult, run_checks
+from memory.validation import CHECK_REGISTRY, run_checks
 from tests.memory_tests.fixtures import (
     CURRENT_FORMAT_INDEX,
     CURRENT_FORMAT_MEMORY,
@@ -646,7 +647,7 @@ class TestFixApplication(MemoryTestCase):
     def test_fix_schema_no_frontmatter_archives_file(self) -> None:
         """fix=True for schema-no-frontmatter must back up and move the
         offending file into an _archive/ subdirectory."""
-        from memory.validation import _FIXERS
+        from memory.fixers import _FIXERS
 
         raw_path = self.tmp / "no_frontmatter.md"
         raw_path.write_text("Just a plain markdown file, no frontmatter.\n", encoding="utf-8")
@@ -676,19 +677,19 @@ class TestFixApplication(MemoryTestCase):
 
 class TestTokenize(unittest.TestCase):
     def test_tokenize_lowercases_and_splits(self) -> None:
-        from memory.validation import _tokenize
+        from memory.checks_index import _tokenize
 
         result = _tokenize("Hello World 123")
         self.assertEqual(result, {"hello", "world", "123"})
 
     def test_tokenize_empty_string(self) -> None:
-        from memory.validation import _tokenize
+        from memory.checks_index import _tokenize
 
         result = _tokenize("")
         self.assertEqual(result, set())
 
     def test_tokenize_punctuation_only(self) -> None:
-        from memory.validation import _tokenize
+        from memory.checks_index import _tokenize
 
         result = _tokenize("!!! --- ???")
         self.assertEqual(result, set())
@@ -1149,7 +1150,7 @@ class TestRefDeadCli(MemoryTestCase):
         )
         store = _make_store(self.tmp, memories=(m,))
 
-        with patch("memory.validation.git_toplevel") as mock_sub:
+        with patch("memory.checks_refs.git_toplevel") as mock_sub:
             mock_sub.return_value = real_repo
             results = run_checks(store, checks=("ref-dead-cli",), repo=str(garbled_repo))
 
@@ -1168,7 +1169,7 @@ class TestRefDeadCli(MemoryTestCase):
         )
         store = _make_store(self.tmp, memories=(m,))
 
-        with patch("memory.validation.git_toplevel") as mock_sub:
+        with patch("memory.checks_refs.git_toplevel") as mock_sub:
             mock_sub.return_value = None
             results = run_checks(store, checks=("ref-dead-cli",), repo=str(garbled_repo))
 
@@ -1188,7 +1189,7 @@ class TestRefDeadCli(MemoryTestCase):
         )
         store = _make_store(self.tmp, memories=(m,))
 
-        with patch("memory.validation.git_toplevel") as mock_sub:
+        with patch("memory.checks_refs.git_toplevel") as mock_sub:
             mock_sub.return_value = also_no_bin
             results = run_checks(store, checks=("ref-dead-cli",), repo=str(garbled_repo))
 
@@ -1204,7 +1205,7 @@ class TestRefDeadCli(MemoryTestCase):
 class TestFixerNoIndexPath(MemoryTestCase):
     def test_fix_index_orphan_noop_when_no_index_path(self) -> None:
         """_apply_fix_index_orphan must be a no-op when store.index_path is None."""
-        from memory.validation import _FIXERS
+        from memory.fixers import _FIXERS
 
         m = _make_memory(
             self.tmp,
@@ -1223,7 +1224,7 @@ class TestFixerNoIndexPath(MemoryTestCase):
 
     def test_fix_index_dangling_noop_when_no_index_path(self) -> None:
         """_apply_fix_index_dangling must be a no-op when store.index_path is None."""
-        from memory.validation import _FIXERS
+        from memory.fixers import _FIXERS
 
         store = _make_store(self.tmp, index_path=None)
         finding = CheckResult(
@@ -1237,7 +1238,7 @@ class TestFixerNoIndexPath(MemoryTestCase):
 
     def test_fix_index_duplicate_section_noop_when_no_index_path(self) -> None:
         """_apply_fix_index_duplicate_section must be a no-op when store.index_path is None."""
-        from memory.validation import _FIXERS
+        from memory.fixers import _FIXERS
 
         store = _make_store(self.tmp, index_path=None)
         finding = CheckResult(
@@ -1258,7 +1259,7 @@ class TestFixerNoIndexPath(MemoryTestCase):
 class TestFixSchemaTypeSadPaths(MemoryTestCase):
     def test_fix_schema_missing_type_ignores_wrong_check_id(self) -> None:
         """Findings with check_id other than schema-missing-type must be ignored."""
-        from memory.validation import _FIXERS
+        from memory.fixers import _FIXERS
 
         store = _make_store(self.tmp, memories=())
         finding = CheckResult(
@@ -1272,7 +1273,7 @@ class TestFixSchemaTypeSadPaths(MemoryTestCase):
 
     def test_fix_schema_missing_type_noop_when_target_not_in_store(self) -> None:
         """Finding whose target slug does not match any store memory must be a no-op."""
-        from memory.validation import _FIXERS
+        from memory.fixers import _FIXERS
 
         store = _make_store(self.tmp, memories=())
         finding = CheckResult(
@@ -1286,8 +1287,8 @@ class TestFixSchemaTypeSadPaths(MemoryTestCase):
 
     def test_fix_schema_missing_type_noop_for_unknown_prefix(self) -> None:
         """A memory slug with an unrecognized prefix must produce no file modification."""
+        from memory.fixers import _FIXERS
         from memory.models import Memory, MemoryFrontmatter, SchemaShape
-        from memory.validation import _FIXERS
 
         mem_path = self.tmp / "unknown_typeless.md"
         mem_path.write_text(
@@ -1342,7 +1343,7 @@ class TestFixSchemaTypeSadPaths(MemoryTestCase):
 class TestFixSchemaNoFrontmatterSadPaths(MemoryTestCase):
     def test_fix_schema_no_frontmatter_ignores_wrong_check_id(self) -> None:
         """Findings with check_id other than schema-no-frontmatter must be ignored."""
-        from memory.validation import _FIXERS
+        from memory.fixers import _FIXERS
 
         raw_path = self.tmp / "some_file.md"
         raw_path.write_text("content\n", encoding="utf-8")
@@ -1359,7 +1360,7 @@ class TestFixSchemaNoFrontmatterSadPaths(MemoryTestCase):
 
     def test_fix_schema_no_frontmatter_noop_when_file_missing(self) -> None:
         """When the target path doesn't exist, the fixer must not raise."""
-        from memory.validation import _FIXERS
+        from memory.fixers import _FIXERS
 
         store = _make_store(self.tmp)
         finding = CheckResult(
@@ -1380,8 +1381,8 @@ class TestFixSchemaNoFrontmatterSadPaths(MemoryTestCase):
 class TestRewriteFrontmatterTypeNested(MemoryTestCase):
     def test_rewrite_inserts_under_metadata_in_nested_dialect(self) -> None:
         """A file with a nested 'metadata:' block must get type inserted under metadata."""
+        from memory.fixers import _FIXERS
         from memory.models import Memory, MemoryFrontmatter, SchemaShape
-        from memory.validation import _FIXERS
 
         mem_path = self.tmp / "feedback_nested.md"
         mem_path.write_text(
@@ -1428,8 +1429,8 @@ class TestRewriteFrontmatterTypeNested(MemoryTestCase):
 
     def test_rewrite_frontmatter_type_no_closing_dashes(self) -> None:
         """A file that starts with --- but has no closing --- falls through to prepend path."""
+        from memory.fixers import _rewrite_frontmatter_type
         from memory.models import MemoryType
-        from memory.validation import _rewrite_frontmatter_type
 
         broken_path = self.tmp / "broken_fm.md"
         broken_path.write_text(
@@ -1596,7 +1597,8 @@ class TestStaleSupersededPrCheck(MemoryTestCase):
         return parse_memory_file(f, project_slug="test-slug")
 
     def test_fires_on_closed_pr(self) -> None:
-        from memory.validation import _check_stale_superseded_pr, _CheckContext
+        from memory.check_types import _CheckContext
+        from memory.checks_refs import _check_stale_superseded_pr
 
         m = self._make_project_memory("project_foo", "See PR #42 for details.")
         store = _make_store(self.tmp, memories=(m,))
@@ -1612,7 +1614,8 @@ class TestStaleSupersededPrCheck(MemoryTestCase):
         self.assertIn("closed", results[0].message)
 
     def test_fires_on_merged_pr(self) -> None:
-        from memory.validation import _check_stale_superseded_pr, _CheckContext
+        from memory.check_types import _CheckContext
+        from memory.checks_refs import _check_stale_superseded_pr
 
         m = self._make_project_memory("project_bar", "See PR #99 for details.")
         store = _make_store(self.tmp, memories=(m,))
@@ -1625,7 +1628,8 @@ class TestStaleSupersededPrCheck(MemoryTestCase):
         self.assertIn("merged", results[0].message)
 
     def test_skips_open_pr(self) -> None:
-        from memory.validation import _check_stale_superseded_pr, _CheckContext
+        from memory.check_types import _CheckContext
+        from memory.checks_refs import _check_stale_superseded_pr
 
         m = self._make_project_memory("project_open", "Tracking PR #7.")
         store = _make_store(self.tmp, memories=(m,))
@@ -1635,7 +1639,8 @@ class TestStaleSupersededPrCheck(MemoryTestCase):
         self.assertEqual(results, ())
 
     def test_skips_on_network_failure(self) -> None:
-        from memory.validation import _check_stale_superseded_pr, _CheckContext
+        from memory.check_types import _CheckContext
+        from memory.checks_refs import _check_stale_superseded_pr
 
         m = self._make_project_memory("project_net", "See PR #5.")
         store = _make_store(self.tmp, memories=(m,))
@@ -1648,7 +1653,8 @@ class TestStaleSupersededPrCheck(MemoryTestCase):
         self.assertEqual(results, ())
 
     def test_only_runs_on_project_memories(self) -> None:
-        from memory.validation import _check_stale_superseded_pr, _CheckContext
+        from memory.check_types import _CheckContext
+        from memory.checks_refs import _check_stale_superseded_pr
 
         m = self._make_feedback_memory("feedback_pr", "See PR #123 for details.")
         store = _make_store(self.tmp, memories=(m,))
@@ -1798,8 +1804,8 @@ class TestCurrentOnDiskFormat(MemoryTestCase):
 
 class TestFixWriteSafety(MemoryTestCase):
     def test_nested_dialect_uses_existing_child_indent(self) -> None:
+        from memory.fixers import _rewrite_frontmatter_type
         from memory.models import MemoryType
-        from memory.validation import _rewrite_frontmatter_type
 
         path = self.tmp / "feedback_four.md"
         path.write_text(
@@ -1812,8 +1818,9 @@ class TestFixWriteSafety(MemoryTestCase):
         )
 
     def test_unterminated_frontmatter_unchanged_and_not_fixable(self) -> None:
+        from memory.checks_schema import _is_unterminated_file
+        from memory.fixers import _rewrite_frontmatter_type
         from memory.models import MemoryType
-        from memory.validation import _is_unterminated_file, _rewrite_frontmatter_type
 
         path = self.tmp / "project_broken.md"
         content = "---\nname: project_broken\nno close\n"
@@ -1824,17 +1831,17 @@ class TestFixWriteSafety(MemoryTestCase):
         self.assertFalse(path.with_suffix(".md.bak").exists())
 
     def test_rewrite_goes_through_atomic_write(self) -> None:
+        from memory.fixers import _rewrite_frontmatter_type
         from memory.models import MemoryType
-        from memory.validation import _rewrite_frontmatter_type
 
         path = self.tmp / "project_atomic.md"
         path.write_text("---\nname: project_atomic\n---\nbody\n", encoding="utf-8")
-        with patch("memory.validation.atomic_write_text") as writer:
+        with patch("memory.fixers.atomic_write_text") as writer:
             _rewrite_frontmatter_type(path, MemoryType.PROJECT)
         writer.assert_called_once()
 
     def test_archival_does_not_overwrite_existing_archive_entry(self) -> None:
-        from memory.validation import _FIXERS
+        from memory.fixers import _FIXERS
 
         src = self.tmp / "notes.md"
         src.write_text("second\n", encoding="utf-8")
@@ -1848,7 +1855,7 @@ class TestFixWriteSafety(MemoryTestCase):
         self.assertEqual((archive / "notes.1.md").read_text(encoding="utf-8"), "second\n")
 
     def test_backup_replaces_symlink_instead_of_writing_through(self) -> None:
-        from memory.validation import _write_backup
+        from memory.fixers import _write_backup
 
         victim = self.tmp / "victim.txt"
         victim.write_text("keep", encoding="utf-8")
@@ -1864,8 +1871,9 @@ class TestFixWriteSafety(MemoryTestCase):
 
 class TestContradictionExcerptWindow(MemoryTestCase):
     def test_memory_excerpt_is_windowed_around_anchor(self) -> None:
+        from memory.check_types import _CheckContext
+        from memory.checks_index import _check_contradiction_topic_overlap
         from memory.parser import extract_anchors
-        from memory.validation import _check_contradiction_topic_overlap, _CheckContext
 
         probe = "Never use `rm -rf` in scripts."
         anchors = extract_anchors(probe)
@@ -1894,7 +1902,8 @@ class TestStaleSupersededPrNoCwdFallback(MemoryTestCase):
     def test_cwd_checkout_bin_github_is_never_executed(self) -> None:
         import os
 
-        from memory.validation import _check_stale_superseded_pr, _CheckContext
+        from memory.check_types import _CheckContext
+        from memory.checks_refs import _check_stale_superseded_pr
 
         evil = self.tmp / "evil"
         (evil / "bin").mkdir(parents=True)
@@ -1904,7 +1913,7 @@ class TestStaleSupersededPrNoCwdFallback(MemoryTestCase):
         self.addCleanup(os.chdir, cwd)
         os.chdir(evil)
         with (
-            patch("memory.validation.git_toplevel", return_value=evil),
+            patch("memory.checks_refs.git_toplevel", return_value=evil),
             patch("core.process.subprocess.run") as run,
         ):
             m = _make_project_memory(self.tmp, "project_x", "See PR #7.")
@@ -1913,11 +1922,11 @@ class TestStaleSupersededPrNoCwdFallback(MemoryTestCase):
         run.assert_not_called()
 
     def test_dead_cli_keeps_toplevel_fallback(self) -> None:
-        from memory.validation import _resolve_repo_root
+        from memory.checks_refs import _resolve_repo_root
 
         top = self.tmp / "top"
         (top / "bin").mkdir(parents=True)
-        with patch("memory.validation.git_toplevel", return_value=top):
+        with patch("memory.checks_refs.git_toplevel", return_value=top):
             self.assertEqual(_resolve_repo_root(None, "bin"), top)
             self.assertIsNone(_resolve_repo_root(None, "bin", allow_toplevel_fallback=False))
 

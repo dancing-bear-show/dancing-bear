@@ -163,7 +163,7 @@ def _run_with_lock(request: _GenerationRequest) -> tuple[str, dict[str, object]]
     "terminal-"/"deferred-" prefixed string from QwenGuardError, or a PLAIN
     string from QwenTransientError, prefixed TRANSIENT_OUTCOME_PREFIX —
     connection-refused, timeout, and HTTP 5xx are contract.retry_map
-    "plain" outcomes, so job_runtime's ordinary attempts/backoff loop must
+    "plain" outcomes, so job_processing's ordinary attempts/backoff loop must
     see them, not the terminal/deferred fast paths. The fixed prefix keeps
     the outcome non-empty even when the exception message is. Masking
     happens once, at handle_qwen_patch's boundary.

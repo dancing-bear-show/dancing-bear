@@ -42,6 +42,9 @@ _HEADING = re.compile(r"^(#{2,6})\s+(.*?)\s*$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _NUMBERED = re.compile(r"^\d+[.)]\s+(.*)$")
 _BULLET = re.compile(r"^[-*]\s+(.*)$")
+#: ``**1. Title.** rest``: group 1 is the text after the number, with the
+#: bold markers still open, so ``_item_title`` sees ``**Title.** rest``.
+_BOLD_NUMBERED = re.compile(r"^\*\*\d+[.)]\s+(.*)$")
 _BOLD_TITLE = re.compile(r"^\*\*(.+?)\*\*\s*(.*)$")
 #: A heading that names a group of findings rather than one finding. Anchored
 #: to the WHOLE title: "Blocking: race in X" and "Other callers of foo" are
@@ -177,7 +180,7 @@ class _Scan:
         group = self.group
         if group is None:
             return False
-        for pattern in (_NUMBERED, _BULLET):
+        for pattern in (_NUMBERED, _BOLD_NUMBERED, _BULLET):
             match = pattern.match(raw)
             if match and group.marker in (None, pattern):
                 # Once a group's first item is numbered, an unindented "- "
@@ -185,7 +188,10 @@ class _Scan:
                 group.marker = pattern
                 group.items += 1
                 self._close()
-                title, rest = _item_title(match.group(1))
+                text = match.group(1)
+                if pattern is _BOLD_NUMBERED:
+                    text = f"**{text}"
+                title, rest = _item_title(text)
                 self.current = ClaudeFinding(title, group.severity, group.section, [rest])
                 return True
         return False

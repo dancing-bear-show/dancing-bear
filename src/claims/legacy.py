@@ -147,6 +147,8 @@ def _csv_rows(
                 raise ConfigError(f"{where}: source is empty")
             person = person_key(r["person"], cfg, where)
             src = (intake / source).resolve()
+            if intake.resolve() not in src.parents:
+                raise ConfigError(f"{where}: source resolves outside the --intake folder")
             archive.append(_Archive(src, _archive_rel(r, person, cfg, where)))
             out.append(
                 _row(
@@ -260,8 +262,9 @@ def from_legacy(
     parse_round_file(read_round_text(dump_round(number, when, rows), target), target, rnd, cfg)
     todo, reused = _plan_copies(rnd, archive)
     _copy_in(todo)
-    for row, a in zip(rows, archive, strict=False):
-        row["file"] = a.rel
+    if archive:  # rows.csv path: one archive entry per row; xlsx rows keep their own file
+        for row, a in zip(rows, archive, strict=True):
+            row["file"] = a.rel
     text = dump_round(number, when, rows)
     rf = parse_round_file(read_round_text(text, target), target, rnd, cfg)
     atomic_write_text(

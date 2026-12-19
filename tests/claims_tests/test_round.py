@@ -71,6 +71,14 @@ class TestValid(RoundCase):
         rf = self.load([receipt_entry(person="Pat Example")])
         self.assertEqual(rf.receipts[0].person, "Pat")
 
+    def test_same_invoice_for_different_people_is_accepted(self) -> None:
+        rf = self.load([receipt_entry(person="Pat"), receipt_entry(person="Sam")])
+        self.assertEqual([r.person for r in rf.receipts], ["Pat", "Sam"])
+
+    def test_same_invoice_for_different_providers_is_accepted(self) -> None:
+        rf = self.load([receipt_entry(provider="Clinic A"), receipt_entry(provider="Clinic B")])
+        self.assertEqual([r.provider for r in rf.receipts], ["Clinic A", "Clinic B"])
+
     def test_empty_invoices_may_repeat(self) -> None:
         rf = self.load([receipt_entry(invoice=""), receipt_entry(invoice="")])
         self.assertEqual(len(rf.receipts), 2)
@@ -120,7 +128,7 @@ class TestErrors(RoundCase):
 
     def test_duplicate_invoice(self) -> None:
         self.assert_error(
-            "receipts[1].invoice: duplicate of receipts[0]",
+            "receipts[1].invoice: duplicate of receipts[0] (same provider, invoice and person)",
             [receipt_entry(), receipt_entry(date="2026-11-03")],
         )
 
@@ -235,12 +243,27 @@ class TestReconcileReadsRoundFile(RoundCase):
         rs = load_receipts(self.env.config())
         self.assertEqual([r.invoice for r in rs.receipts], ["INV-9"])
 
-    def test_round_yaml_warnings_reach_the_receipt_set(self) -> None:
+    def test_reconcile_survives_a_missing_receipt_file(self) -> None:
+        self.env.write_round([receipt_entry()])
+        (self.dir / "Receipts/pat-1.pdf").unlink()
+        rs = load_receipts(self.env.config())
+        self.assertEqual([r.invoice for r in rs.receipts], ["1001"])
+
+    def test_reconcile_does_not_repeat_the_not_archived_warning(self) -> None:
         outside = self.env.root / "scan.pdf"
         outside.write_bytes(b"%PDF")
         self.env.write_round([receipt_entry(file=str(outside))])
         rs = load_receipts(self.env.config())
-        self.assertTrue(any("not archived" in w for w in rs.warnings))
+        self.assertFalse(any("not archived" in w for w in rs.warnings))
+
+    def test_build_path_still_requires_the_file(self) -> None:
+        self.env.write_round([receipt_entry()])
+        (self.dir / "Receipts/pat-1.pdf").unlink()
+        cfg = self.env.config()
+        with self.assertRaises(ConfigError) as ctx:
+            load_round_file(cfg.rounds[1], cfg)
+        self.assertIn("receipts[0].file: file not found", str(ctx.exception))
+        self.assertEqual(load_round_file(cfg.rounds[1], cfg, check_files=False).warnings, [])
 
     def test_resubmission_marked_across_round_yaml_rounds(self) -> None:
         self.env.write_round([receipt_entry()])

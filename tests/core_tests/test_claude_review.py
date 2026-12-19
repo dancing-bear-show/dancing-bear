@@ -20,6 +20,12 @@ from core.copilot_overview import parse_overview
 from core.github.mutations import mark_reply_to
 
 FIXTURE = (Path(__file__).parent / "data" / "claude_review_pr516.md").read_text(encoding="utf-8")
+BOLD_FIXTURE = (Path(__file__).parent / "data" / "claude_review_pr531_bold_numbered.md").read_text(
+    encoding="utf-8"
+)
+SYNTHETIC_FIXTURE = (
+    Path(__file__).parent / "data" / "claude_review_bold_numbered_synthetic.md"
+).read_text(encoding="utf-8")
 REPO_FILES = [
     "src/phone/layout_merge.py",
     "src/phone/layout_restore.py",
@@ -298,6 +304,115 @@ class TestSplitFindingsNoFindings(unittest.TestCase):
         (finding,) = split_findings(body)
         self.assertEqual(finding.title, "Blocking: race in X")
         self.assertIn("src/a.py:1", finding.body)
+
+
+class TestBoldNumberedWithSubBullets(unittest.TestCase):
+    """Suggestions with an inner "- " list, then nits, then a "Looks good" list."""
+
+    def setUp(self) -> None:
+        self.findings = split_findings(SYNTHETIC_FIXTURE)
+
+    def test_finding_count_excludes_sub_bullets_and_looks_good(self) -> None:
+        # 3 bold-numbered suggestions + 2 nit bullets; the 2 sub-bullets inside
+        # suggestion 1 and the 2 "Looks good" bullets are not findings.
+        self.assertEqual(len(self.findings), 5)
+
+    def test_titles_and_severities(self) -> None:
+        self.assertEqual(
+            [(f.title, f.severity) for f in self.findings],
+            [
+                (
+                    "`round.yaml` rejects a repeated invoice even when it belongs to "
+                    "different people",
+                    "Medium",
+                ),
+                ("`import --move` can delete files outside `--intake`", "Medium"),
+                ("The third suggestion has no line citation", "Medium"),
+                ("`swap_in` isn't atomic across files", "Low"),
+                ("No lock on the round folder", "Low"),
+            ],
+        )
+
+    def test_sub_bullets_stay_in_the_item_body(self) -> None:
+        body = self.findings[0].body
+        self.assertIn("- one visit, one invoice, split into a row per person;", body)
+        self.assertIn("- two providers that both number invoices from `1`.", body)
+        self.assertIn("(provider, invoice, person)", body)
+        self.assertNotIn("Fix this", body)  # deep link is stripped
+
+    def test_looks_good_bullets_are_not_findings(self) -> None:
+        text = "\n".join(f.title + f.body for f in self.findings)
+        self.assertNotIn("Manifest entries", text)
+        self.assertNotIn("normalised", text)
+
+    def test_path_and_line_come_from_the_first_citation(self) -> None:
+        files = ["src/pkg/swap.py", "src/pkg/round.py"]
+        body = "**Claude finished a task in 1m 2s**\n\n---\n" + SYNTHETIC_FIXTURE
+        _, records = _parse(_review(body), repo_files=files)
+        rows = list(records.values())
+        self.assertEqual(len(rows), 5)
+        self.assertEqual((rows[0]["path"], rows[0]["line"]), ("src/pkg/round.py", 88))
+        # Two citations in item 2: the first wins.
+        self.assertEqual((rows[1]["path"], rows[1]["line"]), ("src/pkg/legacy.py", 149))
+        # No `path:line` citation: nothing is guessed.
+        self.assertEqual((rows[2]["path"], rows[2]["line"]), (None, None))
+        # Bare filename in a nit resolves to the unique tracked file.
+        self.assertEqual((rows[3]["path"], rows[3]["line"]), ("src/pkg/swap.py", 117))
+        self.assertEqual((rows[4]["path"], rows[4]["line"]), (None, None))
+
+
+class TestBoldNumberedItems(unittest.TestCase):
+    def test_real_pr531_review_yields_seven_findings(self) -> None:
+        findings = split_findings(BOLD_FIXTURE)
+        self.assertEqual(
+            [f.title for f in findings],
+            [
+                "A test that passes on retry can never get through `cov-coverage-gate`",
+                "Flaky tests are handled differently across stages, despite the header "
+                "saying one rule judges every run",
+                '`suite_verdict.judge` compares the exit code with the exact string `"0"`',
+                "`checkpoint-commit` runs `ruff check --fix` + `format` after `cov-coverage-gate`",
+                "`changed_set.filter_paths` uses `os.path.relpath(workspace)`, which is "
+                "relative to the current directory",
+                "The prompt text is large and repeated",
+                "In `cli-expansion-build`, `source_root`/`test_path` only matter as the "
+                "fallback scope",
+            ],
+        )
+        self.assertEqual([f.severity for f in findings], ["Medium"] * 3 + ["Low"] * 4)
+
+    def test_locations_come_from_the_first_citation(self) -> None:
+        _, records = _parse(_review(BOLD_FIXTURE), repo_files=[])
+        rows = list(records.values())
+        self.assertEqual(len(rows), 7)
+        self.assertEqual(
+            (rows[0]["path"], rows[0]["line"]), ("workflows/shared/expand-coverage.yaml", 448)
+        )
+        self.assertEqual(rows[2]["line"], 68)  # bare filename, unresolved without a tracked match
+        self.assertIsNone(rows[2]["path"])
+        self.assertIsNone(rows[5]["line"])
+
+    def test_bold_label_and_nested_bullets_are_body(self) -> None:
+        body = (
+            "### 🟡 Suggestions\n\n"
+            "**1. First.** x\n"
+            "- detail `a.py:1`\n"
+            "1. step\n"
+            "**Fix:** do it\n\n"
+            "**2. Second.** y\n"
+        )
+        findings = split_findings(body)
+        self.assertEqual([f.title for f in findings], ["First", "Second"])
+        for text in ("- detail", "1. step", "**Fix:** do it"):
+            self.assertIn(text, findings[0].body)
+
+    def test_checked_and_fine_group_is_excluded(self) -> None:
+        body = "### Checked and fine\n- **ok:** fine\n"
+        self.assertEqual(split_findings(body), [])
+
+    def test_plain_numbered_and_bullet_groups_unchanged(self) -> None:
+        body = "### 🟢 Minor\n1. **One.** x\n2. **Two.** y\n### 🟢 Nits\n- **Three.** z"
+        self.assertEqual([f.title for f in split_findings(body)], ["One", "Two", "Three"])
 
 
 class TestParseOverviewFold(unittest.TestCase):

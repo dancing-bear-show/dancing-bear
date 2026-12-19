@@ -12,23 +12,36 @@ write to the real queue while demonstrating the failure.
 from __future__ import annotations
 
 import contextlib
+import importlib
 import inspect
 import os
+import pkgutil
 import tempfile
 import unittest
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from unittest.mock import patch
 
-from worker import queue_metrics, queue_ops
+from worker import queue_metrics, queue_ops, queue_transitions
 from worker._helpers import WORKER_STATE_DIR_ENV
 from worker.queue_ops import Job
+
+
+def _queue_modules() -> list[ModuleType]:
+    """Every ``worker.queue_*`` module, discovered so a new split cannot skip the check."""
+    names = sorted(
+        m.name
+        for m in pkgutil.iter_modules([str(Path(queue_ops.__file__).parent)])
+        if m.name.startswith("queue_")
+    )
+    return [importlib.import_module(f"worker.{name}") for name in names]
 
 
 def _root_defaults() -> dict[str, object]:
     """Map each queue function that takes ``root`` to that parameter's default."""
     found: dict[str, object] = {}
-    for module in (queue_ops, queue_metrics):
+    for module in _queue_modules():
         for name, fn in inspect.getmembers(module, inspect.isfunction):
             if fn.__module__ != module.__name__:
                 continue
@@ -41,8 +54,18 @@ def _root_defaults() -> dict[str, object]:
 
 class TestRootDefaultsResolveAtCallTime(unittest.TestCase):
     def test_every_root_default_is_none(self):
+        discovered = {m.__name__ for m in _queue_modules()}
+        expected = {
+            "worker.queue_maintenance",
+            "worker.queue_metrics",
+            "worker.queue_ops",
+            "worker.queue_publish",
+            "worker.queue_shutdown",
+            "worker.queue_transitions",
+        }
+        self.assertLessEqual(expected, discovered)
         defaults = _root_defaults()
-        self.assertIn("worker.queue_ops.start_processing", defaults)
+        self.assertIn("worker.queue_transitions.start_processing", defaults)
         self.assertIn("worker.queue_metrics.status", defaults)
         bound = {name: d for name, d in defaults.items() if d is not None}
         self.assertEqual(bound, {}, "root defaults bound at import reach the real queue")
@@ -84,7 +107,7 @@ class TestOmittedRootUsesReassignedQueueRoot(unittest.TestCase):
         self.assertEqual(path, self.root / "pending" / "calltime1.json")
         pending = queue_ops.list_pending()
         self.assertEqual([p for p, _ in pending], [path])
-        claim = queue_ops.start_processing(path)
+        claim = queue_transitions.start_processing(path)
         self.assertIsNotNone(claim)
         assert claim is not None  # nosec B101 - narrows Optional for type checker
         claimed_path, _tok = claim

@@ -132,7 +132,7 @@ claim_form:
     claim: "claim_{year}_{form}.pdf"
     packet: "COMPLETE_claim_{form}.pdf"
     summary: "claims_{year}-{round}.xlsx"
-  export: {dir: null, prefix: "s{round}_"}   # optional copy of PDFs + summary
+  export: {dir: null, prefix: "s{round}_"}   # optional copy of PDFs + summary; overwrites same-named files
 
 # Optional. Where `./bin/claims round sweep N --since DATE` looks for new receipt
 # files, and which provider each source belongs to. A provider key (1-16 letters

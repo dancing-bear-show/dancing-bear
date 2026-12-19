@@ -20,7 +20,7 @@ Without `-o`, the workbook is written to `output_dir("sheets")` — by default
 
 ```yaml
 title: Q3 Report
-author: Brian Sherwin
+author: Pat Example
 date: 2026-08-24
 sheets:
   - name: Summary

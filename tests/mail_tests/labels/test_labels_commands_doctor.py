@@ -29,7 +29,7 @@ from tests.mail_tests.fixtures import (
 class ExtendedFakeGmailClient(FakeGmailClient):
     """FakeGmailClient extended with list_labels keyword args and headers_to_dict."""
 
-    def list_labels(self, use_cache: bool = False, ttl: int = 300):  # noqa: ARG002
+    def list_labels(self, use_cache: bool = False, ttl: int = 300):
         """Return every label, ignoring the caching arguments.
 
         `use_cache`/`ttl` exist only so the signature matches the production
@@ -510,7 +510,7 @@ class TestRunLabelsLearn(unittest.TestCase):
     def _make_learn_args(self, out_path, days=30, min_count=5, protect=None, only_inbox=False):
         return make_args(
             credentials="cred.json",
-            token="tok.json",  # noqa: S106  # nosec B106 - test file path
+            token="tok.json",  # nosec B106 - test file path
             cache=None,
             days=days,
             min_count=min_count,
@@ -697,7 +697,7 @@ class TestMaybeSweepAfterSuggestions(unittest.TestCase):
         args = make_args(
             sweep_days=7,
             credentials="cred.json",
-            token="tok.json",  # noqa: S106  # nosec B106 - test file path
+            token="tok.json",  # nosec B106 - test file path
             cache=None,
             config="cfg.yaml",
             pages=2,
