@@ -66,7 +66,7 @@ class CalendarMainSadPathTests(unittest.TestCase):
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             try:
                 rc = main(argv)
-            except SystemExit as exc:
+            except SystemExit as exc:  # NOSONAR - capturing the argparse exit code under test; re-raising would defeat the test  # fmt: skip
                 return exc.code, err.getvalue()
         return rc, err.getvalue()
 
