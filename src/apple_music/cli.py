@@ -20,7 +20,7 @@ from core.cli_framework import CLIApp
 from core.cli_help_text import HELP_JSON_OUT, HELP_PRETTY_JSON
 from core.pipeline import ResultEnvelope
 
-from .cli_helpers import (  # noqa: F401
+from .cli_helpers import (
     PlaylistCreationConfig,
     _format_timestamp,
     _output_json,
@@ -66,7 +66,7 @@ from .cli_playlist import (  # noqa: F401
     _parse_playlist_date,
     _playlist_sort_key,
 )
-from .client import (  # noqa: F401 — AppleMusicClient for mock-patch compat
+from .client import (  # AppleMusicClient for mock-patch compat
     AppleMusicClient,
     AppleMusicCLIError,
 )

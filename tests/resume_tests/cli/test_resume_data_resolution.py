@@ -252,15 +252,13 @@ class TestEveryDataCommandUsesTheResolver(unittest.TestCase):
 
         data_commands = {"summarize", "render", "align", "candidate-init"}
         parser = app.build_parser()
-        choices = parser._subparsers._group_actions[0].choices  # noqa: SLF001
+        choices = parser._subparsers._group_actions[0].choices
 
         for name in sorted(data_commands):
             with self.subTest(command=name):
                 sub = choices[name]
                 profile = next(
-                    a
-                    for a in sub._actions  # noqa: SLF001
-                    if "--profile" in getattr(a, "option_strings", [])
+                    a for a in sub._actions if "--profile" in getattr(a, "option_strings", [])
                 )
                 self.assertEqual(
                     profile.help,
@@ -275,8 +273,8 @@ class TestEveryDataCommandUsesTheResolver(unittest.TestCase):
 
         parser = app.build_parser()
         checked = 0
-        for action in parser._subparsers._group_actions[0].choices.values():  # noqa: SLF001
-            for opt in action._actions:  # noqa: SLF001
+        for action in parser._subparsers._group_actions[0].choices.values():
+            for opt in action._actions:
                 if "--data" in getattr(opt, "option_strings", []):
                     self.assertFalse(
                         opt.required,
