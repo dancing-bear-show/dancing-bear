@@ -26,7 +26,8 @@ from .fillfile import FillFile, load_fill
 from .meta import META
 from .report import Report
 from .rules import validate_pre
-from .spec import FORM_ID_RE, FormSpec, SpecError, find_spec, load_spec
+from .spec import find_spec, load_spec
+from .spec_model import FORM_ID_RE, FormSpec, SpecError
 
 assistant = BaseAssistant(META.app_id, META.agentic_fallback)
 

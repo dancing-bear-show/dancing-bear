@@ -7,7 +7,8 @@ import unittest
 
 from forms.fillfile import FillFile, load_fill, parse_fill
 from forms.rules import validate_pre
-from forms.spec import SpecError, parse_spec
+from forms.spec import parse_spec
+from forms.spec_model import SpecError
 from tests.forms_tests.fixtures import FormsCase, sentinel
 
 SPEC = f"""\

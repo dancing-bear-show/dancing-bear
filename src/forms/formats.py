@@ -11,7 +11,7 @@ import unicodedata
 from datetime import date
 from decimal import Context, Decimal, InvalidOperation, localcontext
 
-from .spec import FieldSpec
+from .spec_model import FieldSpec
 
 _MONEY_RE = re.compile(r"-?(\d+)(?:\.(\d+))?")
 _DATE_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")

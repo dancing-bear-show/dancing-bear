@@ -14,7 +14,7 @@ from typing import Any
 from .fillfile import FillFile
 from .formats import FormatError, canonical, exact_context, format_value, typed_value
 from .report import Finding, Report
-from .spec import FieldSpec, FormSpec, Rule, did_you_mean, is_logical_name, safe_key
+from .spec_model import FieldSpec, FormSpec, Rule, did_you_mean, is_logical_name, safe_key
 
 _TOP_LEVEL = ("form", "values", "tables", "attachments")
 Number = Decimal | int
