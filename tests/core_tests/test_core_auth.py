@@ -76,5 +76,89 @@ class TestResolveOutlookCredentials(unittest.TestCase):
             self.assertEqual(tenant, "consumers")
 
 
+class TestResolveGmailCredentialsEdges(unittest.TestCase):
+    """Edge cases for resolve_gmail_credentials env fallbacks."""
+
+    def _resolve_with_defaults(self, env, credentials_path=None, token_path=None):
+        from mail import config_resolver as cr
+
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch(
+                "mail.config_resolver.resolve_paths_profile",
+                return_value=(cr.DEFAULT_GMAIL_CREDENTIALS, cr.DEFAULT_GMAIL_TOKEN),
+            ),
+        ):
+            return resolve_gmail_credentials(None, credentials_path, token_path)
+
+    def test_resolve_gmail_credentials_env_used_when_resolver_returns_defaults(self):
+        env = {
+            "MAIL_ASSISTANT_GMAIL_CREDENTIALS": "/env/creds.json",
+            "MAIL_ASSISTANT_GMAIL_TOKEN": "/env/token.json",
+        }
+        creds, token = self._resolve_with_defaults(env)
+        self.assertEqual(creds, "/env/creds.json")
+        self.assertEqual(token, "/env/token.json")
+
+    def test_resolve_gmail_credentials_explicit_args_beat_env(self):
+        env = {
+            "MAIL_ASSISTANT_GMAIL_CREDENTIALS": "/env/creds.json",
+            "MAIL_ASSISTANT_GMAIL_TOKEN": "/env/token.json",
+        }
+        with patch.dict(os.environ, env):
+            creds, token = resolve_gmail_credentials(
+                None,
+                "/explicit/creds.json",
+                "/explicit/token.json",  # noqa: S106  # nosec B106 - test file path
+            )
+        self.assertEqual(creds, "/explicit/creds.json")
+        self.assertEqual(token, "/explicit/token.json")
+
+    def test_resolve_gmail_credentials_empty_env_keeps_defaults(self):
+        from mail import config_resolver as cr
+
+        creds, token = self._resolve_with_defaults(
+            {"MAIL_ASSISTANT_GMAIL_CREDENTIALS": "", "MAIL_ASSISTANT_GMAIL_TOKEN": ""}
+        )
+        self.assertEqual(creds, cr.DEFAULT_GMAIL_CREDENTIALS)
+        self.assertEqual(token, cr.DEFAULT_GMAIL_TOKEN)
+
+
+class TestResolveOutlookCredentialsEdges(unittest.TestCase):
+    """Edge cases for resolve_outlook_credentials when nothing is configured."""
+
+    def _resolve(self, env, args=(None, None, None), profile_client=None):
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch("mail.config_resolver.get_outlook_client_id", return_value=profile_client),
+            patch("mail.config_resolver.get_outlook_tenant", return_value=None),
+            patch("mail.config_resolver.get_outlook_token_path", return_value=None),
+        ):
+            return resolve_outlook_credentials(None, *args)
+
+    def test_resolve_outlook_credentials_nothing_configured_returns_no_client_or_token(self):
+        client_id, tenant, token = self._resolve({})
+        self.assertIsNone(client_id)
+        self.assertEqual(tenant, "consumers")
+        self.assertIsNone(token)
+
+    def test_resolve_outlook_credentials_env_client_fills_the_gap(self):
+        client_id, _tenant, _token = self._resolve(
+            {"MAIL_ASSISTANT_OUTLOOK_CLIENT_ID": "env-client-id"}
+        )
+        self.assertEqual(client_id, "env-client-id")
+
+    def test_resolve_outlook_credentials_empty_args_fall_through_to_env(self):
+        client_id, tenant, _token = self._resolve(
+            {
+                "MAIL_ASSISTANT_OUTLOOK_CLIENT_ID": "env-client-id",
+                "MAIL_ASSISTANT_OUTLOOK_TENANT": "env-tenant",
+            },
+            args=("", "", None),
+        )
+        self.assertEqual(client_id, "env-client-id")
+        self.assertEqual(tenant, "env-tenant")
+
+
 if __name__ == "__main__":
     unittest.main()
