@@ -246,6 +246,18 @@ class MypyOutputGuardTests(unittest.TestCase):
                 mr._run_mypy(["src"])
 
 
+class WarnUnusedIgnoresTests(unittest.TestCase):
+    def test_pyproject_enables_warn_unused_ignores(self):
+        """Stale `# type: ignore` must fail the gates; a revert is caught here."""
+        import tomllib
+
+        data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
+        self.assertIs(data["tool"]["mypy"].get("warn_unused_ignores"), True)
+
+    def test_mypy_cmd_does_not_disable_it(self):
+        self.assertNotIn("--no-warn-unused-ignores", mr._mypy_cmd())
+
+
 class CliTests(unittest.TestCase):
     def test_requires_a_subcommand(self):
         with self.assertRaises(SystemExit):
