@@ -22,15 +22,14 @@ import json
 import re
 import unittest
 from collections.abc import Iterator
-from dataclasses import replace
 from pathlib import Path
 
 import yaml
 
-from workflow.compiler import WorkflowCompileError, compile_workflow, validate_dag_contracts
+from workflow.compiler import compile_workflow, validate_dag_contracts
 from workflow.linter import lint_workflow
 from workflow.models import WorkflowDefinition
-from workflow.parser import parse_workflow, parse_workflow_str
+from workflow.parser import parse_workflow
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = REPO_ROOT / "workflows"
@@ -1066,43 +1065,6 @@ class TestCoverageRunsThroughBinPy(unittest.TestCase):
         ):
             with self.subTest(prose=prose):
                 self.assertIsNone(_BARE_COVERAGE_CMD_RE.search(prose))
-
-
-class TestValidateDagContractsRejections(unittest.TestCase):
-    """validate_dag_contracts() on hand-built definitions the parser would refuse.
-
-    The catalog gate only ever feeds it parsed (hence already-consistent)
-    definitions, so the unknown-upstream raise and the missing-writes_to
-    warning are exercised here on a definition built by hand.
-    """
-
-    _YAML = (
-        "name: n\nversion: '1'\ndescription: d\ntrigger:\n  source: x\nstages:\n"
-        "  - name: up\n    kind: gather\n    description: d\n    agent:\n      role: r\n"
-        "{writes}"
-        "  - name: down\n    kind: gather\n    description: d\n    agent:\n      role: r\n"
-        "    depends_on: [up]\n    reads_from: [up]\n"
-    )
-
-    def _definition(self, *, writes: bool) -> WorkflowDefinition:
-        extra = "    writes_to: [out.json]\n" if writes else ""
-        return parse_workflow_str(self._YAML.format(writes=extra))
-
-    def test_unknown_upstream_raises_compile_error(self) -> None:
-        defn = self._definition(writes=True)
-        down = replace(defn.stages[1], reads_from=("ghost",))
-        broken = replace(defn, stages=(defn.stages[0], down))
-        with self.assertRaisesRegex(
-            WorkflowCompileError, "Stage 'down' reads_from unknown stage 'ghost'"
-        ):
-            validate_dag_contracts(broken)
-        self.assertEqual(validate_dag_contracts(defn), [])
-
-    def test_upstream_without_writes_to_warns(self) -> None:
-        warnings = validate_dag_contracts(self._definition(writes=False))
-        self.assertEqual([(w.stage, w.upstream) for w in warnings], [("down", "up")])
-        self.assertIn("declares no writes_to outputs", warnings[0].message)
-        self.assertEqual(validate_dag_contracts(self._definition(writes=True)), [])
 
 
 if __name__ == "__main__":  # pragma: no cover

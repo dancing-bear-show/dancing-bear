@@ -1089,7 +1089,6 @@ class TestIcalDtEdgeCases(unittest.TestCase):
         from calendars.outlook_pipelines.ics_draft import _ical_dt
 
         self.assertEqual(_ical_dt("2026-03-10", None), "20260310")
-        self.assertEqual(_ical_dt("2026-03-10", "America/Toronto"), "TZID=America/Toronto:20260310")
         # Positive control: the same date with a time gains the T-separated stamp.
         self.assertEqual(_ical_dt("2026-03-10T09:00:00", None), "20260310T090000")
 

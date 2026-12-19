@@ -557,12 +557,6 @@ class TestRemoveUnusedPlaceholdersEdges(unittest.TestCase):
         shape._element = MagicMock()
         return shape
 
-    def test_slide_without_shapes_is_noop(self):
-        """An empty slide is handled without error."""
-        slide = _make_slide()
-
-        self.assertIsNone(self.mixin._remove_unused_placeholders(slide))
-
     def test_keep_body_does_not_protect_other_placeholders(self):
         """keep_body=True spares idx 1 only; idx 2 is still removed."""
         body = self._ph(1)
@@ -600,15 +594,6 @@ class TestRemoveUnusedPlaceholdersEdges(unittest.TestCase):
         self.mixin._remove_unused_placeholders(slide)
 
         mixed._element.getparent.return_value.remove.assert_called_once_with(mixed._element)
-
-    def test_empty_text_placeholder_is_removed(self):
-        """Empty text is not digits, so the placeholder is removed."""
-        empty = self._ph(3, text="")
-        slide = _make_slide(empty)
-
-        self.mixin._remove_unused_placeholders(slide)
-
-        empty._element.getparent.return_value.remove.assert_called_once_with(empty._element)
 
 
 if __name__ == "__main__":

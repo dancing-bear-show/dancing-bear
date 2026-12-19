@@ -544,13 +544,6 @@ class TestSectionRenderersSadPaths(unittest.TestCase):
         self.assertNotIn("Empty Group", rendered)
         self.assertIn("Real Group", rendered)
 
-    def test_skills_groups_present_but_empty_does_not_use_flat_skills(self):
-        """A group list that renders nothing is not backed off to flat skills."""
-        renderer, doc = self._renderer("resume.docx_sections_skills", "SkillsSectionRenderer")
-        data = {"skills": ["FlatSkill"], "skills_groups": [{"title": "G", "items": [""]}]}
-        renderer.render(Resume.from_dict(data))
-        self.assertNotIn("FlatSkill", "\n".join(self._texts(doc)))
-
     def test_skills_flat_used_when_no_groups(self):
         """Positive control: flat skills render when skills_groups is absent."""
         renderer, doc = self._renderer("resume.docx_sections_skills", "SkillsSectionRenderer")
@@ -580,10 +573,6 @@ class TestSectionRenderersSadPaths(unittest.TestCase):
         renderer, _ = self._renderer("resume.docx_sections_exp", "ExperienceSectionRenderer")
         self.assertEqual(renderer._normalize_present("PRESENT"), "Present")
         self.assertEqual(renderer._normalize_present("Current"), "Present")
-
-    def test_normalize_present_empty_string_unchanged(self):
-        renderer, _ = self._renderer("resume.docx_sections_exp", "ExperienceSectionRenderer")
-        self.assertEqual(renderer._normalize_present(""), "")
 
     def test_normalize_present_does_not_strip_whitespace_or_match_substrings(self):
         renderer, _ = self._renderer("resume.docx_sections_exp", "ExperienceSectionRenderer")

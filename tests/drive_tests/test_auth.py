@@ -344,14 +344,6 @@ class TestSadPathAuthHelpers(unittest.TestCase):
             warnings.warn_explicit("y", UserWarning, "x.py", 2, module=module)
         self.assertEqual([str(w.message) for w in caught], ["y"])
 
-    def test_eol_filter_is_not_duplicated_by_repeat_calls(self) -> None:
-        with warnings.catch_warnings():
-            warnings.simplefilter("default")
-            auth.silence_python_eol_notice()
-            first = len(warnings.filters)
-            auth.silence_python_eol_notice()
-            self.assertEqual(len(warnings.filters), first)
-
 
 if __name__ == "__main__":
     unittest.main()

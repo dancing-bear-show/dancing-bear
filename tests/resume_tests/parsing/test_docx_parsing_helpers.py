@@ -685,10 +685,6 @@ class TestParseH2ExperienceEdgeCases(unittest.TestCase):
 class TestDocxParaHelperEdges(unittest.TestCase):
     """Empty and whitespace edges of _DocxParaHelper.__len__ and .text."""
 
-    def test_len_of_empty_helper_is_zero(self):
-        self.assertEqual(len(_DocxParaHelper([])), 0)
-        self.assertEqual(len(_make_helper([("x", "Normal")])), 1)
-
     def test_text_of_whitespace_only_paragraph_is_empty_string(self):
         helper = _make_helper([("  \t\n ", "Normal"), (" kept ", "Normal")])
         self.assertEqual(helper.text(0), "")

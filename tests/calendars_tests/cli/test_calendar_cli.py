@@ -78,7 +78,7 @@ class CalendarMainSadPathTests(unittest.TestCase):
     def test_missing_required_args_exits_2_and_names_them(self):
         code, msg = self._main(["outlook", "ics-draft"])
         self.assertEqual(code, 2)
-        self.assertIn("--config", msg)
+        self.assertIn("the following arguments are required: --config", msg)
 
     def test_handler_success_returns_its_exit_code(self):
         from unittest import mock

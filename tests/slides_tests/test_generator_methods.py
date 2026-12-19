@@ -1481,7 +1481,7 @@ class TestSetSlideTitleInheritStyle(unittest.TestCase):
         self.assertNotEqual(title_shape.top, "SENTINEL_TOP")
 
 
-class TestSadPathStyleRunAndTitleAndHeader(unittest.TestCase):
+class TestSadPathStyleRunAndTableHeader(unittest.TestCase):
     """Edge branches of _style_run, _set_slide_title and _style_table_header."""
 
     def setUp(self) -> None:

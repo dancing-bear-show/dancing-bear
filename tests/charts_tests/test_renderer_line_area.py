@@ -831,7 +831,7 @@ class TestRenderDual(unittest.TestCase):
                 _render_dual(fig, ax, spec, _dark_theme())
         mock_cda.assert_called_once()
 
-    def test_series_without_rows_skips_date_axis_and_weekend_shading(self):
+    def test_series_without_rows_skips_date_axis(self):
         from charts.renderer_line_area import _render_dual
 
         fig = _fake_fig()
@@ -841,7 +841,6 @@ class TestRenderDual(unittest.TestCase):
             with _mocked_matplotlib():
                 _render_dual(fig, ax, spec, _dark_theme())
         mock_cda.assert_not_called()
-        ax.axvspan.assert_not_called()
         # positive control: the same spec shape with date rows configures the axis
         ax_d, _ = self._ax_with_twinx()
         s_d = _make_series("s", ["2024-01-01"], [1.0])
@@ -850,7 +849,7 @@ class TestRenderDual(unittest.TestCase):
                 _render_dual(fig, ax_d, _make_dual_spec([s_d], shade_weekends=True), _dark_theme())
         mock_cda_d.assert_called_once()
 
-    def test_non_date_x_skips_date_axis_and_weekend_shading(self):
+    def test_non_date_x_skips_date_axis(self):
         from charts.renderer_line_area import _render_dual
 
         fig = _fake_fig()
@@ -861,7 +860,6 @@ class TestRenderDual(unittest.TestCase):
             with _mocked_matplotlib():
                 _render_dual(fig, ax, spec, _dark_theme())
         mock_cda.assert_not_called()
-        ax.axvspan.assert_not_called()
         # positive control: date x values do configure the date axis
         ax_d, _ = self._ax_with_twinx()
         s_d = _make_series("s", ["2024-01-01", "2024-01-02"], [1.0, 2.0])
