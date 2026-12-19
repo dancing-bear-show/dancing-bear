@@ -782,7 +782,7 @@ stages:
            in pending/ with a future not_before, which is what proves the
            terminal- prefix was honoured rather than the failure being
            treated as retryable. Note the stored `attempts` field does NOT
-           move: a terminal outcome goes straight to queue_ops.finish(),
+           move: a terminal outcome goes straight to queue_transitions.finish(),
            which never touches the counter (only retry() increments it), so
            expect attempts_after == attempts_before, typically 0 -> 0. Do
            not assert that attempts reached 1.

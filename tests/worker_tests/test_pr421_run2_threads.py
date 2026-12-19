@@ -43,13 +43,9 @@ from tests.worker_tests.test_daemon_nonblocking import (
     _wait_for,
 )
 from worker import queue_ops as q
-from worker.queue_ops import (
-    Job,
-    enqueue,
-)
-from worker.queue_ops import (
-    start_processing as _real_start,
-)
+from worker import queue_transitions as qt
+from worker.queue_ops import Job, enqueue
+from worker.queue_transitions import start_processing as _real_start
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -93,7 +89,7 @@ class TestMissingClaimTokenAbandonsClaim(unittest.TestCase, QueueRootIsolationMi
         abandoned and the job is requeued to pending/ without a thread being
         started.
 
-        Previously this was tested by patching q.claim_token to return None and
+        Previously this was tested by patching qt.claim_token to return None and
         separately patching start_processing to strip the token from the file.
         Now that start_processing returns the token atomically as part of its
         tuple return value, the metadata-write failure is simulated by returning
@@ -106,7 +102,7 @@ class TestMissingClaimTokenAbandonsClaim(unittest.TestCase, QueueRootIsolationMi
         # Simulate a metadata-write failure: start_processing returns the path
         # but with an empty token, and strips the token from disk so that the
         # claim_token=None requeue_processing call still verifies correctly.
-        real_start = q.start_processing
+        real_start = qt.start_processing
 
         def _start_empty_token(job_path: Path, root: Path | None = None) -> tuple[Path, str] | None:
             result = real_start(job_path, root)
@@ -119,7 +115,7 @@ class TestMissingClaimTokenAbandonsClaim(unittest.TestCase, QueueRootIsolationMi
             return result
 
         with (
-            patch("worker.job_runtime.q.start_processing", side_effect=_start_empty_token),
+            patch("worker.queue_transitions.start_processing", side_effect=_start_empty_token),
             self.assertLogs("worker.job_runtime", "WARNING") as logs,
         ):
             started = runner.tick()

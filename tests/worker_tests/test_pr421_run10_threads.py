@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from tests.worker_tests.helpers import QueueRootIsolationMixin
-from worker import queue_ops as q
+from worker import queue_transitions as qt
 from worker.job_runtime import DaemonRunner, JobProcessor, WorkerConfig
 from worker.queue_ops import Job, enqueue
 
@@ -44,7 +44,7 @@ class _Base(unittest.TestCase, QueueRootIsolationMixin):
     def _active_claim(self, job_id: str) -> tuple[Path, str, bytes]:
         """Enqueue and claim ``job_id``; return its path, token and record bytes."""
         pending = enqueue(Job(id=job_id, type="noop", payload={"gen": 1}), root=self.root)
-        claim = q.start_processing(pending, self.root)
+        claim = qt.start_processing(pending, self.root)
         if claim is None or not claim[1]:
             self.fail(f"could not claim {job_id}")
         proc, token = claim
@@ -62,11 +62,11 @@ class TestDuplicateClaimIsRefused(_Base):
         proc, token, before = self._active_claim("x")
         dup = self._enqueue_duplicate("x")
 
-        with self.assertLogs("worker.queue_ops", "WARNING") as logs:
-            self.assertIsNone(q.start_processing(dup, self.root))
+        with self.assertLogs("worker.queue_transitions", "WARNING") as logs:
+            self.assertIsNone(qt.start_processing(dup, self.root))
 
         self.assertEqual(proc.read_bytes(), before, "active claim's record was rewritten")
-        self.assertEqual(q.claim_token(proc), token)
+        self.assertEqual(qt.claim_token(proc), token)
         self.assertEqual(json.loads(proc.read_text())["payload"], {"gen": 1})
         self.assertTrue(dup.exists(), "the duplicate must stay pending")
         self.assertTrue(any("x" in line for line in logs.output))
@@ -74,10 +74,10 @@ class TestDuplicateClaimIsRefused(_Base):
     def test_duplicate_is_claimable_once_active_claim_finishes(self) -> None:
         proc, token, _ = self._active_claim("x")
         dup = self._enqueue_duplicate("x")
-        self.assertIsNone(q.start_processing(dup, self.root))
+        self.assertIsNone(qt.start_processing(dup, self.root))
 
-        self.assertIsNotNone(q.finish(proc, True, root=self.root, claim_token=token))
-        claim = q.start_processing(dup, self.root)
+        self.assertIsNotNone(qt.finish(proc, True, root=self.root, claim_token=token))
+        claim = qt.start_processing(dup, self.root)
 
         if claim is None:
             self.fail("duplicate was not claimable after the active claim finished")

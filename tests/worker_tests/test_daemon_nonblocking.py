@@ -26,34 +26,15 @@ from typing import Any
 from unittest.mock import patch
 
 from tests.worker_tests.helpers import QueueRootIsolationMixin
-from worker.queue_ops import (
-    Job,
-    enqueue,
-)
-from worker.queue_ops import (
-    finish as _real_finish,
-)
-from worker.queue_ops import (
-    list_pending as _real_list_pending,
-)
-from worker.queue_ops import (
-    reap_stale_processing_jobs as _real_reap,
-)
-from worker.queue_ops import (
-    recover_shutdown_timeout_markers as _real_recover_shutdown_markers,
-)
-from worker.queue_ops import (
-    recover_staged_requeues as _real_recover,
-)
-from worker.queue_ops import (
-    requeue_processing as _real_requeue,
-)
-from worker.queue_ops import (
-    retry as _real_retry,
-)
-from worker.queue_ops import (
-    start_processing as _real_start,
-)
+from worker.queue_maintenance import reap_stale_processing_jobs as _real_reap
+from worker.queue_ops import Job, enqueue
+from worker.queue_ops import list_pending as _real_list_pending
+from worker.queue_shutdown import recover_shutdown_timeout_markers as _real_recover_shutdown_markers
+from worker.queue_transitions import finish as _real_finish
+from worker.queue_transitions import recover_staged_requeues as _real_recover
+from worker.queue_transitions import requeue_processing as _real_requeue
+from worker.queue_transitions import retry as _real_retry
+from worker.queue_transitions import start_processing as _real_start
 
 
 def _make_runner(root: Path, **config_kwargs: Any):
@@ -76,7 +57,7 @@ def _make_runner(root: Path, **config_kwargs: Any):
 
 
 def _patch_queue_root(job_root: Path) -> ExitStack:
-    """Patch every worker.job_runtime.q.* call site to forward root=job_root.
+    """Patch every queue-module call site the runtime makes to forward root=job_root.
 
     ``worker.queue_ops`` resolves an omitted ``root`` at call time, so the
     module-level reassignment in ``_make_runner`` already redirects no-args
@@ -89,25 +70,25 @@ def _patch_queue_root(job_root: Path) -> ExitStack:
     stack.enter_context(patch("worker.job_runtime.log_perf_jsonl"))
     stack.enter_context(
         patch(
-            "worker.job_runtime.q.reap_stale_processing_jobs",
+            "worker.queue_maintenance.reap_stale_processing_jobs",
             side_effect=lambda job_timeout, root=None: _real_reap(job_timeout, root=job_root),
         )
     )
     stack.enter_context(
         patch(
-            "worker.job_runtime.q.list_pending",
+            "worker.queue_ops.list_pending",
             side_effect=lambda: _real_list_pending(root=job_root),
         )
     )
     stack.enter_context(
         patch(
-            "worker.job_runtime.q.start_processing",
+            "worker.queue_transitions.start_processing",
             side_effect=lambda job_path, root=None: _real_start(job_path, job_root),
         )
     )
     stack.enter_context(
         patch(
-            "worker.job_runtime.q.finish",
+            "worker.queue_transitions.finish",
             side_effect=lambda job_path, success, **kw: _real_finish(
                 job_path, success, root=job_root, **kw
             ),
@@ -115,13 +96,13 @@ def _patch_queue_root(job_root: Path) -> ExitStack:
     )
     stack.enter_context(
         patch(
-            "worker.job_runtime.q.retry",
+            "worker.queue_transitions.retry",
             side_effect=lambda job_path, **kw: _real_retry(job_path, root=job_root, **kw),
         )
     )
     stack.enter_context(
         patch(
-            "worker.job_runtime.q.requeue_processing",
+            "worker.queue_transitions.requeue_processing",
             side_effect=lambda job_id,
             reason,
             root=None,
@@ -137,13 +118,13 @@ def _patch_queue_root(job_root: Path) -> ExitStack:
     )
     stack.enter_context(
         patch(
-            "worker.job_runtime.q.recover_staged_requeues",
+            "worker.queue_transitions.recover_staged_requeues",
             side_effect=lambda root=None: _real_recover(root=job_root),
         )
     )
     stack.enter_context(
         patch(
-            "worker.job_runtime.q.recover_shutdown_timeout_markers",
+            "worker.queue_shutdown.recover_shutdown_timeout_markers",
             side_effect=lambda root=None: _real_recover_shutdown_markers(root=job_root),
         )
     )

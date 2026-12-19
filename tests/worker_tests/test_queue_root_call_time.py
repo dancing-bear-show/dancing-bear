@@ -20,7 +20,14 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from worker import queue_metrics, queue_ops
+from worker import (
+    queue_maintenance,
+    queue_metrics,
+    queue_ops,
+    queue_publish,
+    queue_shutdown,
+    queue_transitions,
+)
 from worker._helpers import WORKER_STATE_DIR_ENV
 from worker.queue_ops import Job
 
@@ -28,7 +35,14 @@ from worker.queue_ops import Job
 def _root_defaults() -> dict[str, object]:
     """Map each queue function that takes ``root`` to that parameter's default."""
     found: dict[str, object] = {}
-    for module in (queue_ops, queue_metrics):
+    for module in (
+        queue_ops,
+        queue_publish,
+        queue_transitions,
+        queue_shutdown,
+        queue_maintenance,
+        queue_metrics,
+    ):
         for name, fn in inspect.getmembers(module, inspect.isfunction):
             if fn.__module__ != module.__name__:
                 continue
@@ -42,7 +56,7 @@ def _root_defaults() -> dict[str, object]:
 class TestRootDefaultsResolveAtCallTime(unittest.TestCase):
     def test_every_root_default_is_none(self):
         defaults = _root_defaults()
-        self.assertIn("worker.queue_ops.start_processing", defaults)
+        self.assertIn("worker.queue_transitions.start_processing", defaults)
         self.assertIn("worker.queue_metrics.status", defaults)
         bound = {name: d for name, d in defaults.items() if d is not None}
         self.assertEqual(bound, {}, "root defaults bound at import reach the real queue")
@@ -84,7 +98,7 @@ class TestOmittedRootUsesReassignedQueueRoot(unittest.TestCase):
         self.assertEqual(path, self.root / "pending" / "calltime1.json")
         pending = queue_ops.list_pending()
         self.assertEqual([p for p, _ in pending], [path])
-        claim = queue_ops.start_processing(path)
+        claim = queue_transitions.start_processing(path)
         self.assertIsNotNone(claim)
         assert claim is not None  # nosec B101 - narrows Optional for type checker
         claimed_path, _tok = claim

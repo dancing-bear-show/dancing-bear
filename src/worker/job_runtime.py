@@ -20,7 +20,10 @@ from core.cli_output import OutputWriter
 from core.date_utils import now_utc
 from core.paths import repo_root
 from core.pipeline import BaseProducer, RequestConsumer, ResultEnvelope, SafeProcessor
+from worker import queue_maintenance as qm
 from worker import queue_ops as q
+from worker import queue_shutdown as qs
+from worker import queue_transitions as qt
 from worker._helpers import log_perf_jsonl
 from worker.handlers import REGISTRY as HANDLERS
 
@@ -47,29 +50,29 @@ def _finish_or_retry(proc_path: Path, ctx: JobContext, config: WorkerConfig, rea
     """Finish the job as errored if attempts are exhausted, else retry it."""
     attempts = ctx.attempts + 1
     if attempts >= ctx.max_attempts:
-        q.finish(proc_path, success=False, error_msg=reason, claim_token=ctx.claim_token)
+        qt.finish(proc_path, success=False, error_msg=reason, claim_token=ctx.claim_token)
     else:
-        q.retry(proc_path, delay_sec=config.backoff, reason=reason, claim_token=ctx.claim_token)
+        qt.retry(proc_path, delay_sec=config.backoff, reason=reason, claim_token=ctx.claim_token)
 
 
 def _write_shutdown_timeout_marker(job_id: str, claim_token: str | None, root: Path) -> None:
-    """Delegate to queue_ops to write a shutdown-timeout sentinel for ``job_id``.
+    """Delegate to queue_shutdown to write a shutdown-timeout sentinel for ``job_id``.
 
     ``claim_token`` is the token this runner observed for the stem before the
     lock timed out; it is encoded into the marker so recovery can verify
     ownership atomically instead of requeueing by stem alone.
     """
-    q.write_shutdown_timeout_marker(job_id, claim_token, root)
+    qs.write_shutdown_timeout_marker(job_id, claim_token, root)
 
 
 def _remove_shutdown_timeout_marker(job_id: str, claim_token: str | None, root: Path) -> None:
-    """Delegate to queue_ops to remove a shutdown-timeout marker for ``job_id``.
+    """Delegate to queue_shutdown to remove a shutdown-timeout marker for ``job_id``.
 
     Called when a post-deadline requeue that raced ahead of its own
     precautionary marker write succeeds after all, so the marker's recovery
     intent is no longer needed.
     """
-    q.remove_shutdown_timeout_marker(job_id, claim_token, root)
+    qs.remove_shutdown_timeout_marker(job_id, claim_token, root)
 
 
 def _mark_for_recovery(stem: str, token: str | None) -> None:
@@ -111,7 +114,7 @@ def _release_unrun_claim(stem: str, token: str | None, reason: str) -> bool:
     transition lock rather than moving a stem someone else has since claimed.
     """
     try:
-        result = q.requeue_processing(stem, reason=reason, root=q.QUEUE_ROOT, claim_token=token)
+        result = qt.requeue_processing(stem, reason=reason, root=q.QUEUE_ROOT, claim_token=token)
     except Exception:  # nosec B110 - logged; a recovery marker keeps the claim tracked
         logger.exception(
             "could not requeue unrun claim for job %s; leaving a recovery marker "
@@ -135,8 +138,8 @@ def _recover_at_start() -> None:
     next start.
     """
     recoveries: tuple[tuple[str, Callable[..., list[str]]], ...] = (
-        ("staged requeues", q.recover_staged_requeues),
-        ("shutdown-timeout markers", q.recover_shutdown_timeout_markers),
+        ("staged requeues", qt.recover_staged_requeues),
+        ("shutdown-timeout markers", qs.recover_shutdown_timeout_markers),
     )
     for label, recover in recoveries:
         try:
@@ -167,18 +170,18 @@ def _claimable(
 def _reap_stale_unowned(job_timeout: int, root: Path, owned: set[str]) -> list[str]:
     """Reap stale processing/ jobs under ``root``, skipping stems in ``owned``.
 
-    Mirrors ``q.reap_stale_processing_jobs`` but never touches a job a live
+    Mirrors ``qm.reap_stale_processing_jobs`` but never touches a job a live
     local thread is still executing: moving it back to pending/ would let a
     later tick run it a second time while the original is still running.
     """
     paths = q._ensure_dirs(root)
     now = now_utc()
-    log = logging.getLogger(q.__name__)
+    log = logging.getLogger(qm.__name__)
     reaped: list[str] = []
     for p in q._list_job_paths(paths["processing"]):
         if p.stem in owned:
             continue
-        job_id = q._reap_one_job(p, job_timeout, paths, now, log)
+        job_id = qm._reap_one_job(p, job_timeout, paths, now, log)
         if job_id:
             reaped.append(job_id)
     return reaped
@@ -253,7 +256,7 @@ class JobContext:
     job_type: str
     attempts: int
     max_attempts: int
-    # This worker's claim on the processing/ file (see q.claim_token); outcome
+    # This worker's claim on the processing/ file (see qt.claim_token); outcome
     # transitions pass it so a job requeued or re-claimed elsewhere is left alone.
     claim_token: str | None = None
 
@@ -320,12 +323,12 @@ def _handle_outcome(outcome_ctx: OutcomeContext, success: bool, out: object) -> 
     out_str = str(out)
     token = ctx.claim_token
     if success:
-        q.finish(proc_path, success=True, result=out, claim_token=token)
+        qt.finish(proc_path, success=True, result=out, claim_token=token)
         log_perf_jsonl("worker", duration, args=[command, ctx.job_type, "ok"], exit_code=0)
     elif out_str.startswith("deferred-"):
         # Handler requested deferral — move back to pending without consuming
         # an attempt, inside the same transition as the move itself.
-        q.retry(
+        qt.retry(
             proc_path,
             delay_sec=config.backoff,
             reason=out_str,
@@ -335,7 +338,7 @@ def _handle_outcome(outcome_ctx: OutcomeContext, success: bool, out: object) -> 
         log_perf_jsonl("worker", duration, args=[command, ctx.job_type, "deferred"], exit_code=0)
     elif out_str.startswith("terminal-"):
         # Handler signalled an unrecoverable failure — skip retry loop entirely.
-        q.finish(proc_path, success=False, error_msg=out_str, claim_token=token)
+        qt.finish(proc_path, success=False, error_msg=out_str, claim_token=token)
         log_perf_jsonl("worker", duration, args=[command, ctx.job_type, "terminal"], exit_code=1)
     else:
         status = "error" if ctx.attempts + 1 >= ctx.max_attempts else "retry"
@@ -415,7 +418,7 @@ class JobProcessor:
             recovered)
         """
         st = time.time()
-        claim = q.start_processing(job_path)
+        claim = qt.start_processing(job_path)
 
         if claim is None:
             # Already claimed by another worker
@@ -468,7 +471,7 @@ class JobProcessor:
         # A non-object payload can never be handled — terminal failure, no retry.
         raw_payload = job_data.get("payload")
         if raw_payload is not None and not isinstance(raw_payload, dict):
-            q.finish(
+            qt.finish(
                 proc_path,
                 success=False,
                 error_msg=f"invalid payload: expected object, got {type(raw_payload).__name__}",
@@ -484,7 +487,7 @@ class JobProcessor:
         base_payload: dict[str, object] = dict(raw_payload or {})
 
         # Resolve effective per-job timeout
-        job_timeout_sec = q.effective_job_timeout(job_data, self.config.job_timeout)
+        job_timeout_sec = qm.effective_job_timeout(job_data, self.config.job_timeout)
         if job_timeout_sec > 0:
             base_payload["timeout"] = job_timeout_sec
         # Handlers always see an object payload, whether or not a timeout applies.
@@ -493,7 +496,7 @@ class JobProcessor:
         # Check for handler — unknown type is a terminal failure, no retry.
         handler = HANDLERS.get(ctx.job_type)
         if not handler:
-            q.finish(
+            qt.finish(
                 proc_path,
                 success=False,
                 error_msg=f"unknown handler: {ctx.job_type}",
@@ -626,7 +629,7 @@ class DaemonRunner:
             ]
         for stem, token in dead_stems:
             try:
-                q.requeue_processing(
+                qt.requeue_processing(
                     stem,
                     reason=_THREAD_DIED_REASON,
                     root=q.QUEUE_ROOT,
@@ -653,7 +656,7 @@ class DaemonRunner:
         so it never touches a staged file a live transition is still writing.
         """
         try:
-            q.recover_staged_requeues(root=q.QUEUE_ROOT)
+            qt.recover_staged_requeues(root=q.QUEUE_ROOT)
         except Exception:  # nosec B110 - retried next tick; logged
             logger.exception("could not recover staged requeues (retrying next tick)")
 
@@ -701,7 +704,7 @@ class DaemonRunner:
         reclaim the stem and write a new token.
         """
         try:
-            return q.start_processing(job_path)
+            return qt.start_processing(job_path)
         except Exception:  # nosec B110 - skip this job; logged, the loop continues
             logger.exception("worker could not claim job %s", job_path.stem)
             return None
@@ -836,7 +839,7 @@ class DaemonRunner:
         this path never starts a registered thread, so it degrades to a
         plain processing/-count check.
         """
-        q.reap_stale_processing_jobs(self.config.job_timeout, root=q.QUEUE_ROOT)
+        qm.reap_stale_processing_jobs(self.config.job_timeout, root=q.QUEUE_ROOT)
 
         allowed = self._calculate_allowed_jobs()
         if allowed <= 0:
@@ -854,7 +857,7 @@ class DaemonRunner:
         results: list[int] = [0] * len(items)
 
         timeouts: list[int] = [
-            q.effective_job_timeout(d, self.config.job_timeout) for _, d in items
+            qm.effective_job_timeout(d, self.config.job_timeout) for _, d in items
         ]
 
         def _run(idx: int, pth: Path, dat: dict[str, object]) -> None:
@@ -921,7 +924,7 @@ class DaemonRunner:
         no-op once a normal completion has moved the record. A record still in
         processing/ under this runner's token is moved back to pending/ without
         consuming an attempt, with ``last_error`` set to
-        ``q.SHUTDOWN_REQUEUE_REASON``; one whose requeue cannot finish before
+        ``qt.SHUTDOWN_REQUEUE_REASON``; one whose requeue cannot finish before
         the deadline keeps a marker for startup recovery. Only jobs owned by
         this runner's live threads are touched: ``_start_batch`` registers a
         thread only after this runner's own claim succeeded, so a job another
@@ -993,9 +996,9 @@ class DaemonRunner:
         # carry the drain past the deadline.
         lock_budget = max(0.0, deadline - time.monotonic())
         try:
-            requeue_result = q.requeue_processing(
+            requeue_result = qt.requeue_processing(
                 stem,
-                reason=q.SHUTDOWN_REQUEUE_REASON,
+                reason=qt.SHUTDOWN_REQUEUE_REASON,
                 root=q.QUEUE_ROOT,
                 claim_token=token,
                 lock_timeout=lock_budget,

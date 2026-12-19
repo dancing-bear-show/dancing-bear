@@ -39,17 +39,10 @@ from tests.worker_tests.test_daemon_nonblocking import (
     _patch_queue_root,
     _wait_for,
 )
-from worker.queue_ops import (
-    Job,
-    enqueue,
-    list_pending,
-    reap_stale_processing_jobs,
-    recover_staged_requeues,
-    requeue_processing,
-)
-from worker.queue_ops import (
-    start_processing as _real_start,
-)
+from worker.queue_maintenance import reap_stale_processing_jobs
+from worker.queue_ops import Job, enqueue, list_pending
+from worker.queue_transitions import recover_staged_requeues, requeue_processing
+from worker.queue_transitions import start_processing as _real_start
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -170,7 +163,7 @@ class TestDrainRequeuesOnlyConfirmedClaims(unittest.TestCase, QueueRootIsolation
         base = _patch_queue_root(self.root)
         base.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"slow": _gated}))
         base.enter_context(
-            patch("worker.job_runtime.q.start_processing", side_effect=self.contested)
+            patch("worker.queue_transitions.start_processing", side_effect=self.contested)
         )
         self.addCleanup(base.close)
         self._threads_before = set(threading.enumerate())
@@ -244,7 +237,7 @@ class TestStagedRequeueRecovery(unittest.TestCase, QueueRootIsolationMixin):
         On 112a0223 there is no recover_staged_requeues function, so the file
         stays invisible forever.  After the fix it appears in pending/.
         """
-        from worker.queue_ops import recover_staged_requeues  # type: ignore[attr-defined]
+        from worker.queue_transitions import recover_staged_requeues
 
         data = {"id": "stranded1", "type": "slow", "status": "pending", "attempts": 2}
         staged = self._plant_staged("stranded1", data)
@@ -261,7 +254,7 @@ class TestStagedRequeueRecovery(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_staged_requeue_recovery_is_idempotent(self) -> None:
         """Running recovery twice on the same file produces exactly one pending/ copy."""
-        from worker.queue_ops import recover_staged_requeues  # type: ignore[attr-defined]
+        from worker.queue_transitions import recover_staged_requeues
 
         data = {"id": "idem1", "type": "slow", "status": "pending", "attempts": 0}
         self._plant_staged("idem1", data)
@@ -275,7 +268,7 @@ class TestStagedRequeueRecovery(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_no_staged_files_returns_empty(self) -> None:
         """Recovery on a clean queue returns an empty list."""
-        from worker.queue_ops import recover_staged_requeues  # type: ignore[attr-defined]
+        from worker.queue_transitions import recover_staged_requeues
 
         enqueue(Job(id="normal1", type="slow", payload={}), root=self.root)
         result = recover_staged_requeues(root=self.root)
@@ -399,7 +392,7 @@ class TestStagedRecordNormalisation(unittest.TestCase, QueueRootIsolationMixin):
 
     def test_reaper_writes_metadata_before_the_job_is_visible(self) -> None:
         """A claim that lands during the reaper's metadata write must not duplicate the job."""
-        from worker import queue_ops as q
+        from worker import queue_transitions as qt
 
         started = enqueue(Job(id="stale", type="slow", payload={}), root=self.root)
         claim = _real_start(started, self.root)
@@ -409,7 +402,7 @@ class TestStagedRecordNormalisation(unittest.TestCase, QueueRootIsolationMixin):
         data = _read(proc)
         data["processing_started_at"] = "2000-01-01T00:00:00Z"
         proc.write_text(json.dumps(data), encoding="utf-8")
-        real_write = q.atomic_write_json
+        real_write = qt.atomic_write_json
 
         def _other_worker_claims_then_write(path: Path, payload: Any, **kw: Any) -> None:
             visible = self.pending / "stale.json"
@@ -418,7 +411,8 @@ class TestStagedRecordNormalisation(unittest.TestCase, QueueRootIsolationMixin):
             real_write(path, payload, **kw)
 
         with patch(
-            "worker.queue_ops.atomic_write_json", side_effect=_other_worker_claims_then_write
+            "worker.queue_transitions.atomic_write_json",
+            side_effect=_other_worker_claims_then_write,
         ):
             reaped = reap_stale_processing_jobs(60, root=self.root)
 
@@ -433,7 +427,7 @@ class TestStagedRecordNormalisation(unittest.TestCase, QueueRootIsolationMixin):
 # ---------------------------------------------------------------------------
 # Thread PRRT_kwDOQr1kjM6l0mrK: stop handlers installed before recovery
 #
-# Pre-fix: _install_stop_handlers was called AFTER q.recover_staged_requeues.
+# Pre-fix: _install_stop_handlers was called AFTER qt.recover_staged_requeues.
 # A SIGTERM/SIGINT arriving while recover_staged_requeues held _transition_lock
 # therefore used the default handler and could terminate the process before
 # drain_live_threads ran, leaving processing/ jobs abandoned.
@@ -454,7 +448,7 @@ class TestStopHandlersInstalledBeforeRecovery(unittest.TestCase, QueueRootIsolat
         self.addCleanup(base.close)
 
     def test_handlers_installed_before_recovery(self) -> None:
-        """_install_stop_handlers is called before q.recover_staged_requeues.
+        """_install_stop_handlers is called before qt.recover_staged_requeues.
 
         Pre-fix: handlers were installed after recovery; a SIGTERM during the
         (potentially lock-blocking) recovery still used the default handler.
@@ -481,7 +475,9 @@ class TestStopHandlersInstalledBeforeRecovery(unittest.TestCase, QueueRootIsolat
 
         with (
             patch("worker.job_runtime._install_stop_handlers", side_effect=_recording_install),
-            patch("worker.job_runtime.q.recover_staged_requeues", side_effect=_recording_recover),
+            patch(
+                "worker.queue_transitions.recover_staged_requeues", side_effect=_recording_recover
+            ),
             patch("worker.job_runtime.os.chdir"),
         ):
             runner.run_daemon()
@@ -520,7 +516,8 @@ class TestStopHandlersInstalledBeforeRecovery(unittest.TestCase, QueueRootIsolat
 
         with (
             patch(
-                "worker.job_runtime.q.recover_staged_requeues", side_effect=_signal_during_recovery
+                "worker.queue_transitions.recover_staged_requeues",
+                side_effect=_signal_during_recovery,
             ),
             patch("worker.job_runtime.os.chdir"),
             patch.object(jr.DaemonRunner, "drain_live_threads", _recording_drain),

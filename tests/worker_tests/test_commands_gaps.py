@@ -92,15 +92,16 @@ class TestHandleOutcome(unittest.TestCase, QueueRootIsolationMixin):
     def setUp(self):
         self.setup_queue_root()
         # Import the real (unpatched) functions before any patching occurs
-        from worker.queue_ops import finish as _real_finish
-        from worker.queue_ops import retry as _real_retry
+        from worker.queue_transitions import finish as _real_finish
+        from worker.queue_transitions import retry as _real_retry
 
         self._real_finish = _real_finish
         self._real_retry = _real_retry
 
     def _make_proc_path(self, job_id: str) -> Path:
         from worker import queue_ops as q
-        from worker.queue_ops import Job, enqueue, start_processing
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         q.QUEUE_ROOT = self.root
         job = Job(id=job_id, type="noop", payload={})
@@ -154,7 +155,7 @@ class TestHandleOutcome(unittest.TestCase, QueueRootIsolationMixin):
         ctx = self._make_ctx("h_ok")
         with (
             patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             _handle_outcome(self._make_outcome_ctx(proc, ctx), True, {"ok": True})
         self.assertTrue((self.root / "done" / "h_ok.json").exists())
@@ -166,7 +167,7 @@ class TestHandleOutcome(unittest.TestCase, QueueRootIsolationMixin):
         ctx = self._make_ctx("h_defer")
         with (
             patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.retry", side_effect=self._patched_retry),
+            patch("worker.queue_transitions.retry", side_effect=self._patched_retry),
         ):
             _handle_outcome(self._make_outcome_ctx(proc, ctx), False, "deferred-needs-resource")
         self.assertTrue((self.root / "pending" / "h_defer.json").exists())
@@ -178,7 +179,7 @@ class TestHandleOutcome(unittest.TestCase, QueueRootIsolationMixin):
         ctx = self._make_ctx("h_term")
         with (
             patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             _handle_outcome(self._make_outcome_ctx(proc, ctx), False, "terminal-unrecoverable")
         self.assertTrue((self.root / "error" / "h_term.json").exists())
@@ -191,7 +192,7 @@ class TestHandleOutcome(unittest.TestCase, QueueRootIsolationMixin):
         ctx = self._make_ctx("h_exhaust", attempts=2, max_attempts=3)
         with (
             patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             _handle_outcome(self._make_outcome_ctx(proc, ctx), False, "some error")
         self.assertTrue((self.root / "error" / "h_exhaust.json").exists())
@@ -204,7 +205,7 @@ class TestHandleOutcome(unittest.TestCase, QueueRootIsolationMixin):
         ctx = self._make_ctx("h_retry", attempts=0, max_attempts=3)
         with (
             patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.retry", side_effect=self._patched_retry),
+            patch("worker.queue_transitions.retry", side_effect=self._patched_retry),
         ):
             _handle_outcome(self._make_outcome_ctx(proc, ctx), False, "transient error")
         self.assertTrue((self.root / "pending" / "h_retry.json").exists())
@@ -219,9 +220,9 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
     def setUp(self):
         self.setup_queue_root()
         # Capture real functions before any patching
-        from worker.queue_ops import finish as _real_finish
-        from worker.queue_ops import retry as _real_retry
-        from worker.queue_ops import start_processing as _real_start
+        from worker.queue_transitions import finish as _real_finish
+        from worker.queue_transitions import retry as _real_retry
+        from worker.queue_transitions import start_processing as _real_start
 
         self._real_finish = _real_finish
         self._real_retry = _real_retry
@@ -257,8 +258,8 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
         processor = JobProcessor(self._make_config(), "daemon")
         with (
             patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.start_processing", side_effect=self._patched_start),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.queue_transitions.start_processing", side_effect=self._patched_start),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             result = processor.process_one(pending, job_data)
 
@@ -282,8 +283,8 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
                 "worker.job_runtime.HANDLERS", {"workflow_stage": lambda j: (True, {"ok": True})}
             ),
             patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.start_processing", side_effect=self._patched_start),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.queue_transitions.start_processing", side_effect=self._patched_start),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             result = processor.process_one(pending, job_data)
 
@@ -303,7 +304,7 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
 
         processor = JobProcessor(self._make_config(), "daemon")
         # Patch start_processing to return None (already claimed)
-        with patch("worker.job_runtime.q.start_processing", return_value=None):
+        with patch("worker.queue_transitions.start_processing", return_value=None):
             result = processor.process_one(pending, job_data)
 
         self.assertEqual(result, 0)
@@ -326,8 +327,8 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
         with (
             patch("worker.job_runtime.HANDLERS", {"bang": _boom}),
             patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.start_processing", side_effect=self._patched_start),
-            patch("worker.job_runtime.q.retry", side_effect=self._patched_retry),
+            patch("worker.queue_transitions.start_processing", side_effect=self._patched_start),
+            patch("worker.queue_transitions.retry", side_effect=self._patched_retry),
         ):
             result = processor.process_one(pending, job_data)
 
@@ -354,8 +355,8 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
         with (
             patch("worker.job_runtime.HANDLERS", {"bang2": _boom}),
             patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.start_processing", side_effect=self._patched_start),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.queue_transitions.start_processing", side_effect=self._patched_start),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             result = processor.process_one(pending, job_data)
 
@@ -383,8 +384,8 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
         with (
             patch("worker.job_runtime.HANDLERS", {"with_timeout": _handler}),
             patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.start_processing", side_effect=self._patched_start),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.queue_transitions.start_processing", side_effect=self._patched_start),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             processor.process_one(pending, job_data)
 
@@ -405,9 +406,9 @@ class TestJobProcessor(unittest.TestCase, QueueRootIsolationMixin):
         with (
             patch("worker.job_runtime.HANDLERS", {"guarded": handler}),
             patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.start_processing", side_effect=self._patched_start),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
-            patch("worker.job_runtime.q.retry", side_effect=self._patched_retry),
+            patch("worker.queue_transitions.start_processing", side_effect=self._patched_start),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
+            patch("worker.queue_transitions.retry", side_effect=self._patched_retry),
         ):
             result = processor.process_one(pending, job_data)
         return result, handler
@@ -475,13 +476,14 @@ class TestDaemonRunnerTick(unittest.TestCase, QueueRootIsolationMixin):
         runner, _ = self._make_runner()
         with (
             patch("worker.job_runtime._reap_stale_unowned"),
-            patch("worker.job_runtime.q.list_pending", return_value=[]),
+            patch("worker.queue_ops.list_pending", return_value=[]),
         ):
             result = runner.tick()
         self.assertEqual(result, 0)
 
     def test_tick_processes_pending_job(self):
         from worker import queue_ops as q
+        from worker import queue_transitions as qt
         from worker.queue_ops import Job, enqueue
 
         q.QUEUE_ROOT = self.root
@@ -491,7 +493,7 @@ class TestDaemonRunnerTick(unittest.TestCase, QueueRootIsolationMixin):
         # Patch list_pending to use test root so tick finds the job
         with (
             patch("worker.job_runtime._reap_stale_unowned"),
-            patch("worker.job_runtime.q.list_pending", return_value=[(pending_path, job_data)]),
+            patch("worker.queue_ops.list_pending", return_value=[(pending_path, job_data)]),
         ):
             result = runner.tick()
         # tick() returns before its threads run; join them before asserting.
@@ -499,7 +501,7 @@ class TestDaemonRunnerTick(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(result, 1)
         # tick() claims the job itself, then hands the thread the processing/ path.
         proc = self.root / "processing" / "tick1.json"
-        token = q.claim_token(proc)
+        token = qt.claim_token(proc)
         self.assertTrue(token, "start_processing must record a claim token")
         mock_proc.process_claimed.assert_called_once_with(proc, job_data, claim_token=token)
         mock_proc.process_one.assert_not_called()
@@ -511,7 +513,7 @@ class TestDaemonRunnerTick(unittest.TestCase, QueueRootIsolationMixin):
         q.QUEUE_ROOT = self.root
         _ensure_dirs(self.root)
         runner, _ = self._make_runner()
-        with patch("worker.job_runtime.q.reap_stale_processing_jobs"):
+        with patch("worker.queue_maintenance.reap_stale_processing_jobs"):
             result = runner.run_once()
         self.assertEqual(result, 0)
 
@@ -552,7 +554,7 @@ class TestDaemonRunnerTick(unittest.TestCase, QueueRootIsolationMixin):
         runner, mock_proc = self._make_runner(max_per_tick=2)
         with (
             patch("worker.job_runtime._reap_stale_unowned"),
-            patch("worker.job_runtime.q.list_pending", return_value=paths_and_data),
+            patch("worker.queue_ops.list_pending", return_value=paths_and_data),
         ):
             result = runner.tick()
         # Join before asserting, or a count of 0 (threads not yet run) passes.
@@ -1270,7 +1272,7 @@ class TestPurgeCommand(unittest.TestCase, QueueRootIsolationMixin):
 
         args = argparse.Namespace(older_than="7d", folders="done,error")
         with (
-            patch("worker.commands.q.purge", side_effect=_fake_purge),
+            patch("worker.queue_maintenance.purge", side_effect=_fake_purge),
             patch("worker.commands.emit_one"),
         ):
             PurgeCommand.run(args)
@@ -1279,14 +1281,14 @@ class TestPurgeCommand(unittest.TestCase, QueueRootIsolationMixin):
         self.assertIn("error", called_with["folders"])
 
     def _run_purge(self, **kwargs) -> tuple[dict, MagicMock, MagicMock]:
-        """Run PurgeCommand with q.purge and prune_responses mocked; return
-        (emitted result, q.purge mock, prune_responses mock)."""
+        """Run PurgeCommand with qm.purge and prune_responses mocked; return
+        (emitted result, qm.purge mock, prune_responses mock)."""
         from worker.commands import PurgeCommand
 
         emitted: dict = {}
         with (
             patch(
-                "worker.commands.q.purge",
+                "worker.queue_maintenance.purge",
                 side_effect=lambda secs, root, folders, dry_run: dict.fromkeys(
                     folders or ["done", "error"], 0
                 ),
@@ -1336,7 +1338,7 @@ class TestPurgeCommand(unittest.TestCase, QueueRootIsolationMixin):
         from worker.commands import PurgeCommand
 
         with (
-            patch("worker.commands.q.purge") as purge,
+            patch("worker.queue_maintenance.purge") as purge,
             patch(
                 "worker.qwen.responses.prune_responses",
                 side_effect=OSError("not a directory owned by this user"),
@@ -1356,7 +1358,7 @@ class TestPurgeCommand(unittest.TestCase, QueueRootIsolationMixin):
 
         buf = io.StringIO()
         with (
-            patch("worker.commands.q.purge") as purge,
+            patch("worker.queue_maintenance.purge") as purge,
             patch("worker.qwen.responses.prune_responses", return_value=2) as prune,
             redirect_stdout(buf),
         ):
@@ -1372,7 +1374,7 @@ class TestPurgeCommand(unittest.TestCase, QueueRootIsolationMixin):
 
         buf = io.StringIO()
         with (
-            patch("worker.commands.q.purge") as purge,
+            patch("worker.queue_maintenance.purge") as purge,
             patch("worker.qwen.responses.prune_responses", return_value=4) as prune,
             redirect_stdout(buf),
         ):

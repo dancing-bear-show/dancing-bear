@@ -82,7 +82,11 @@ Jobs are file-based JSON under `QUEUE_ROOT`. Atomicity is via write-to-temp + re
 - `qwen/` — package; `qwen/handler.py` has `handle_qwen_patch` (see `qwen/__init__.py` for the module map): SEARCH/REPLACE edit blocks, local difflib diff, `git apply --check`, never applies; memory precheck; `terminal-*` outcome strings
 - `qwen_edits.py` — parse SEARCH/REPLACE blocks, apply to file contents in memory, build unified diff
 - `qwen_telemetry.py` — telemetry for qwen job runs
-- `queue_ops.py` — `enqueue`, queue file operations
+- `queue_ops.py` — `QUEUE_ROOT`, `Job`, `enqueue`, listings, the transition lock
+- `queue_transitions.py` — `start_processing`, `finish`, `retry`, `requeue_processing`, staged-requeue recovery
+- `queue_publish.py` — staging and no-clobber publishing to `pending/`
+- `queue_shutdown.py` — shutdown-timeout markers and their startup recovery
+- `queue_maintenance.py` — stale-job reaping, `effective_job_timeout`, `requeue_error`, `purge`
 - `queue.py` — queue directory layout and path resolution
 - `queue_metrics.py` — throughput and performance metrics
 - `_helpers.py` — `atomic_write_json`, `safe_load_json`, `get_worker_state_dir`, `log_perf_jsonl`

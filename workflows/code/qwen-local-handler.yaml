@@ -28,7 +28,7 @@ description: >
   draft established, against the source:
 
     - reap_stale_processing_jobs measures age from `processing_started_at`
-      (queue_ops.py `_reap_resolve_start_time`), fixed at claim time — so a
+      (queue_maintenance.py `_reap_resolve_start_time`), fixed at claim time — so a
       heartbeat field COULD fix the reaper, and that was this workflow's
       original premise.
     - But `_reap_one_job` returns None when `effective_timeout <= 0`, and the
@@ -894,7 +894,7 @@ stages:
          this design got it wrong in exactly the way it warned against. The
          handler can mutate `job["payload"]` in memory, but nothing writes
          that back: `_handle_outcome` calls `q.retry(proc_path, ...)`, and
-         `queue_ops.retry` RELOADS the job from disk (via `_owned_record`)
+         `queue_transitions.retry` RELOADS the job from disk (via `_owned_record`)
          and writes only status, not_before, updated_at, last_error, the
          claim-token removal, and — unless `count_attempt=False`, as it is
          for a deferral — attempts. The handler's increment is discarded on every single deferral, so a
@@ -1285,7 +1285,7 @@ stages:
           "telemetry": {"endpoint_env_var": "...", "span_name": "...", "attributes": ["..."], "metrics": ["..."], "emits_cost": false, "failure_is_nonfatal": "..."},
           "concurrency": {"lock_path": "...", "primitive": "O_EXCL|flock", "scope": "model call only", "wait_ceiling_sec": N, "on_timeout": "deferred-qwen-busy", "stale_detection": "...", "stale_ceiling_sec": N},
           "memory_guard": {"source": "...", "model_resident_gb": N, "margin_gb": N, "on_insufficient": "deferred-low-memory", "unavailable_fallback": "no-op with warning"},
-          "deferral_bound": {"mechanism": "derived-wallclock|side-channel-file|queue-field", "where_persisted": "<the exact file/field the retry path actually writes>", "verified_against": "<how you proved it survives queue_ops.retry reloading from disk>", "ceiling": N, "ceiling_unit": "count|minutes", "on_exceeded": "terminal-deferral-limit", "reasons_counted_separately": true, "cleanup": "<required for side-channel: when the entry is removed>"},
+          "deferral_bound": {"mechanism": "derived-wallclock|side-channel-file|queue-field", "where_persisted": "<the exact file/field the retry path actually writes>", "verified_against": "<how you proved it survives queue_transitions.retry reloading from disk>", "ceiling": N, "ceiling_unit": "count|minutes", "on_exceeded": "terminal-deferral-limit", "reasons_counted_separately": true, "cleanup": "<required for side-channel: when the entry is removed>"},
           "input_confinement": {"allowlist_dirs": ["..."], "denylist": ["..."], "resolution": "realpath+symlink", "check_before_open": true, "toctou": "closed-via-fd|accepted-with-rationale", "max_file_bytes": N, "on_violation": "terminal-path-not-allowed", "logs_contents": false},
           "patch_caps": {"max_files": N, "max_lines": N, "denied_prefixes": ["..."], "on_breach": "terminal-patch-too-broad", "records_size_always": true},
           "redaction": {"helper": "core.secrets.mask_text", "applies_to": ["..."], "prompt_never_persisted": true, "contents_reach_disk_only_in": ["the patch artifact", "the masked model response kept on failure: output_dir('qwen')/responses/<job_id>.txt, capped at 256 KiB, file 0600, dir 0700"], "patch_dir_outside_checkout": true, "exception_boundary": "handler catches and returns a masked content-free string; job_runtime's envelope.diagnostics path is NOT masked", "known_limit": "pattern-based; no novel secret formats"},
@@ -1931,7 +1931,7 @@ stages:
           path.
         - DEFERRAL BOUND — test the PERSISTENCE first, because that is where
           the first design failed. Drive the counter through a REAL retry
-          cycle, not a simulated one: call the actual `queue_ops.retry` with
+          cycle, not a simulated one: call the actual `queue_transitions.retry` with
           `count_attempt=False` against a temp queue root, then read the
           job back off disk and assert the counter is still there. A test
           that keeps the job dict in memory between deferrals passes against
@@ -3630,7 +3630,7 @@ stages:
 
       Do NOT accept "they completed sequentially, with the second job's start
       timestamp at or after the first job's finish" as evidence — that branch
-      was deliberately removed and must not be re-added. queue_ops.py's
+      was deliberately removed and must not be re-added. queue_transitions.py's
       start_processing() records processing_started_at at CLAIM time, before
       the handler ever attempts the concurrency lock, so two jobs claimed in
       the same tick have overlapping-or-ordered timestamps whether or not the

@@ -23,13 +23,17 @@ from unittest.mock import patch
 
 from tests.worker_tests.helpers import QueueRootIsolationMixin
 from tests.worker_tests.test_daemon_nonblocking import _make_runner, _patch_queue_root
+from worker import queue_maintenance as qm
 from worker import queue_ops as q
+from worker import queue_publish as qp
+from worker import queue_shutdown as qs
+from worker import queue_transitions as qt
 from worker.queue_ops import Job, enqueue
 
 _TOK_A = "a" * 32
 _TOK_B = "b" * 32
 _REAL_UNLINK = Path.unlink
-_REAL_REQUEUE = q.requeue_processing
+_REAL_REQUEUE = qt.requeue_processing
 _REAL_LIST_PENDING = q.list_pending
 
 
@@ -93,9 +97,9 @@ class TestMarkerRecoveryIsolatesUnlinkFailures(_Base):
 
         with (
             _unlink_failing_for(stuck.name),
-            self.assertLogs("worker.queue_ops", "WARNING") as logs,
+            self.assertLogs("worker.queue_shutdown", "WARNING") as logs,
         ):
-            recovered = q.recover_shutdown_timeout_markers(root=self.root)
+            recovered = qs.recover_shutdown_timeout_markers(root=self.root)
 
         self.assertEqual(recovered, ["live1"])
         self.assertEqual(_names(self.paths["pending"]), ["live1.json"])
@@ -112,16 +116,16 @@ class TestMarkerRecoveryIsolatesUnlinkFailures(_Base):
 
         with (
             _unlink_failing_for(first_marker.name),
-            self.assertLogs("worker.queue_ops", "WARNING") as logs,
+            self.assertLogs("worker.queue_shutdown", "WARNING") as logs,
         ):
-            recovered = q.recover_shutdown_timeout_markers(root=self.root)
+            recovered = qs.recover_shutdown_timeout_markers(root=self.root)
 
         self.assertEqual(sorted(recovered), ["first", "second"])
         self.assertEqual(_names(self.paths["pending"]), ["first.json", "second.json"])
         self.assertTrue(any("first" in line for line in logs.output))
         # The leftover marker is harmless: the record is gone, so the next
         # pass discards it without requeueing anything.
-        self.assertEqual(q.recover_shutdown_timeout_markers(root=self.root), [])
+        self.assertEqual(qs.recover_shutdown_timeout_markers(root=self.root), [])
         self.assertFalse(first_marker.exists())
 
 
@@ -132,7 +136,7 @@ class TestStagedRecoveryLogsAndContinues(_Base):
                 self.paths["processing"] / f"{job_id}.json.requeue",
                 {"id": job_id, "status": "pending"},
             )
-        real_publish = q._publish_no_clobber
+        real_publish = qp._publish_no_clobber
 
         def _publish(staged: Path, dest: Path) -> bool:
             if dest.stem == "s1":
@@ -140,10 +144,10 @@ class TestStagedRecoveryLogsAndContinues(_Base):
             return real_publish(staged, dest)
 
         with (
-            patch.object(q, "_publish_no_clobber", side_effect=_publish),
-            self.assertLogs("worker.queue_ops", "WARNING") as logs,
+            patch.object(qp, "_publish_no_clobber", side_effect=_publish),
+            self.assertLogs("worker.queue_transitions", "WARNING") as logs,
         ):
-            recovered = q.recover_staged_requeues(root=self.root)
+            recovered = qt.recover_staged_requeues(root=self.root)
 
         self.assertEqual(recovered, ["s2"])
         self.assertIn("s1.json.requeue", _names(self.paths["processing"]))
@@ -159,8 +163,8 @@ class TestReapLoopsSkipMalformedRecords(_Base):
 
     def test_queue_reaper(self) -> None:
         self._plant_malformed_and_stale()
-        with self.assertLogs("worker.queue_ops", "WARNING") as logs:
-            reaped = q.reap_stale_processing_jobs(1, root=self.root)
+        with self.assertLogs("worker.queue_maintenance", "WARNING") as logs:
+            reaped = qm.reap_stale_processing_jobs(1, root=self.root)
         self.assertEqual(reaped, ["stale1"])
         self.assertTrue(any("bad.json" in line for line in logs.output))
         self.assertIn("bad.json", _names(self.paths["processing"]))
@@ -169,7 +173,7 @@ class TestReapLoopsSkipMalformedRecords(_Base):
         from worker.job_runtime import _reap_stale_unowned
 
         self._plant_malformed_and_stale()
-        with self.assertLogs("worker.queue_ops", "WARNING"):
+        with self.assertLogs("worker.queue_maintenance", "WARNING"):
             reaped = _reap_stale_unowned(1, self.root, owned=set())
         self.assertEqual(reaped, ["stale1"])
 
@@ -202,7 +206,7 @@ class TestStartupRecoveryIsIsolated(_Base):
         self._marker("m1", _TOK_A).touch()
         runner = _make_runner(self.root, max_per_tick=0)
         with (
-            patch.object(q, "recover_staged_requeues", side_effect=OSError("lock dir unreadable")),
+            patch.object(qt, "recover_staged_requeues", side_effect=OSError("lock dir unreadable")),
             self.assertLogs("worker.job_runtime", "ERROR") as logs,
         ):
             self.assertEqual(runner.run_once(), 0)
@@ -221,7 +225,7 @@ class TestStartupRecoveryIsIsolated(_Base):
             return []
 
         with (
-            patch.object(q, "recover_shutdown_timeout_markers", side_effect=OSError("boom")),
+            patch.object(qs, "recover_shutdown_timeout_markers", side_effect=OSError("boom")),
             patch.object(jr.DaemonRunner, "drain_live_threads", _drain),
             patch("worker.job_runtime.os.chdir"),
             self.assertLogs("worker.job_runtime", "ERROR"),
@@ -271,15 +275,15 @@ class TestUnrunClaimPolicy(_Base):
 
     def _assert_marker_recovers(self, job_id: str, token: str | None) -> None:
         self.assertTrue(self._marker(job_id, token).exists(), "no recovery marker was written")
-        self.assertEqual(q.recover_shutdown_timeout_markers(root=self.root), [job_id])
+        self.assertEqual(qs.recover_shutdown_timeout_markers(root=self.root), [job_id])
         self.assertEqual(_names(self.paths["pending"]), [f"{job_id}.json"])
 
     def test_process_one_tokenless_requeue_failure(self) -> None:
         proc = self._tokenless_claim("t1")
         runner = _make_runner(self.root)
         with (
-            patch.object(q, "start_processing", return_value=(proc, "")),
-            patch.object(q, "requeue_processing", side_effect=OSError("disk full")),
+            patch.object(qt, "start_processing", return_value=(proc, "")),
+            patch.object(qt, "requeue_processing", side_effect=OSError("disk full")),
             self.assertLogs("worker.job_runtime", "ERROR") as logs,
         ):
             self.assertEqual(runner.processor.process_one(proc, {"id": "t1"}), 0)
@@ -290,8 +294,8 @@ class TestUnrunClaimPolicy(_Base):
         proc = self._tokenless_claim("t2")
         runner = _make_runner(self.root, max_per_tick=1)
         with (
-            patch.object(q, "start_processing", return_value=(proc, "")),
-            patch.object(q, "requeue_processing", side_effect=OSError("disk full")),
+            patch.object(qt, "start_processing", return_value=(proc, "")),
+            patch.object(qt, "requeue_processing", side_effect=OSError("disk full")),
             self.assertLogs("worker.job_runtime", "ERROR"),
         ):
             runner._start_batch([(proc, {"id": "t2"})])
@@ -307,7 +311,7 @@ class TestUnrunClaimPolicy(_Base):
         runner = _make_runner(self.root)
         runner._register_unrun("t3", _TOK_A)
         with (
-            patch.object(q, "requeue_processing", side_effect=OSError("disk full")),
+            patch.object(qt, "requeue_processing", side_effect=OSError("disk full")),
             self.assertLogs("worker.job_runtime", "ERROR"),
         ):
             runner._abandon_claim("t3", _TOK_A)
@@ -330,7 +334,7 @@ class TestDrainIsolatesPerStemFailures(_Base):
             return _REAL_REQUEUE(job_id, **kw)
 
         with (
-            patch.object(q, "requeue_processing", side_effect=_requeue),
+            patch.object(qt, "requeue_processing", side_effect=_requeue),
             self.assertLogs("worker.job_runtime", "ERROR") as logs,
         ):
             requeued = runner.drain_live_threads(grace=0.0)
@@ -351,7 +355,7 @@ class TestDrainProbesEveryClaimWithinTheDeadline(_Base):
 
     def _dead_thread_claim(self, runner: Any, job_id: str) -> Path:
         pending = enqueue(Job(id=job_id, type="noop", payload={}), root=self.root)
-        claim = q.start_processing(pending, self.root)
+        claim = qt.start_processing(pending, self.root)
         if claim is None or not claim[1]:
             self.fail(f"could not claim {job_id}")
         dead = threading.Thread(target=lambda: None, daemon=True)
@@ -379,7 +383,7 @@ class TestDrainProbesEveryClaimWithinTheDeadline(_Base):
         self.assertEqual(requeued, [])
         self.assertLess(elapsed, self._GRACE + self._EPSILON)
         self.assertTrue(proc.exists(), "the record must stay for recovery")
-        self.assertEqual(q.recover_shutdown_timeout_markers(root=self.root), ["held1"])
+        self.assertEqual(qs.recover_shutdown_timeout_markers(root=self.root), ["held1"])
         self.assertEqual(_names(self.paths["pending"]), ["held1.json"])
 
     def test_stalled_marker_write_does_not_extend_the_lock_wait(self) -> None:
@@ -401,7 +405,7 @@ class TestDrainProbesEveryClaimWithinTheDeadline(_Base):
 
         with (
             patch.object(jr, "_write_shutdown_timeout_marker", side_effect=_slow_write),
-            patch.object(q, "requeue_processing", side_effect=_capture),
+            patch.object(qt, "requeue_processing", side_effect=_capture),
         ):
             runner._drain_one_stem(
                 "slowfs1", runner._live_threads["slowfs1"][1], time.monotonic() + self._GRACE / 2
@@ -430,7 +434,7 @@ class TestPublishRecognisesInterruptedCopy(_Base):
             {"id": "cp1", "type": "noop", "payload": {}, "status": "pending"}
         )
         self.assertFalse(dest.samefile(staged), "precondition: separate inodes")
-        self.assertTrue(q._publish_no_clobber(staged, dest))
+        self.assertTrue(qp._publish_no_clobber(staged, dest))
         self.assertFalse(staged.exists(), "staged must not be stranded beside its own publish")
         self.assertTrue(dest.exists())
 
@@ -439,8 +443,8 @@ class TestPublishRecognisesInterruptedCopy(_Base):
             {"id": "cp1", "type": "noop", "payload": {"rival": True}, "status": "pending"}
         )
         rival_bytes = dest.read_bytes()
-        with self.assertLogs(q.__name__, "WARNING"):
-            self.assertFalse(q._publish_no_clobber(staged, dest))
+        with self.assertLogs("worker.queue_publish", "WARNING"):
+            self.assertFalse(qp._publish_no_clobber(staged, dest))
         self.assertTrue(staged.exists(), "a refused publish keeps staged for recovery")
         self.assertEqual(dest.read_bytes(), rival_bytes, "the rival's record is untouched")
 

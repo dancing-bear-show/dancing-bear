@@ -21,7 +21,7 @@ Finding 2 (PRRT_kwDOQr1kjM6mhE3V, job_runtime.py _claim + _start_batch,
   never need a second file-read. claim_token() is retained for other uses.
 
 Finding 3 (job_runtime.py drain_live_threads I/O exception in loop):
-  An I/O or publish error from q.requeue_processing escaped the drain loop,
+  An I/O or publish error from qt.requeue_processing escaped the drain loop,
   aborting the shutdown drain before later registered jobs were probed and
   leaving them stranded in processing/. Fixed by wrapping each requeue call in
   a per-stem try/except, logging the error, and continuing.
@@ -54,13 +54,9 @@ from tests.worker_tests.test_daemon_nonblocking import (
     _wait_for,
 )
 from worker import queue_ops as q
-from worker.queue_ops import (
-    Job,
-    enqueue,
-)
-from worker.queue_ops import (
-    start_processing as _real_start,
-)
+from worker import queue_transitions as qt
+from worker.queue_ops import Job, enqueue
+from worker.queue_transitions import start_processing as _real_start
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -159,7 +155,7 @@ class TestStartProcessingReturnsTokenAtomically(unittest.TestCase, QueueRootIsol
     def test_happy_path_returned_token_matches_file_contents(self) -> None:
         """The token in the returned tuple matches what is written to disk."""
         pending = enqueue(Job(id="tok-match", type="noop", payload={}), root=self.root)
-        result = q.start_processing(pending, self.root)
+        result = qt.start_processing(pending, self.root)
         self.assertIsNotNone(result)
         assert result is not None  # nosec B101 - narrows Optional for type checker
         proc_path, token = result
@@ -185,7 +181,7 @@ class TestStartProcessingReturnsTokenAtomically(unittest.TestCase, QueueRootIsol
             ran.append(str(job_data.get("id")))
             return True, "ok"
 
-        real_start = q.start_processing
+        real_start = qt.start_processing
 
         def _start_empty_token(job_path: Path, root: Path | None = None) -> tuple[Path, str] | None:
             result = real_start(job_path, root)
@@ -199,7 +195,7 @@ class TestStartProcessingReturnsTokenAtomically(unittest.TestCase, QueueRootIsol
 
         with (
             patch.dict("worker.job_runtime.HANDLERS", {"fast": _record}),
-            patch("worker.job_runtime.q.start_processing", side_effect=_start_empty_token),
+            patch("worker.queue_transitions.start_processing", side_effect=_start_empty_token),
             self.assertLogs("worker.job_runtime", "WARNING"),
         ):
             started = runner.tick()
@@ -216,10 +212,10 @@ class TestStartProcessingReturnsTokenAtomically(unittest.TestCase, QueueRootIsol
         claimed by another worker (FileNotFoundError on the rename)."""
         pending = enqueue(Job(id="tok-gone", type="noop", payload={}), root=self.root)
         # Claim once.
-        first = q.start_processing(pending, self.root)
+        first = qt.start_processing(pending, self.root)
         self.assertIsNotNone(first)
         # Pending/ is gone now; a second claim attempt must return None.
-        second = q.start_processing(pending, self.root)
+        second = qt.start_processing(pending, self.root)
         self.assertIsNone(second)
 
 
@@ -299,7 +295,7 @@ class TestDrainContinuesAfterRequeueError(unittest.TestCase, QueueRootIsolationM
         self.assertTrue(_wait_for(lambda: len(runner._live_threads) == 2, timeout=5))
 
         call_count = [0]
-        real_requeue = q.requeue_processing
+        real_requeue = qt.requeue_processing
 
         def _fail_first(job_id: str, **kw: Any) -> Path | None:
             call_count[0] += 1
@@ -308,7 +304,7 @@ class TestDrainContinuesAfterRequeueError(unittest.TestCase, QueueRootIsolationM
             return real_requeue(job_id, **kw)
 
         with (
-            patch("worker.job_runtime.q.requeue_processing", side_effect=_fail_first),
+            patch("worker.queue_transitions.requeue_processing", side_effect=_fail_first),
             self.assertLogs("worker.job_runtime", "ERROR"),
         ):
             requeued = runner.drain_live_threads(grace=0.2)
@@ -401,7 +397,7 @@ class TestDrainRespectsDeadlineViaLockTimeout(unittest.TestCase, QueueRootIsolat
             raise q._TransitionLockTimeout("simulated lock timeout during drain")
 
         with (
-            patch("worker.job_runtime.q.requeue_processing", side_effect=_raise_lock_timeout),
+            patch("worker.queue_transitions.requeue_processing", side_effect=_raise_lock_timeout),
             self.assertLogs("worker.job_runtime", "ERROR") as logs,
         ):
             requeued = runner.drain_live_threads(grace=0.5)

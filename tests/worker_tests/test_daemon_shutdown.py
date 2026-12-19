@@ -25,14 +25,9 @@ from tests.worker_tests.test_daemon_nonblocking import (
     _patch_queue_root,
     _wait_for,
 )
-from worker.queue_ops import (
-    Job,
-    enqueue,
-    requeue_processing,
-)
-from worker.queue_ops import (
-    start_processing as _real_start,
-)
+from worker.queue_ops import Job, enqueue
+from worker.queue_transitions import requeue_processing
+from worker.queue_transitions import start_processing as _real_start
 
 _REASON = "requeued-on-shutdown"
 

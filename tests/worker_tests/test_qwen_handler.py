@@ -40,7 +40,9 @@ from tests.worker_tests.qwen_fixtures import (
     model_says,
     require,
 )
+from worker import queue_maintenance as qm
 from worker import queue_ops as q
+from worker import queue_transitions as qt
 from worker import qwen_telemetry
 from worker.qwen import contract as qwen_contract
 from worker.qwen import guards as qwen_guards
@@ -395,12 +397,12 @@ class QwenBackwardCompatibilityTests(QwenHandlerCase):
             payload={"files": [GREET_PATH], "instruction": "x"},
         )
         self.assertEqual(job.timeout_sec, 0)
-        claim = require(q.start_processing(q.enqueue(job, root=queue_root), root=queue_root))
+        claim = require(qt.start_processing(q.enqueue(job, root=queue_root), root=queue_root))
         proc_path, _tok = claim
         day_old = time.time() - 86_400
         os.utime(proc_path, (day_old, day_old))
 
-        reaped = q.reap_stale_processing_jobs(0, root=queue_root)
+        reaped = qm.reap_stale_processing_jobs(0, root=queue_root)
 
         self.assertEqual(reaped, [])
         self.assertTrue(proc_path.exists())
@@ -779,12 +781,12 @@ class QwenDeferralBoundTests(QwenHandlerCase):
             type="qwen_patch",
             payload={"files": [GREET_PATH], "instruction": "x"},
         )
-        claim = require(q.start_processing(q.enqueue(job, root=queue_root), root=queue_root))
+        claim = require(qt.start_processing(q.enqueue(job, root=queue_root), root=queue_root))
         proc_path, _tok = claim
 
         with self._lock_unavailable():
             ok, out = qwen_handler.handle_qwen_patch(self.job(id=job.id))
-        q.retry(proc_path, delay_sec=60, reason=str(out), root=queue_root, count_attempt=False)
+        qt.retry(proc_path, delay_sec=60, reason=str(out), root=queue_root, count_attempt=False)
         with self._lock_unavailable():
             qwen_handler.handle_qwen_patch(self.job(id=job.id))
 
@@ -909,7 +911,7 @@ class QwenAdmissionCapTests(QwenHandlerCase):
             q.enqueue(q.Job(id=f"cli-{i}", type="run_cli", payload={}), root=queue_root)
         q.enqueue(q.Job(id="qwen-a", type="qwen_patch", payload={}), root=queue_root)
         qwen_b = q.enqueue(q.Job(id="qwen-b", type="qwen_patch", payload={}), root=queue_root)
-        q.start_processing(qwen_b, root=queue_root)
+        qt.start_processing(qwen_b, root=queue_root)
 
         with (
             mock.patch("worker.queue_ops.QUEUE_ROOT", queue_root),

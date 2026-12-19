@@ -2,7 +2,7 @@
 
 Covers the SafeProcessor/BaseProducer wrappers introduced in normalize-domains:
 - JobSafeProcessor: happy-path (known handler) and sad-paths (unknown handler, handler raises)
-- JobResultProducer: happy-path (success outcome dispatched to q.finish)
+- JobResultProducer: happy-path (success outcome dispatched to qt.finish)
 - ShellJobProcessor: happy-path (exit-0 subprocess) and sad-paths (timeout, OSError)
 """
 
@@ -98,11 +98,11 @@ class TestJobSafeProcessorSadPaths(unittest.TestCase):
 
 
 class TestJobResultProducerHappyPath(unittest.TestCase, QueueRootIsolationMixin):
-    """Consumer → JobSafeProcessor → JobResultProducer: success outcome → q.finish."""
+    """Consumer → JobSafeProcessor → JobResultProducer: success outcome → qt.finish."""
 
     def setUp(self):
         self.setup_queue_root()
-        from worker.queue_ops import finish as _real_finish
+        from worker.queue_transitions import finish as _real_finish
 
         self._real_finish = _real_finish
 
@@ -120,7 +120,8 @@ class TestJobResultProducerHappyPath(unittest.TestCase, QueueRootIsolationMixin)
             OutcomeContext,
             WorkerConfig,
         )
-        from worker.queue_ops import Job, enqueue, start_processing
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         q.QUEUE_ROOT = self.root
         pending = enqueue(Job(id="rp_ok", type="noop", payload={}), root=self.root)
@@ -141,7 +142,7 @@ class TestJobResultProducerHappyPath(unittest.TestCase, QueueRootIsolationMixin)
         producer = JobResultProducer(outcome_ctx)
         with (
             patch("worker.job_runtime.log_perf_jsonl"),
-            patch("worker.job_runtime.q.finish", side_effect=self._patched_finish),
+            patch("worker.queue_transitions.finish", side_effect=self._patched_finish),
         ):
             producer.produce(envelope)
 
@@ -152,7 +153,8 @@ class TestJobResultProducerHappyPath(unittest.TestCase, QueueRootIsolationMixin)
         from core.pipeline import ResultEnvelope
         from worker import queue_ops as q
         from worker.job_runtime import JobContext, JobResultProducer, OutcomeContext, WorkerConfig
-        from worker.queue_ops import Job, enqueue, start_processing
+        from worker.queue_ops import Job, enqueue
+        from worker.queue_transitions import start_processing
 
         q.QUEUE_ROOT = self.root
         pending = enqueue(Job(id="rp_err", type="noop", payload={}), root=self.root)
