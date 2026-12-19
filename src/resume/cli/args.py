@@ -22,7 +22,7 @@ PROFILE_HELP_DATA = (
     "Profile name: selects <config-home>/resume/<profile>/data.* when --data "
     "is omitted, and the output subdirectory (e.g. 'brian')"
 )
-PROFILE_HELP_OUT = "Output prefix (e.g., 'briancorysherwin_general')"
+PROFILE_HELP_OUT = "Output prefix (e.g., 'patexample_general')"
 
 # --data help text; names the profile fallback so --help does not imply the
 # flag is mandatory when it is not.

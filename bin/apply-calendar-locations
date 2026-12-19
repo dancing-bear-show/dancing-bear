@@ -1,25 +1,50 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Apply YAML locations to Outlook for the core plans (blas, bruce, bennet).
-# Usage: PROFILE=outlook_personal bin/apply-calendar-locations [--dry-run]
+# Apply YAML locations to Outlook for one or more plan files.
+# Usage: PROFILE=outlook_personal bin/apply-calendar-locations [--dry-run] [PLAN.yaml ...]
+# With no plan files, reads one path per line (blank lines and # comments skipped,
+# ~ expanded) from $DANCING_BEAR_CALENDAR_LOCATION_PLANS, default
+# ${XDG_CONFIG_HOME:-$HOME/.config}/dancing-bear/calendar-location-plans.txt.
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
 
 PROFILE="${PROFILE:-outlook_personal}"
+PLANS_LIST="${DANCING_BEAR_CALENDAR_LOCATION_PLANS:-${XDG_CONFIG_HOME:-$HOME/.config}/dancing-bear/calendar-location-plans.txt}"
 
-declare -a FILES=(
-  "$REPO_ROOT/out/calendar/blas_current.plan.yaml"
-  "$REPO_ROOT/out/calendar/bruce_current.plan.yaml"
-  "$REPO_ROOT/out/calendar/bruce_chess_beginners.plan.yaml"
-  "$REPO_ROOT/out/calendar/bennet_speechaim.plan.yaml"
-)
+TILDE='~'
+declare -a FLAGS=()
+declare -a FILES=()
+for arg in "$@"; do
+  if [[ "$arg" == -* ]]; then
+    FLAGS+=("$arg")
+  else
+    FILES+=("$arg")
+  fi
+done
+
+if [[ ${#FILES[@]} -eq 0 && -f "$PLANS_LIST" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    if [[ "$line" == "$TILDE" || "$line" == "$TILDE/"* ]]; then
+      line="$HOME${line#"$TILDE"}"
+    fi
+    FILES+=("$line")
+  done < "$PLANS_LIST"
+fi
+
+if [[ ${#FILES[@]} -eq 0 ]]; then
+  echo "usage: apply-calendar-locations [--dry-run] PLAN.yaml ... (or list plans in $PLANS_LIST)" >&2
+  exit 2
+fi
 
 for f in "${FILES[@]}"; do
   if [[ -f "$f" ]]; then
     echo "Applying locations from $f"
-    "$REPO_ROOT/bin/calendar" --profile "$PROFILE" outlook apply-locations --config "$f" --all-occurrences "$@"
+    "$REPO_ROOT/bin/calendar" --profile "$PROFILE" outlook apply-locations --config "$f" --all-occurrences "${FLAGS[@]+"${FLAGS[@]}"}"
   else
     echo "Skip missing file: $f" >&2
   fi

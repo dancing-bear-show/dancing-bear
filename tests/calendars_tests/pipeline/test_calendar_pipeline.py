@@ -107,7 +107,7 @@ Location: Elgin West""",
         self.assertEqual(len(env.payload.document["events"]), 1)
 
     def test_scan_classes_processor_and_producer(self):
-        text = """Student: Bruce Sherwin
+        text = """Student: Avery Example
 Schedule: lesson
 Location: Elgin West
 Monday from 5:00 pm to 5:30 pm"""
@@ -134,7 +134,7 @@ Monday from 5:00 pm to 5:30 pm"""
         self.assertIn("Found 1", buf.getvalue())
 
     def test_scan_classes_producer_writes_yaml(self):
-        text = """Student: Bruce Sherwin
+        text = """Student: Avery Example
 Schedule: lesson
 Location: Elgin West
 Tuesday from 6:00 pm to 6:30 pm"""
