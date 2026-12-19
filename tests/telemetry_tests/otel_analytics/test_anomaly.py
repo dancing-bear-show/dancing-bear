@@ -1,8 +1,7 @@
 """Tests for telemetry/otel/analytics/anomaly.py."""
 
-import unittest
 from datetime import UTC
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from telemetry.otel.analytics.anomaly import _detect_from_metrics
 from telemetry.otel.cost_models import AnomalyFlag, SessionCost
@@ -17,7 +16,7 @@ from tests.telemetry_tests.otel_analytics._shared_helpers import (
 # ---------------------------------------------------------------------------
 
 
-class TestDetectFromMetricsFewerThan3(unittest.TestCase):
+class TestDetectFromMetricsFewerThan3(TestCase):
     def test_empty_sessions_returns_empty(self):
         metrics = _make_cost_metrics([])
         result = _detect_from_metrics(metrics, threshold=2.0)
@@ -43,7 +42,7 @@ class TestDetectFromMetricsFewerThan3(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestDetectFromMetricsZeroStdDev(unittest.TestCase):
+class TestDetectFromMetricsZeroStdDev(TestCase):
     def test_all_identical_cost_no_flags(self):
         sessions = [_make_session_cost(f"s{i}", cost=5.0) for i in range(5)]
         metrics = _make_cost_metrics(sessions)
@@ -68,7 +67,7 @@ class TestDetectFromMetricsZeroStdDev(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestDetectFromMetricsOutlierDetection(unittest.TestCase):
+class TestDetectFromMetricsOutlierDetection(TestCase):
     def _make_outlier_sessions(self) -> list[SessionCost]:
         """10 normal sessions + 1 extreme cost outlier (z > 3.0 with population std_dev)."""
         return [_make_session_cost(f"normal-{i}", cost=1.0) for i in range(10)] + [
@@ -127,7 +126,7 @@ class TestDetectFromMetricsOutlierDetection(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestDetectFromMetricsLatency(unittest.TestCase):
+class TestDetectFromMetricsLatency(TestCase):
     def test_latency_outlier_flagged_when_perf_available(self):
         # 10 normal + 1 extreme slow to get z > 2.0 with population std_dev
         sessions = [
@@ -173,7 +172,7 @@ class TestDetectFromMetricsLatency(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestDetectFromMetricsTokens(unittest.TestCase):
+class TestDetectFromMetricsTokens(TestCase):
     def test_token_outlier_flagged(self):
         # billable_tokens = input + output + cache_creation.
         # Need 10 normal + 1 extreme outlier so z > 2.0 (with population std_dev,
@@ -209,7 +208,7 @@ class TestDetectFromMetricsTokens(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestDetectAnomaliesIntegration(unittest.TestCase):
+class TestDetectAnomaliesIntegration(TestCase):
     @mock.patch("telemetry.otel.analytics.anomaly.get_all_costs")
     def test_calls_get_all_costs_with_data_dir_and_since(self, mock_get_all_costs):
         from telemetry.otel.analytics.anomaly import detect_anomalies
@@ -249,4 +248,4 @@ class TestDetectAnomaliesIntegration(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

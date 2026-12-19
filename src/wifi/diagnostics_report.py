@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import dataclasses
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field, is_dataclass
 from typing import Any
 
 from .diagnostics_probes import (
@@ -41,8 +40,8 @@ class Report:
     dns: DnsResult
     trace: TraceResult | None
     http: HttpResult | None
-    survey_results: list[PingResult] = dataclasses.field(default_factory=list)
-    findings: list[str] = dataclasses.field(default_factory=list)
+    survey_results: list[PingResult] = field(default_factory=list)
+    findings: list[str] = field(default_factory=list)
     condition: str = "unknown"
 
 
@@ -232,8 +231,8 @@ def compute_condition(
 
 def report_to_dict(report: Report) -> dict[str, Any]:
     def _clean(value: Any) -> Any:
-        if dataclasses.is_dataclass(value) and not isinstance(value, type):
-            return {k: _clean(v) for k, v in dataclasses.asdict(value).items()}
+        if is_dataclass(value) and not isinstance(value, type):
+            return {k: _clean(v) for k, v in asdict(value).items()}
         if isinstance(value, list):
             return [_clean(v) for v in value]
         return value

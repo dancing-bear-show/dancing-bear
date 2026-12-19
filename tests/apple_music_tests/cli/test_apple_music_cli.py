@@ -1,10 +1,9 @@
 import io
 import json
 import tempfile
-import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from apple_music import __main__ as cli
 from apple_music import cli as am_cli
@@ -21,7 +20,7 @@ from tests.cli_no_subcommand_contract import NoSubcommandContractMixin
 from tests.cli_separator_contract import SeparatorContractMixin
 
 
-class AppleMusicClientTests(unittest.TestCase):
+class AppleMusicClientTests(TestCase):
     def test_paginates_and_limits(self):
         responses = [
             FakeResponse(
@@ -36,7 +35,7 @@ class AppleMusicClientTests(unittest.TestCase):
         self.assertEqual(len(session.calls), 2)
 
 
-class AppleMusicCLITests(unittest.TestCase):
+class AppleMusicCLITests(TestCase):
     def test_cli_exports_using_credentials_file(self):
         with tempfile.TemporaryDirectory() as td:
             cfg = Path(td) / "credentials.ini"
@@ -220,7 +219,7 @@ class AppleMusicCLITests(unittest.TestCase):
         self.assertIn("a2", stub.deleted)
 
 
-class TestAppleMusicNoSubcommand(NoSubcommandContractMixin, unittest.TestCase):
+class TestAppleMusicNoSubcommand(NoSubcommandContractMixin, TestCase):
     """Rule A7 — the no-subcommand exit code is deliberate."""
 
     MODULE_PATH = "apple_music.__main__"
@@ -229,10 +228,10 @@ class TestAppleMusicNoSubcommand(NoSubcommandContractMixin, unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()
 
 
-class TestVerifyTokensLive(unittest.TestCase):
+class TestVerifyTokensLive(TestCase):
     """token status must distinguish a working pair from a merely present one."""
 
     def test_missing_token_is_not_verified(self):
@@ -240,12 +239,12 @@ class TestVerifyTokensLive(unittest.TestCase):
         self.assertFalse(am_cli._verify_tokens_live("dev", None)["verified"])
 
     def test_successful_ping_verifies(self):
-        with unittest.mock.patch.object(am_cli, "AppleMusicClient") as m_client:
+        with mock.patch.object(am_cli, "AppleMusicClient") as m_client:
             m_client.return_value.ping.return_value = {"data": [{"id": "ca"}]}
             self.assertEqual(am_cli._verify_tokens_live("dev", "user"), {"verified": True})
 
     def test_401_blames_the_developer_token(self):
-        with unittest.mock.patch.object(am_cli, "AppleMusicClient") as m_client:
+        with mock.patch.object(am_cli, "AppleMusicClient") as m_client:
             m_client.return_value.ping.side_effect = am_cli.AppleMusicCLIError(
                 "401 from Apple Music: "
             )
@@ -254,7 +253,7 @@ class TestVerifyTokensLive(unittest.TestCase):
         self.assertIn("token mint", result["remedy"])
 
     def test_403_blames_the_user_token(self):
-        with unittest.mock.patch.object(am_cli, "AppleMusicClient") as m_client:
+        with mock.patch.object(am_cli, "AppleMusicClient") as m_client:
             m_client.return_value.ping.side_effect = am_cli.AppleMusicCLIError(
                 "403 from Apple Music: "
             )
@@ -263,7 +262,7 @@ class TestVerifyTokensLive(unittest.TestCase):
         self.assertIn("apple-music-user-token", result["remedy"])
 
 
-class TestAppleMusicSeparatorCLI(SeparatorContractMixin, unittest.TestCase):
+class TestAppleMusicSeparatorCLI(SeparatorContractMixin, TestCase):
     """The shared ``--`` separator contract for apple_music."""
 
     MODULE_PATH = "apple_music.__main__"

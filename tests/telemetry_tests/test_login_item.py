@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import telemetry.login_item as login_item
+from telemetry import login_item
 from telemetry.login_item import (
     _BUNDLE_ID,
     _PLIST_NAME,

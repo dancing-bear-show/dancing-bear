@@ -2,10 +2,9 @@ import argparse
 import io
 import os
 import tempfile
-import types
 import unittest
 from contextlib import redirect_stdout
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 
 
@@ -18,12 +17,12 @@ class AuthCLITests(unittest.TestCase):
             fh.write("{}")
 
         # Build fake google.* modules to satisfy imports inside _cmd_auth
-        google = types.ModuleType("google")
+        google = ModuleType("google")
 
         # google.auth.transport.requests.Request
-        google_auth = types.ModuleType("google.auth")
-        google_auth_transport = types.ModuleType("google.auth.transport")
-        google_auth_transport_requests = types.ModuleType("google.auth.transport.requests")
+        google_auth = ModuleType("google.auth")
+        google_auth_transport = ModuleType("google.auth.transport")
+        google_auth_transport_requests = ModuleType("google.auth.transport.requests")
 
         class FakeRequest:
             def __init__(self, *args, **kwargs):
@@ -32,8 +31,8 @@ class AuthCLITests(unittest.TestCase):
         google_auth_transport_requests.Request = FakeRequest
 
         # google.oauth2.credentials.Credentials
-        google_oauth2 = types.ModuleType("google.oauth2")
-        google_oauth2_credentials = types.ModuleType("google.oauth2.credentials")
+        google_oauth2 = ModuleType("google.oauth2")
+        google_oauth2_credentials = ModuleType("google.oauth2.credentials")
 
         class FakeCreds:
             def __init__(self):
@@ -51,8 +50,8 @@ class AuthCLITests(unittest.TestCase):
         google_oauth2_credentials.Credentials = FakeCreds
 
         # googleapiclient.discovery.build
-        googleapiclient = types.ModuleType("googleapiclient")
-        googleapiclient_discovery = types.ModuleType("googleapiclient.discovery")
+        googleapiclient = ModuleType("googleapiclient")
+        googleapiclient_discovery = ModuleType("googleapiclient.discovery")
 
         class _Users:
             def getProfile(self, userId="me"):  # NOSONAR - must match Google API camelCase interface  # fmt: skip
@@ -101,7 +100,7 @@ class AuthCLITests(unittest.TestCase):
             fh.write("{}")
 
         # Fake msal module
-        msal = types.ModuleType("msal")
+        msal = ModuleType("msal")
 
         class _Cache:
             def __init__(self):
@@ -129,7 +128,7 @@ class AuthCLITests(unittest.TestCase):
         msal.PublicClientApplication = _App
 
         # Fake requests module
-        requests = types.ModuleType("requests")
+        requests = ModuleType("requests")
 
         class _Exceptions:
             class HTTPError(Exception):
