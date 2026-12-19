@@ -293,5 +293,65 @@ class TestSaveToken(unittest.TestCase):
                 self.assertEqual(fh.read(), "new")
 
 
+class TestSadPathAuthHelpers(unittest.TestCase):
+    """Edge inputs for resolve_paths, _save_token and silence_python_eol_notice."""
+
+    def _ini(self, sections: dict[str, dict[str, str]]):
+        return unittest.mock.patch("drive.auth.read_credential_ini_merged", return_value=sections)
+
+    def test_profile_does_not_fall_back_to_bare_drive_section(self) -> None:
+        ini = {"drive": {"token": "/bare_token.json"}}
+        with self._ini(ini):
+            with_profile = auth.resolve_paths("me")
+            without_profile = auth.resolve_paths()
+        self.assertEqual(without_profile.token, "/bare_token.json")  # positive control
+        self.assertNotEqual(with_profile.token, "/bare_token.json")
+        self.assertTrue(with_profile.token.endswith("drive_token.json"))
+
+    def test_empty_explicit_args_fall_through_to_ini_values(self) -> None:
+        ini = {"drive": {"credentials": "/ini_c.json", "token": "/ini_t.json"}}
+        with self._ini(ini):
+            paths = auth.resolve_paths(
+                credentials="",
+                token="",  # nosec B106 - test file path, not a secret
+            )
+        self.assertEqual(paths, auth.DrivePaths("/ini_c.json", "/ini_t.json"))
+
+    def test_empty_ini_values_fall_through_to_defaults(self) -> None:
+        with self._ini({"drive": {"credentials": "", "token": ""}}):
+            paths = auth.resolve_paths()
+        self.assertTrue(paths.credentials.endswith("credentials.json"))
+        self.assertTrue(paths.token.endswith("drive_token.json"))
+
+    def test_save_token_bare_filename_writes_in_cwd(self) -> None:
+        creds = unittest.mock.Mock()
+        creds.to_json.return_value = "{}"
+        with tempfile.TemporaryDirectory() as tmp:
+            old = os.getcwd()
+            os.chdir(tmp)
+            self.addCleanup(os.chdir, old)
+            auth._save_token(creds, "drive_token.json")
+            exists = os.path.exists(os.path.join(tmp, "drive_token.json"))
+            os.chdir(old)
+        self.assertTrue(exists)
+
+    def test_eol_filter_does_not_hide_other_categories_from_same_module(self) -> None:
+        module = "google.api_core._python_version_support"
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("default")
+            auth.silence_python_eol_notice()
+            warnings.warn_explicit("x", FutureWarning, "x.py", 1, module=module)
+            warnings.warn_explicit("y", UserWarning, "x.py", 2, module=module)
+        self.assertEqual([str(w.message) for w in caught], ["y"])
+
+    def test_eol_filter_is_not_duplicated_by_repeat_calls(self) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("default")
+            auth.silence_python_eol_notice()
+            first = len(warnings.filters)
+            auth.silence_python_eol_notice()
+            self.assertEqual(len(warnings.filters), first)
+
+
 if __name__ == "__main__":
     unittest.main()
