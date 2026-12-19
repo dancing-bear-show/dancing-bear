@@ -3,7 +3,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from core import paths as core_paths
 from core.paths import repo_root
 from telemetry.otel.config import (
     DataTypeRetention,
@@ -129,6 +131,23 @@ class TestResolveConfigPath(unittest.TestCase):
             (root / "docker-compose.otel.yaml").exists(),
             f"Expected {root / 'docker-compose.otel.yaml'} to exist",
         )
+
+
+class TestResolveConfigPathSadPaths(unittest.TestCase):
+    def test_resolve_config_path_empty_config_dir_falls_back_to_default(self):
+        # An empty override is falsy, so it must not resolve to "./retention.yaml".
+        self.assertEqual(_resolve_config_path(""), _resolve_config_path(None))
+        self.assertEqual(
+            _resolve_config_path(""),
+            repo_root() / "configs" / "telemetry" / "retention.yaml",
+        )
+
+    def test_repo_root_without_project_pyproject_uses_source_layout_fallback(self):
+        # No ancestor pyproject names this project -> <root>/src/core/paths.py layout.
+        # __wrapped__ bypasses lru_cache so the patched result is never cached.
+        with mock.patch("core.paths._names_this_project", return_value=False):
+            result = repo_root.__wrapped__()
+        self.assertEqual(result, Path(core_paths.__file__).resolve().parents[2])
 
 
 class TestLoadRetentionConfig(unittest.TestCase):
