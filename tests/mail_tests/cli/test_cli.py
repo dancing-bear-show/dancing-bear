@@ -58,6 +58,7 @@ class CLITests(unittest.TestCase):
     )
 
 
+@unittest.skipUnless(has_pyyaml(), "requires PyYAML to import CLI")
 class MainInProcessSadPathTests(unittest.TestCase):
     """In-process ``mail.cli.main.main`` argparse rejections (exit 2)."""
 

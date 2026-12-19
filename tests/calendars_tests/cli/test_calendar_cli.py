@@ -51,6 +51,7 @@ class CalendarCLITests(unittest.TestCase):
     )(test_help_via_legacy_wrapper)
 
 
+@unittest.skipUnless(has_pyyaml(), "requires PyYAML to import CLI")
 class CalendarMainSadPathTests(unittest.TestCase):
     """calendars.cli.main.main(): argparse rejections and handler errors map to exit codes."""
 
