@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from core.cli_errors import CLIError, ExitCode
 from mail.auto.consumers import (
     AutoApplyConsumer,
     AutoApplyPayload,
@@ -15,6 +16,7 @@ from mail.auto.consumers import (
     AutoSummaryConsumer,
     AutoSummaryPayload,
 )
+from tests.fixtures import TempDirMixin
 from tests.mail_tests.fixtures import make_mock_mail_context
 
 
@@ -208,6 +210,44 @@ class TestAutoApplyConsumer(unittest.TestCase):
         consumer = AutoApplyConsumer(context=ctx, proposal_path=path)
         self.assertIs(consumer._context, ctx)
         self.assertEqual(consumer._proposal_path, path)
+
+
+class TestAutoConsumersSadPaths(TempDirMixin, unittest.TestCase):
+    """Failure modes of the auto consumers' consume()."""
+
+    def _path(self, name: str, text: str | None = None) -> Path:
+        path = Path(self.tmpdir) / name
+        if text is not None:
+            path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_summary_consume_missing_file_raises_not_found(self):
+        consumer = AutoSummaryConsumer(self._path("missing.json"))
+        with self.assertRaises(CLIError) as cm:
+            consumer.consume()
+        self.assertEqual(cm.exception.code, ExitCode.NOT_FOUND)
+        self.assertIn("missing.json", str(cm.exception))
+
+    def test_summary_consume_invalid_json_raises_error(self):
+        consumer = AutoSummaryConsumer(self._path("bad.json", "{not json"))
+        with self.assertRaises(CLIError) as cm:
+            consumer.consume()
+        self.assertEqual(cm.exception.code, ExitCode.ERROR)
+        self.assertIn("Invalid JSON", str(cm.exception))
+
+    def test_apply_consume_missing_file_raises_not_found(self):
+        consumer = AutoApplyConsumer(make_mock_mail_context(), self._path("missing.json"))
+        with self.assertRaises(CLIError) as cm:
+            consumer.consume()
+        self.assertEqual(cm.exception.code, ExitCode.NOT_FOUND)
+        self.assertIn("missing.json", str(cm.exception))
+
+    def test_apply_consume_invalid_json_raises_error(self):
+        consumer = AutoApplyConsumer(make_mock_mail_context(), self._path("bad.json", "{not json"))
+        with self.assertRaises(CLIError) as cm:
+            consumer.consume()
+        self.assertEqual(cm.exception.code, ExitCode.ERROR)
+        self.assertIn("Invalid JSON", str(cm.exception))
 
 
 if __name__ == "__main__":

@@ -78,6 +78,19 @@ class TestEducation(unittest.TestCase):
         self.assertEqual(edu.institution, "")
         self.assertEqual(edu.year, "")
 
+    def test_education_from_dict_non_dict_warns_and_uses_defaults(self):
+        with self.assertLogs("resume.schema", level="WARNING") as ctx:
+            edu = Education.from_dict(123)
+        self.assertEqual(edu, Education())
+        self.assertEqual(len(ctx.output), 1)
+        self.assertIn("Education: expected dict, got int; using defaults", ctx.output[0])
+
+    def test_education_in_resume_non_list_section_is_ignored_with_warning(self):
+        with self.assertLogs("resume.schema", level="WARNING") as ctx:
+            resume = Resume.from_dict({"education": "MIT"})
+        self.assertEqual(resume.education, [])
+        self.assertIn("Resume.education: expected list, got str", ctx.output[0])
+
 
 class TestResume(unittest.TestCase):
     """Tests for Resume dataclass."""
