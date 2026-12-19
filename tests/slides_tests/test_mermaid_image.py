@@ -656,3 +656,83 @@ class TestSetSlideTitleBodyPlaceholderInteraction(unittest.TestCase):
         # Sentinel was replaced — repositioning code ran and assigned an Inches value
         self.assertNotEqual(title_shape.top, "SENTINEL")
         self.assertIsInstance(title_shape.top, int)  # Inches() returns EMU int
+
+
+# ---------------------------------------------------------------------------
+# Generator: sad-path / edge cases
+# ---------------------------------------------------------------------------
+
+
+class TestRemoveUnusedPlaceholdersEdgeCases(unittest.TestCase):
+    """Edge cases for SlideGenerator._remove_unused_placeholders."""
+
+    def setUp(self):
+        self.generator = SlideGenerator(template_path="/fake/template.pptx")
+
+    @staticmethod
+    def _slide_with(shapes: list[MagicMock]) -> MagicMock:
+        mock_slide = MagicMock()
+        mock_slide.shapes.__iter__ = MagicMock(side_effect=lambda: iter(shapes))
+        return mock_slide
+
+    def test_remove_unused_placeholders_keeps_non_placeholder_shapes(self):
+        """Non-placeholder shapes are never removed, whatever their idx."""
+        picture = _make_placeholder(2)
+        picture.is_placeholder = False
+
+        self.generator._remove_unused_placeholders(self._slide_with([picture]))
+
+        picture._element.getparent.return_value.remove.assert_not_called()
+
+    def test_remove_unused_placeholders_removes_mixed_alphanumeric_text(self):
+        """Text that is not purely digits (e.g. '5a') is not treated as a page number."""
+        shape = _make_placeholder(2, text="5a")
+
+        self.generator._remove_unused_placeholders(self._slide_with([shape]))
+
+        shape._element.getparent.return_value.remove.assert_called_once_with(shape._element)
+
+    def test_remove_unused_placeholders_removes_whitespace_only_text(self):
+        """Whitespace-only text strips to empty and is not kept as a page number."""
+        shape = _make_placeholder(3, text="   ")
+
+        self.generator._remove_unused_placeholders(self._slide_with([shape]))
+
+        shape._element.getparent.return_value.remove.assert_called_once_with(shape._element)
+
+    def test_remove_unused_placeholders_empty_slide_removes_nothing(self):
+        """A slide with no shapes is a no-op and does not raise."""
+        self.assertIsNone(self.generator._remove_unused_placeholders(self._slide_with([])))
+
+
+class TestAddImageToSlideEdgeCases(unittest.TestCase):
+    """Edge cases for SlideGenerator._add_image_to_slide."""
+
+    def setUp(self):
+        self.generator = SlideGenerator(template_path="/fake/template.pptx")
+
+    @staticmethod
+    def _pil_image(dpi) -> MagicMock:
+        mock_img = MagicMock()
+        mock_img.size = (800, 600)
+        mock_img.info = {"dpi": dpi}
+        mock_img.__enter__ = MagicMock(return_value=mock_img)
+        mock_img.__exit__ = MagicMock(return_value=False)
+        return mock_img
+
+    def _picture_size(self, dpi) -> tuple[int, int]:
+        mock_slide, _ = _make_minimal_slide()
+        with patch("PIL.Image.open", return_value=self._pil_image(dpi)):
+            self.generator._add_image_to_slide(
+                mock_slide, "/fake/test.png", SlideContent(title="D"), MSO_THEME_COLOR.LIGHT_2
+            )
+        args = mock_slide.shapes.add_picture.call_args[0]
+        return args[3], args[4]
+
+    def test_add_image_to_slide_zero_dpi_falls_back_to_96(self):
+        """A zero DPI entry is replaced by 96, giving the same size as an explicit 96 DPI."""
+        self.assertEqual(self._picture_size((0, 0)), self._picture_size((96, 96)))
+
+    def test_add_image_to_slide_negative_dpi_falls_back_to_96(self):
+        """A negative DPI entry is replaced by 96, giving the same size as an explicit 96 DPI."""
+        self.assertEqual(self._picture_size((-72, -72)), self._picture_size((96, 96)))
