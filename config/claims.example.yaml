@@ -134,6 +134,27 @@ claim_form:
     summary: "claims_{year}-{round}.xlsx"
   export: {dir: null, prefix: "s{round}_"}   # optional copy of PDFs + summary
 
+# Optional. Where `./bin/claims round sweep N --since DATE` looks for new receipt
+# files, and which provider each source belongs to. A provider key (1-16 letters
+# or digits; UNK is reserved for unmatched files) prefixes the intake file name:
+# <round dir>/intake/APR-2026-12-16-a.pdf. Sweep never writes round.yaml; it
+# records what it copied in <round dir>/sweep.yaml for review.
+#   whatsapp_chats: chat names, exact (any case); used with --whatsapp
+#   gmail_from:     sender addresses or domains; used with --gmail-profile P
+#   gmail_query:    extra Gmail search queries for this provider
+#   file_patterns:  regexes on file names found by --folder (first match wins)
+# A chat or sender may belong to one provider only.
+sweep:
+  # whatsapp_db: ~/path/to/ChatStorage.sqlite   # default: the macOS app's store
+  providers:
+    APR:
+      whatsapp_chats: ["Example Physio Front Desk"]
+      gmail_from: ["billing@physio.example.test"]
+      file_patterns: ["example.?physio"]
+    EXC:
+      gmail_query: ["subject:(receipt) from:example-clinic.test"]
+      file_patterns: ["^example-clinic"]
+
 # Receipts are reported MISSING once a round is received, or this many days
 # after it was mailed.
 resubmit_after_days: 30

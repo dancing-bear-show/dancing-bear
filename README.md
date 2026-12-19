@@ -56,7 +56,7 @@ CLI help:
 | Slides | `./bin/slides` | Generate PowerPoint decks from YAML |
 | Sheets | `./bin/sheets` | Generate styled .xlsx spreadsheets from YAML |
 | Forms | `./bin/forms` | Fill AcroForm PDFs from a form spec; inspect, preflight, validate |
-| Claims | `./bin/claims` | Reconcile insurance receipts against claim statements; track caps; fill per-round claim forms |
+| Claims | `./bin/claims` | Reconcile insurance receipts against claim statements; track caps; sweep new receipt files into a round intake; fill per-round claim forms |
 | Telemetry | `./bin/telemetry` | Claude Code session cost and token telemetry |
 | Worker | `./bin/worker` | Background job queue and daemon |
 | Workflow | `./bin/workflow` | YAML DAG workflow engine |

@@ -165,3 +165,72 @@ def rows_to_dicts(rows: Iterable[MessageRow]) -> list[dict[str, Any]]:
 
 def format_rows_json(rows: Iterable[MessageRow], indent: int = 2) -> str:
     return json.dumps(rows_to_dicts(rows), ensure_ascii=False, indent=indent)
+
+
+# Media files live under <container>/Message/; ZMEDIALOCALPATH is relative to it.
+MEDIA_DIR = "Message"
+
+
+@dataclass(frozen=True)
+class MediaRow:
+    """One media attachment: Unix timestamp, chat name, absolute file path, title."""
+
+    unix_ts: float
+    partner: str
+    path: str
+    title: str
+
+
+def default_media_root(db_path: str) -> str:
+    return os.path.join(os.path.dirname(db_path), MEDIA_DIR)
+
+
+def _media_path(root: str, rel: str) -> str | None:
+    """Absolute path of a media file; None when ``rel`` would leave ``root``."""
+    base = os.path.realpath(root)
+    full = os.path.realpath(os.path.join(base, rel))
+    return full if full.startswith(base + os.sep) else None
+
+
+def search_media(
+    chats: Iterable[str],
+    since_unix: float,
+    db_path: str | None = None,
+    media_root: str | None = None,
+) -> list[MediaRow]:
+    """Media attachments sent in the named chats (exact name, any case) since ``since_unix``.
+
+    Read-only. Rows whose file is absent, or whose stored path leaves the media
+    folder, are dropped.
+    """
+    names = sorted({c.strip().lower() for c in chats if c.strip()})
+    if not names:
+        return []
+    path = os.path.expanduser(db_path or default_db_path())
+    if not os.path.exists(path):
+        raise NotFoundError(f"WhatsApp ChatStorage not found: {path}")
+    root = media_root or default_media_root(path)
+    marks = ",".join("?" for _ in names)
+    # Safe: only "?" placeholders are interpolated; values are bound parameters.
+    sql = (
+        "SELECT m.ZMESSAGEDATE, s.ZPARTNERNAME, i.ZMEDIALOCALPATH, i.ZTITLE "  # nosec B608
+        "FROM ZWAMEDIAITEM i JOIN ZWAMESSAGE m ON m.Z_PK = i.ZMESSAGE "
+        "JOIN ZWACHATSESSION s ON s.Z_PK = m.ZCHATSESSION "
+        f"WHERE i.ZMEDIALOCALPATH IS NOT NULL AND lower(s.ZPARTNERNAME) IN ({marks}) "
+        "AND m.ZMESSAGEDATE >= ? ORDER BY m.ZMESSAGEDATE"
+    )
+    rows: list[MediaRow] = []
+    with _connect_ro(path) as conn:
+        args = [*names, since_unix - APPLE_EPOCH_OFFSET]
+        for ts, partner, rel, title in conn.execute(sql, args):
+            full = _media_path(root, str(rel))
+            if full and os.path.isfile(full):
+                rows.append(
+                    MediaRow(
+                        unix_ts=float(ts) + APPLE_EPOCH_OFFSET,
+                        partner=str(partner or ""),
+                        path=full,
+                        title=str(title or ""),
+                    )
+                )
+    return rows

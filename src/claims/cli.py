@@ -9,8 +9,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
-from datetime import date
+from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -28,6 +29,8 @@ from .tracker import WORKBOOK_NAME, write_workbook
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .build import RoundBuild
+    from .sweep import SweepResult
+    from .sweep_sources import Candidate
 
 assistant = BaseAssistant(META.app_id, META.agentic_fallback)
 
@@ -261,6 +264,84 @@ def cmd_round_from_legacy(args: argparse.Namespace) -> int:
                 f"{result.moved} intake files removed"
             )
     return 0
+
+
+_SINCE_RE = re.compile(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?")
+
+
+def _since(value: str) -> datetime:
+    try:
+        if _SINCE_RE.fullmatch(value):
+            return datetime.fromisoformat(value)
+    except ValueError:
+        pass  # well-formed but not a real date/time; reported below
+    raise argparse.ArgumentTypeError(f"expected YYYY-MM-DD[THH:MM], got {value!r}")
+
+
+def _sweep_candidates(args: argparse.Namespace, cfg: ClaimsConfig) -> list[Candidate]:
+    from .sweep_sources import folder_candidates, gmail_candidates, whatsapp_candidates
+
+    folders = [Path(os.path.expanduser(f)) for f in args.folder or []]
+    if not (folders or args.whatsapp or args.gmail_profile):
+        raise UsageError("no source: pass --folder DIR, --whatsapp and/or --gmail-profile P")
+    if (args.whatsapp or args.gmail_profile) and cfg.sweep is None:
+        raise UsageError("--whatsapp/--gmail-profile need a sweep: section in claims.yaml")
+    out: list[Candidate] = []
+    for folder in folders:
+        out.extend(folder_candidates(folder, args.since, cfg.sweep))
+    if args.whatsapp and cfg.sweep:
+        out.extend(whatsapp_candidates(cfg.sweep, args.since))
+    if args.gmail_profile and cfg.sweep:
+        out.extend(gmail_candidates(cfg.sweep, args.since, args.gmail_profile))
+    return out
+
+
+@round_group.command("sweep", help="Gather new receipt files into <round dir>/intake (plan)")
+@round_group.argument("number", type=int, help="Round number (a key under rounds:)")
+@round_group.argument(
+    "--since", type=_since, required=True, help="Only files received at/after YYYY-MM-DD[THH:MM]"
+)
+@round_group.argument("--folder", action="append", help="Folder to scan (repeatable)")
+@round_group.argument("--whatsapp", action="store_true", help="Scan sweep.providers whatsapp_chats")
+@round_group.argument("--gmail-profile", help="Scan Gmail (credentials.ini profile)")
+@round_group.argument("--apply", action="store_true", help="Copy into intake/ + write sweep.yaml")
+@round_group.argument("--config", help="claims.yaml path")
+@round_group.argument("--format", choices=FORMATS, default="text", help="Output format")
+def cmd_round_sweep(args: argparse.Namespace) -> int:
+    from .sweep import apply_sweep, plan_sweep
+
+    cfg = _config(args)
+    if args.number not in cfg.rounds:
+        raise UsageError(f"round {args.number} is not configured (add it under rounds:)")
+    result, planned = plan_sweep(cfg, args.number, args.since, _sweep_candidates(args, cfg))
+    if args.apply:
+        apply_sweep(cfg, result, planned)
+    for w in result.warnings:
+        print(f"warning: {w}", file=sys.stderr)
+    if args.format == "json":
+        _emit_json(result)
+    else:
+        _print_sweep(result)
+    return 0
+
+
+def _counts(counts: dict[str, int]) -> str:
+    return ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "none"
+
+
+def _print_sweep(r: SweepResult) -> None:
+    head = "swept" if r.applied else "would sweep"
+    print(f"{head} round {r.round} since {r.since} -> {r.intake}")
+    dupes = sum(r.duplicates.values())
+    print(f"found {_counts(r.found)}; new {len(r.new)}, duplicate {dupes}")
+    if dupes:
+        print(f"  duplicates: {_counts(r.duplicates)} (of {_counts(r.duplicate_of)})")
+    for item in r.new:
+        print(f"  + {item.file} ({item.source})")
+    if r.applied and r.new:
+        print(f"recorded in {r.sweep_file}; review, then add receipts to round.yaml")
+    elif r.new:
+        print("dry run: pass --apply to copy")
 
 
 def main(argv: list[str] | None = None) -> int:
