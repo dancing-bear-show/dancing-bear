@@ -46,8 +46,8 @@ if _BOOTSTRAP_KEY not in sys.modules:
     if _spec is not None and _spec.loader is not None:
         _mod = importlib.util.module_from_spec(_spec)
         sys.modules[_BOOTSTRAP_KEY] = _mod
-        _spec.loader.exec_module(_mod)  # type: ignore[union-attr]
-sys.modules[_BOOTSTRAP_KEY].ensure_private()  # type: ignore[attr-defined]
+        _spec.loader.exec_module(_mod)
+sys.modules[_BOOTSTRAP_KEY].ensure_private()
 
 from worker import _helpers as helpers  # noqa: E402
 from worker import queue_ops  # noqa: E402
@@ -81,7 +81,7 @@ def _bootstrap_created_dir() -> bool:
     "dancing-bear-test-state-" substring, and a substring match would
     misclassify it as bootstrap-created.
     """
-    return sys.modules[_BOOTSTRAP_KEY].created_by_bootstrap()  # type: ignore[attr-defined]
+    return sys.modules[_BOOTSTRAP_KEY].created_by_bootstrap()
 
 
 class TestStateDirectoryIsPrivate(unittest.TestCase):
