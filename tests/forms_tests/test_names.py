@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import unittest
 
 from forms.inspect import list_fields
@@ -214,6 +215,22 @@ class TestResolve(FormsCase):
         res, _ = self.resolution("xfa", text)
         self.assertEqual([i.name for i in res.ignored], ["topmostSubform[0].Page2[0].f1_14[0]"])
         self.assertEqual([i.name for i in res.unmapped], ["topmostSubform[0].Page1[0].f1_15[0]"])
+
+
+class TestExpandEdges(unittest.TestCase):
+    def setUp(self) -> None:
+        self.spec = parse_spec(mini("  a: {pdf: a, kind: text}"))
+
+    def test_spec_without_fields_or_tables_expands_to_empty_list(self):
+        empty = dataclasses.replace(self.spec, fields={}, tables={})
+        self.assertEqual(expand(empty), [])
+        self.assertEqual([e.key for e in expand(self.spec)], ["a"])
+
+    def test_unfilled_placeholder_in_top_level_field_raises_value_error(self):
+        field = dataclasses.replace(self.spec.fields["a"], pdf="a{n}")
+        bad = dataclasses.replace(self.spec, fields={"a": field})
+        with self.assertRaisesRegex(ValueError, r"unfilled placeholder \{n\}"):
+            expand(bad)
 
 
 if __name__ == "__main__":
