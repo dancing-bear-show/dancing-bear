@@ -40,6 +40,7 @@ _TOP_KEYS = {
     "near_cap_margin",
     "notes",
     "claim_form",
+    "sweep",
 }
 _PERSON_KEYS = {"statement_name", "relationship", "form_row", "receipts_dir"}
 _PLAN_KEYS = {"contract", "coverage_pct", "coverage_start", "claim_number_pattern", "insurer"}
@@ -66,6 +67,13 @@ _CLAIM_FORM_KEYS = {
     "export",
 }
 _FILES_KEYS = {"claim", "packet", "summary"}
+_SWEEP_KEYS = {"providers", "whatsapp_db"}
+_SWEEP_PROVIDER_KEYS = {"whatsapp_chats", "gmail_from", "gmail_query", "file_patterns"}
+# A provider key prefixes intake file names (APR-2026-12-16-a.pdf): no '-' or separators.
+PROVIDER_KEY_RE = re.compile(r"[A-Za-z0-9]{1,16}")
+UNKNOWN_PROVIDER = "UNK"
+# A gmail_from entry is spliced into from:(a OR b); keep it to address characters.
+GMAIL_FROM_RE = re.compile(r"[A-Za-z0-9._%+@-]+")
 _EXPORT_KEYS = {"dir", "prefix"}
 # A form key names output files, so it is held to a file-name-safe shape.
 FORM_KEY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
@@ -179,6 +187,36 @@ class ClaimForm:
 
 
 @dataclass(frozen=True)
+class SweepProvider:
+    """Where one provider's receipts arrive (``sweep.providers.<KEY>``)."""
+
+    key: str
+    whatsapp_chats: tuple[str, ...] = ()
+    gmail_from: tuple[str, ...] = ()
+    gmail_query: tuple[str, ...] = ()
+    file_patterns: tuple[re.Pattern[str], ...] = ()
+
+
+@dataclass(frozen=True)
+class SweepConfig:
+    """``claims round sweep`` sources (``sweep:``)."""
+
+    providers: dict[str, SweepProvider]
+    whatsapp_db: Path | None = None
+
+    def provider_for_file(self, name: str) -> str | None:
+        """First provider whose file_patterns match ``name``; None if none do."""
+        return next(
+            (
+                p.key
+                for p in self.providers.values()
+                if any(r.search(name) for r in p.file_patterns)
+            ),
+            None,
+        )
+
+
+@dataclass(frozen=True)
 class ClaimsConfig:
     path: Path
     people: dict[str, Person]
@@ -192,6 +230,7 @@ class ClaimsConfig:
     near_cap_margin: float = 150.0
     notes: NoteRules = field(default_factory=NoteRules)
     claim_form: ClaimForm | None = None
+    sweep: SweepConfig | None = None
 
     def person_for_statement_name(self, name: str) -> str | None:
         """Map a name printed on a statement to a person key; None if unknown."""
@@ -582,6 +621,76 @@ def _positive(path: Path, where: str, value: Any, default: float) -> float:
     return n
 
 
+def _str_list(path: Path, where: str, value: Any) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list) or not value:
+        raise _fail(path, where, "expected a non-empty list of strings")
+    return tuple(_str(path, f"{where}[{i}]", v).strip() for i, v in enumerate(value))
+
+
+def _claim_values(
+    path: Path, where: str, owners: dict[str, str], key: str, values: tuple[str, ...]
+) -> None:
+    """Each value (case-insensitive) belongs to one provider, so the guess is unambiguous."""
+    for v in values:
+        owner = owners.setdefault(v.lower(), key)
+        if owner != key:
+            raise _fail(path, where, f"already listed under provider {owner!r}")
+
+
+def _sweep_provider_key(path: Path, key: Any) -> str:
+    where = f"sweep.providers.{key}"
+    if not isinstance(key, str) or not PROVIDER_KEY_RE.fullmatch(key):
+        raise _fail(path, where, "provider key must be 1-16 letters or digits")
+    if key == UNKNOWN_PROVIDER:
+        raise _fail(path, where, f"{UNKNOWN_PROVIDER!r} is reserved for unmatched files")
+    return key
+
+
+def _parse_sweep_provider(
+    path: Path, key: str, raw: Any, owners: dict[str, dict[str, str]]
+) -> SweepProvider:
+    where = f"sweep.providers.{key}"
+    raw = _mapping(path, where, raw, _SWEEP_PROVIDER_KEYS)
+    if not raw:
+        raise _fail(path, where, f"set at least one of {', '.join(sorted(_SWEEP_PROVIDER_KEYS))}")
+    chats = _str_list(path, f"{where}.whatsapp_chats", raw.get("whatsapp_chats"))
+    senders = _str_list(path, f"{where}.gmail_from", raw.get("gmail_from"))
+    for i, sender in enumerate(senders):
+        if not GMAIL_FROM_RE.fullmatch(sender):
+            raise _fail(path, f"{where}.gmail_from[{i}]", "expected an address or domain")
+    _claim_values(path, f"{where}.whatsapp_chats", owners["chats"], key, chats)
+    _claim_values(path, f"{where}.gmail_from", owners["from"], key, senders)
+    patterns = raw.get("file_patterns")
+    return SweepProvider(
+        key=key,
+        whatsapp_chats=chats,
+        gmail_from=senders,
+        gmail_query=_str_list(path, f"{where}.gmail_query", raw.get("gmail_query")),
+        file_patterns=_patterns(path, f"{where}.file_patterns", patterns) if patterns else (),
+    )
+
+
+def _parse_sweep(path: Path, raw: Any) -> SweepConfig | None:
+    if raw is None:
+        return None
+    raw = _mapping(path, "sweep", raw, _SWEEP_KEYS)
+    providers_raw = raw.get("providers")
+    if not isinstance(providers_raw, dict) or not providers_raw:
+        raise _fail(path, "sweep.providers", "expected a non-empty mapping of key -> sources")
+    owners: dict[str, dict[str, str]] = {"chats": {}, "from": {}}
+    providers: dict[str, SweepProvider] = {}
+    for k, v in providers_raw.items():
+        key = _sweep_provider_key(path, k)
+        providers[key] = _parse_sweep_provider(path, key, v, owners)
+    db = raw.get("whatsapp_db")
+    return SweepConfig(
+        providers=providers,
+        whatsapp_db=_resolve(path.parent, _str(path, "sweep.whatsapp_db", db)) if db else None,
+    )
+
+
 # --------------------------------------------------------------------- entry
 
 
@@ -621,6 +730,7 @@ def parse_config(raw: Any, path: Path) -> ClaimsConfig:
         near_cap_margin=_positive(path, "near_cap_margin", raw.get("near_cap_margin"), 150.0),
         notes=_parse_notes(path, raw.get("notes")),
         claim_form=_parse_claim_form(path, raw.get("claim_form"), people),
+        sweep=_parse_sweep(path, raw.get("sweep")),
     )
 
 

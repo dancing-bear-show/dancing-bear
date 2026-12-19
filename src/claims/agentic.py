@@ -44,6 +44,8 @@ def build_agentic_capsule() -> str:
         "reconcile to a path: ./bin/claims reconcile --out /tmp/claims-tracker.xlsx",
         "cap usage: ./bin/claims caps --format json",
         "round.yaml from legacy: ./bin/claims round from-legacy 3 [--intake DIR] [--signed YYYY-MM-DD]",
+        "plan intake sweep: ./bin/claims round sweep 3 --since 2026-12-01 --folder ~/Downloads --whatsapp",
+        "apply intake sweep: ./bin/claims round sweep 3 --since 2026-12-01 --gmail-profile P --apply",
         "preview claim forms: ./bin/claims build-round 3 --dry-run",
         "build claim forms + packets: ./bin/claims build-round 3 --format json",
     ]
@@ -59,7 +61,11 @@ def build_agentic_capsule() -> str:
             "- build-round needs claim_form: in claims.yaml. Builds in a private staging dir and",
             "  swaps in only if every form verifies; the previous outputs (build-manifest.json)",
             "  are zipped to <round dir>-as-of-<stamp>.zip. Errors give codes/fields, never values.",
-            "- Local only. No network.",
+            "- round sweep: plan by default; --apply copies new files (sha256-deduped against",
+            "  every round's Receipts/, intake/, round.yaml files and sweep.yaml) into",
+            "  <round dir>/intake/<PROVIDER>-<date>-<a..>.ext and records them in sweep.yaml",
+            "  (guesses unverified). It never writes round.yaml.",
+            "- Local only, except round sweep --gmail-profile (Gmail read-only).",
         ]
     )
     return _build_capsule(
@@ -74,12 +80,14 @@ def build_domain_map() -> str:
     return _core_build_domain_map(
         "Top-Level\n"
         "- bin/claims — CLI wrapper (routed through _router.py)\n"
-        "- claims/cli.py — CLIApp commands (statements import, reconcile, caps, build-round, round from-legacy)\n"
+        "- claims/cli.py — CLIApp commands (statements import, reconcile, caps, build-round, round from-legacy/sweep)\n"
         "- claims/config.py — claims.yaml loading + strict validation\n"
         "- claims/statements.py — statement text parser, integrity gate, identity dedupe\n"
         "- claims/store.py — statement PDF import (content-hash dedupe)\n"
         "- claims/receipts.py — round.yaml / rows.csv / legacy xlsx loading, grouping\n"
         "- claims/round.py — round.yaml validation; claims/legacy.py — round from-legacy\n"
+        "- claims/sweep.py — round sweep (dedupe, intake naming, sweep.yaml);"
+        " claims/sweep_sources.py — folder/WhatsApp/Gmail sources\n"
         "- claims/build.py — build-round; claims/swap.py — staging + swap; claims/summary.py\n"
         "- claims/match.py — ordered match passes; claims/status.py — receipt statuses\n"
         "- claims/caps.py — calendar-year cap usage; claims/report.py — reconciliation\n"
