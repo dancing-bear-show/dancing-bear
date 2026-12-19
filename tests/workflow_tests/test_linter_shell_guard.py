@@ -756,5 +756,57 @@ class TestRawHasDynamicExpansion(unittest.TestCase):
         self.assertTrue(_raw_has_dynamic_expansion('"`cmd`"'))
 
 
+class TestRawHasDynamicExpansionEdges(unittest.TestCase):
+    """Edge inputs for ``_raw_has_dynamic_expansion``; each negative has a positive control."""
+
+    def test_empty_string_is_static(self) -> None:
+        self.assertIs(_raw_has_dynamic_expansion(""), False)
+        self.assertIs(_raw_has_dynamic_expansion("$"), True)
+
+    def test_unquoted_escaped_dollar_is_static_but_unescaped_is_dynamic(self) -> None:
+        self.assertIs(_raw_has_dynamic_expansion("\\$X"), False)
+        self.assertIs(_raw_has_dynamic_expansion("$X"), True)
+
+    def test_unquoted_escaped_backtick_is_static_but_bare_backtick_is_dynamic(self) -> None:
+        self.assertIs(_raw_has_dynamic_expansion("\\`cmd\\`"), False)
+        self.assertIs(_raw_has_dynamic_expansion("`cmd`"), True)
+
+    def test_command_and_brace_substitution_are_dynamic(self) -> None:
+        self.assertIs(_raw_has_dynamic_expansion("$(cmd)"), True)
+        self.assertIs(_raw_has_dynamic_expansion("${VAR}"), True)
+        self.assertIs(_raw_has_dynamic_expansion("'${VAR}'"), False)
+
+    def test_trailing_backslash_does_not_raise_and_is_static(self) -> None:
+        self.assertIs(_raw_has_dynamic_expansion("abc\\"), False)
+        self.assertIs(_raw_has_dynamic_expansion("abc$"), True)
+
+    def test_escaped_backtick_inside_double_quotes_is_static(self) -> None:
+        self.assertIs(_raw_has_dynamic_expansion('"\\`cmd\\`"'), False)
+        self.assertIs(_raw_has_dynamic_expansion('"`cmd`"'), True)
+
+    def test_escaped_double_quote_inside_double_quotes_keeps_span_open(self) -> None:
+        # "\"$X" — the escaped quote does not close the span, so $X still expands
+        self.assertIs(_raw_has_dynamic_expansion('"\\"$X"'), True)
+        self.assertIs(_raw_has_dynamic_expansion('"\\"X"'), False)
+
+    def test_escaped_backslash_inside_double_quotes_does_not_protect_dollar(self) -> None:
+        # "\\$X" — the backslash is itself escaped, so $ expands
+        self.assertIs(_raw_has_dynamic_expansion('"\\\\$X"'), True)
+        self.assertIs(_raw_has_dynamic_expansion('"\\\\X"'), False)
+
+    def test_backslash_before_ordinary_char_inside_double_quotes_is_literal(self) -> None:
+        # "\a$X" — backslash before 'a' is literal, $X still expands
+        self.assertIs(_raw_has_dynamic_expansion('"\\a$X"'), True)
+        self.assertIs(_raw_has_dynamic_expansion('"\\aX"'), False)
+
+    def test_unterminated_double_quote_scans_to_end(self) -> None:
+        self.assertIs(_raw_has_dynamic_expansion('"abc'), False)
+        self.assertIs(_raw_has_dynamic_expansion('"abc$X'), True)
+
+    def test_dollar_after_closed_single_quote_is_dynamic(self) -> None:
+        self.assertIs(_raw_has_dynamic_expansion("'a'$X"), True)
+        self.assertIs(_raw_has_dynamic_expansion("'a'b"), False)
+
+
 if __name__ == "__main__":
     unittest.main()
