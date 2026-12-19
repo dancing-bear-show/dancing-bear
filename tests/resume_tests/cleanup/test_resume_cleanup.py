@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import os
 import time
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from resume.cleanup import (
     TidyPlan,
@@ -19,7 +18,7 @@ from resume.cleanup import (
 from tests.fixtures import TempDirMixin
 
 
-class TestTidyPlan(unittest.TestCase):
+class TestTidyPlan(TestCase):
     """Tests for TidyPlan dataclass."""
 
     def test_creation(self):
@@ -29,7 +28,7 @@ class TestTidyPlan(unittest.TestCase):
         self.assertEqual(plan.archive_dir, Path("archive"))
 
 
-class TestMatchFiles(TempDirMixin, unittest.TestCase):
+class TestMatchFiles(TempDirMixin, TestCase):
     """Tests for _match_files function."""
 
     def setUp(self):
@@ -87,7 +86,7 @@ class TestMatchFiles(TempDirMixin, unittest.TestCase):
         self.assertEqual(names, [])
 
 
-class TestBuildTidyPlan(TempDirMixin, unittest.TestCase):
+class TestBuildTidyPlan(TempDirMixin, TestCase):
     """Tests for build_tidy_plan function."""
 
     def setUp(self):
@@ -128,7 +127,7 @@ class TestBuildTidyPlan(TempDirMixin, unittest.TestCase):
         self.assertEqual(len(plan.move), 0)
 
 
-class TestExecuteArchive(TempDirMixin, unittest.TestCase):
+class TestExecuteArchive(TempDirMixin, TestCase):
     """Tests for execute_archive function."""
 
     def setUp(self):
@@ -170,7 +169,7 @@ class TestExecuteArchive(TempDirMixin, unittest.TestCase):
         self.assertTrue((self.archive / "file1.1.txt").exists())
 
 
-class TestExecuteDelete(TempDirMixin, unittest.TestCase):
+class TestExecuteDelete(TempDirMixin, TestCase):
     """Tests for execute_delete function."""
 
     def setUp(self):
@@ -194,7 +193,7 @@ class TestExecuteDelete(TempDirMixin, unittest.TestCase):
         self.assertEqual(len(deleted), 0)
 
 
-class TestPurgeTempFiles(TempDirMixin, unittest.TestCase):
+class TestPurgeTempFiles(TempDirMixin, TestCase):
     """Tests for purge_temp_files function."""
 
     def setUp(self):
@@ -243,4 +242,4 @@ class TestPurgeTempFiles(TempDirMixin, unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

@@ -6,15 +6,14 @@ import json
 import os
 import signal
 import time
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from monitor_poll import state
 from tests.fixtures import TempDirMixin
 
 
-class TrackedPollTests(TempDirMixin, unittest.TestCase):
+class TrackedPollTests(TempDirMixin, TestCase):
     def _only_file(self) -> dict:
         files = list(Path(self.tmpdir).glob("*.json"))
         self.assertEqual(len(files), 1)
@@ -57,7 +56,7 @@ class TrackedPollTests(TempDirMixin, unittest.TestCase):
         self.assertIn("cannot write poll state", "\n".join(logs.output))
 
 
-class LoadStatesTests(TempDirMixin, unittest.TestCase):
+class LoadStatesTests(TempDirMixin, TestCase):
     def test_skips_unparseable_and_non_object_files(self):
         root = Path(self.tmpdir)
         (root / "bad.json").write_text("{not json")
@@ -80,7 +79,7 @@ class LoadStatesTests(TempDirMixin, unittest.TestCase):
         self.assertEqual([s.poll_id for s in state.load_states(root)], ["c", "b", "a"])
 
 
-class PruneTests(TempDirMixin, unittest.TestCase):
+class PruneTests(TempDirMixin, TestCase):
     def test_deletes_only_files_older_than_cutoff(self):
         root = Path(self.tmpdir)
         old, new = root / "old.json", root / "new.json"
@@ -113,7 +112,7 @@ class PruneTests(TempDirMixin, unittest.TestCase):
         self.assertFalse(path.exists())
 
 
-class FindAndSignalTests(unittest.TestCase):
+class FindAndSignalTests(TestCase):
     def _st(self, **kw) -> state.PollState:
         base = {"poll_id": "p1", "pid": 4242, "condition": "file", "status": state.STATUS_RUNNING}
         return state.PollState(**{**base, **kw})
@@ -154,4 +153,4 @@ class FindAndSignalTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()
