@@ -45,7 +45,7 @@ class TestRenderProjEntryLink(unittest.TestCase):
     """_render_proj_entry renders the ``link`` field as a hyperlink."""
 
     def setUp(self):
-        from resume.docx_sidebar_sections import _render_proj_entry
+        from resume.docx_sidebar_main import _render_proj_entry
 
         self._fn = _render_proj_entry
 
@@ -57,12 +57,12 @@ class TestRenderProjEntryLink(unittest.TestCase):
         proj = Project.from_dict({"name": "My Project", "link": "https://github.com/user/repo"})
 
         with (
-            patch("resume.docx_sidebar_sections.add_hyperlink") as mock_hl,
+            patch("resume.docx_sidebar_main.add_hyperlink") as mock_hl,
             patch(
-                "resume.docx_sidebar_sections.normalize_link_url",
+                "resume.docx_sidebar_main.normalize_link_url",
                 return_value="https://github.com/user/repo",
             ),
-            patch("resume.docx_sidebar_sections.display_url", return_value="github.com/user/repo"),
+            patch("resume.docx_sidebar_main.display_url", return_value="github.com/user/repo"),
         ):
             self._fn(cell, proj, {"body_pt": 10}, "#4A90A4")
 
@@ -78,7 +78,7 @@ class TestRenderProjEntryLink(unittest.TestCase):
         cell, _ = _make_cell()
         proj = Project.from_dict({"name": "No Link Project"})
 
-        with patch("resume.docx_sidebar_sections.add_hyperlink") as mock_hl:
+        with patch("resume.docx_sidebar_main.add_hyperlink") as mock_hl:
             self._fn(cell, proj, {"body_pt": 10}, "#4A90A4")
 
         mock_hl.assert_not_called()
@@ -90,7 +90,7 @@ class TestRenderProjEntryLink(unittest.TestCase):
         cell, _ = _make_cell()
         proj = Project.from_dict({"name": "Empty Link", "link": ""})
 
-        with patch("resume.docx_sidebar_sections.add_hyperlink") as mock_hl:
+        with patch("resume.docx_sidebar_main.add_hyperlink") as mock_hl:
             self._fn(cell, proj, {"body_pt": 10}, "#4A90A4")
 
         mock_hl.assert_not_called()
@@ -100,7 +100,7 @@ class TestRenderProjEntryKeywordBolding(unittest.TestCase):
     """_render_proj_entry applies keyword bolding when keywords are provided."""
 
     def setUp(self):
-        from resume.docx_sidebar_sections import _render_proj_entry
+        from resume.docx_sidebar_main import _render_proj_entry
 
         self._fn = _render_proj_entry
 
@@ -117,7 +117,7 @@ class TestRenderProjEntryKeywordBolding(unittest.TestCase):
         )
         keywords = ["Python"]
 
-        with patch("resume.docx_sidebar_sections.bold_text_in_paragraph") as mock_bold:
+        with patch("resume.docx_sidebar_main.bold_text_in_paragraph") as mock_bold:
             self._fn(cell, proj, {"body_pt": 10}, "#4A90A4", keywords=keywords)
 
         mock_bold.assert_called_once()
@@ -137,7 +137,7 @@ class TestRenderProjEntryKeywordBolding(unittest.TestCase):
             }
         )
 
-        with patch("resume.docx_sidebar_sections.bold_text_in_paragraph") as mock_bold:
+        with patch("resume.docx_sidebar_main.bold_text_in_paragraph") as mock_bold:
             self._fn(cell, proj, {"body_pt": 10}, "#4A90A4")
 
         # Still called — bold_text_in_paragraph handles the None keywords case.
@@ -150,7 +150,7 @@ class TestRenderProjEntryBulletNormalisation(unittest.TestCase):
     """_render_proj_entry normalises bullet text before display."""
 
     def setUp(self):
-        from resume.docx_sidebar_sections import _render_proj_entry
+        from resume.docx_sidebar_main import _render_proj_entry
 
         self._fn = _render_proj_entry
 
@@ -168,10 +168,10 @@ class TestRenderProjEntryBulletNormalisation(unittest.TestCase):
 
         with (
             patch(
-                "resume.docx_sidebar_sections.TextFormatter.normalize_bullet",
+                "resume.docx_sidebar_main.TextFormatter.normalize_bullet",
                 side_effect=lambda t, **_: t,
             ) as mock_norm,
-            patch("resume.docx_sidebar_sections.bold_text_in_paragraph"),
+            patch("resume.docx_sidebar_main.bold_text_in_paragraph"),
         ):
             self._fn(cell, proj, {"body_pt": 10}, "#4A90A4")
 
@@ -224,7 +224,7 @@ class TestRenderMainProjectsKeywordsThreaded(unittest.TestCase):
         cell.paragraphs = []
 
         with (
-            patch("resume.docx_sidebar_sections.bold_text_in_paragraph") as mock_bold,
+            patch("resume.docx_sidebar_main.bold_text_in_paragraph") as mock_bold,
             patch("resume.docx_sidebar_sections._render_main_section_heading"),
         ):
             writer._render_main_content(cell, keywords=["Python"])
@@ -259,7 +259,7 @@ class TestRenderMainProjectsKeywordsThreaded(unittest.TestCase):
         cell.paragraphs = []
 
         with (
-            patch("resume.docx_sidebar_sections.bold_text_in_paragraph") as mock_bold,
+            patch("resume.docx_sidebar_main.bold_text_in_paragraph") as mock_bold,
             patch("resume.docx_sidebar_sections._render_main_section_heading"),
         ):
             writer._render_main_content(cell)
