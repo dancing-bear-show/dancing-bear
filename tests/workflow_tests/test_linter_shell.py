@@ -33,7 +33,7 @@ from tests.workflow_tests.helpers.shell_lint import (
     _workflow,
 )
 from workflow.linter import lint_workflow
-from workflow.linter_shell import (
+from workflow.linter_shell_stage import (
     RULE_PYTHON_NOT_ISOLATED,
     RULE_UNBOUND_VARIABLE,
     RULE_UNQUOTED_FAN_OUT_KEY,

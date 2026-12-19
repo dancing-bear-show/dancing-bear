@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from workflow.review_ids import FixResults
+from workflow.review_fix_results import FixResults
 
 _ROOT = Path(__file__).resolve().parents[2]
 _TIMEOUT = 60
