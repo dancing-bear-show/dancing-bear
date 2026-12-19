@@ -19,17 +19,13 @@ from forms.build import build as build_api
 from forms.fillfile import load_fill
 from forms.report import MESSAGES, Report
 from forms.spec import load_spec
-from tests.forms_tests.fixtures import (
-    EXPECTED_FLAT_TEXT,
-    FLAT_UNUSED_SLOT_FIELDS,
-    Fixture,
-    FormsCase,
-    make_attachment,
+from tests.forms_tests.fixtures_build import Fixture, make_attachment
+from tests.forms_tests.fixtures_case import FormsCase, patch_used, run_forms
+from tests.forms_tests.fixtures_defs import EXPECTED_FLAT_TEXT, FLAT_UNUSED_SLOT_FIELDS
+from tests.forms_tests.fixtures_read import (
     mutated_copy,
-    patch_used,
     read_widgets,
     rewrite_template,
-    run_forms,
     text_values,
     widget_near_word,
     widget_xref,
@@ -53,7 +49,7 @@ class BuildCase(FormsCase):
         return build_api(load_spec(fx.spec), load_fill(fx.fill), str(out or fx.out()), **kw)
 
     def rewrite_fill(self, fx: Fixture, **overrides) -> None:
-        from tests.forms_tests.fixtures import dump_fill, fill_data
+        from tests.forms_tests.fixtures_build import dump_fill, fill_data
 
         fx.fill.write_text(dump_fill(fill_data(fx.name, **overrides)), encoding="utf-8")
 
