@@ -1082,5 +1082,34 @@ class TestBuildVeventEdgeCases(unittest.TestCase):
         self.assertIn("LOCATION:Room 1\\, Floor 2", lines)
 
 
+class TestIcalDtEdgeCases(unittest.TestCase):
+    """_ical_dt on inputs with no time component or a truncated one."""
+
+    def test_date_only_input_has_no_time_part(self):
+        from calendars.outlook_pipelines.ics_draft import _ical_dt
+
+        self.assertEqual(_ical_dt("2026-03-10", None), "20260310")
+        self.assertEqual(_ical_dt("2026-03-10", "America/Toronto"), "TZID=America/Toronto:20260310")
+        # Positive control: the same date with a time gains the T-separated stamp.
+        self.assertEqual(_ical_dt("2026-03-10T09:00:00", None), "20260310T090000")
+
+    def test_date_only_with_hyphens_is_not_mistaken_for_an_offset(self):
+        from calendars.outlook_pipelines.ics_draft import _ical_dt
+
+        # No "T": the date's own "-" separators must not be stripped as an offset.
+        self.assertEqual(_ical_dt("2026-12-31", None), "20261231")
+
+    def test_hour_only_time_is_padded_to_six_digits(self):
+        from calendars.outlook_pipelines.ics_draft import _ical_dt
+
+        self.assertEqual(_ical_dt("2026-03-10T09", None), "20260310T090000")
+        self.assertEqual(_ical_dt("2026-03-10T09:30:45", None), "20260310T093045")
+
+    def test_trailing_t_with_empty_time_yields_date_only(self):
+        from calendars.outlook_pipelines.ics_draft import _ical_dt
+
+        self.assertEqual(_ical_dt("2026-03-10T", None), "20260310")
+
+
 if __name__ == "__main__":
     unittest.main()
