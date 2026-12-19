@@ -169,7 +169,7 @@ def _cmd_check_paths(args: argparse.Namespace) -> int:
     ``.claude/settings.json`` is stopped by tested code rather than by prose.
     Prints one line per refused path; exits 0 only when every path is safe.
     """
-    from core.copilot_overview import classify_repo_path
+    from core.overview_paths import classify_repo_path
 
     refused = 0
     for raw in args.paths:

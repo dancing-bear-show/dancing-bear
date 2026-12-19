@@ -107,7 +107,7 @@ def check_path(raw: str) -> str:
     ``a;b``, which are harmless to Python but not to the shell text that
     builds this command.
     """
-    from core.copilot_overview import classify_repo_path
+    from core.overview_paths import classify_repo_path
 
     normalised, reason = classify_repo_path(raw)
     if reason is not None or normalised is None:
@@ -153,7 +153,7 @@ def cli_root(raw: str | None) -> Path:
     A root whose repo-relative path is protected (e.g. ``.git``, ``.claude``,
     ``.github``) is refused with the same policy as :func:`check_path`.
     """
-    from core.copilot_overview import PROTECTED_PATH, classify_repo_path
+    from core.overview_paths import PROTECTED_PATH, classify_repo_path
 
     anchor = repo_root()
     if raw is None:

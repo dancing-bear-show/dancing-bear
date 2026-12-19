@@ -19,7 +19,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from core.copilot_overview import file_id as parser_file_id
+from core.overview_paths import file_id as parser_file_id
 from tests.fixtures import TempDirMixin, bin_path, repo_root
 from workflow.cli_dispatch_review import (
     _cmd_aggregate_fix_results,

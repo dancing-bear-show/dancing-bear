@@ -10,17 +10,15 @@ from __future__ import annotations
 import argparse
 import unittest
 
-from core.copilot_overview import (
+from core.copilot_overview import OVERVIEW_MARKER, is_copilot_overview, parse_overview
+from core.github.authors import normalize_login
+from core.overview_paths import (
     ESCAPES_REPO,
-    OVERVIEW_MARKER,
     PROTECTED_PATH,
     classify_repo_path,
-    is_copilot_overview,
-    parse_overview,
     safe_repo_path,
     strip_zwsp,
 )
-from core.github.authors import normalize_login
 
 ZWSP = "​"
 _ICONS = "https://github.githubassets.com/static/images/icons/copilot-code-review"

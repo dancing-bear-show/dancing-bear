@@ -23,9 +23,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.copilot_overview import classify_repo_path, file_id, strip_zwsp
 from core.github.authors import normalize_login
 from core.github.mutations import reply_to_marker
+from core.overview_paths import classify_repo_path, file_id, strip_zwsp
 
 #: Login of the Claude GitHub app, ``[bot]`` suffix stripped.
 CLAUDE_LOGIN = "claude"
