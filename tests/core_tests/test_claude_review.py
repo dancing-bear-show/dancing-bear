@@ -276,6 +276,22 @@ class TestScanEdges(unittest.TestCase):
         self.assertEqual([f.title for f in split_findings(body)], ["One", "Two"])
 
 
+class TestSplitFindingsNoFindings(unittest.TestCase):
+    def test_split_findings_empty_body_yields_no_findings(self) -> None:
+        self.assertEqual(split_findings(""), [])
+
+    def test_split_findings_zero_width_only_body_yields_no_findings(self) -> None:
+        self.assertEqual(split_findings("​\n​​"), [])
+
+    def test_split_findings_prose_without_a_severity_heading_yields_no_findings(self) -> None:
+        body = "Looks fine overall.\n\n1. **Not a finding.** no group heading\n- also not"
+        self.assertEqual(split_findings(body), [])
+
+    def test_split_findings_heading_without_severity_emoji_is_not_a_finding(self) -> None:
+        body = "### Review of PR #5\n\nsome prose\n\n### ✅ Looks good\n\nnothing to do"
+        self.assertEqual(split_findings(body), [])
+
+
 class TestParseOverviewFold(unittest.TestCase):
     def test_claude_findings_join_the_overview_without_copilot(self) -> None:
         result = parse_overview([], [_review()], "516", repo_files=REPO_FILES)
