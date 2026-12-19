@@ -12,6 +12,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 from tests.fixtures import repo_root
 from workflow.compiler import WorkflowCompileError, compile_workflow
@@ -180,6 +181,46 @@ class RealCallerTest(unittest.TestCase):
         errors = [e for e in result.errors if e.field == "param:report_artifact"]
         self.assertEqual([e.stage for e in errors], ["vtr-render"])
         self.assertFalse(result.valid)
+
+
+class IsRefusedEdgeTest(unittest.TestCase):
+    def test_is_refused_empty_path_is_not_refused(self) -> None:
+        self.assertFalse(is_refused(""))
+        self.assertTrue(is_refused("report.md"))  # positive control
+
+    def test_is_refused_directory_named_like_a_refused_file_is_not_refused(self) -> None:
+        self.assertFalse(is_refused("report.md/run-notes.txt"))
+        self.assertTrue(is_refused("report.md/report.md"))  # positive control
+
+
+class FindRefusedOutputsEdgeTest(unittest.TestCase):
+    def test_find_refused_outputs_no_stages_returns_empty(self) -> None:
+        self.assertEqual(find_refused_outputs([], {"out": "report.md"}), [])
+
+    def test_find_refused_outputs_missing_param_is_not_flagged(self) -> None:
+        for stage in (_stage(description="write {out}"), _stage(writes_to=("outputs/{out}",))):
+            with self.subTest(stage=stage.description or stage.writes_to):
+                self.assertEqual(find_refused_outputs([stage], {}), [])
+        found = find_refused_outputs([_stage(description="write {out}")], {"out": "report.md"})
+        self.assertEqual([f.param for f in found], ["out"])  # positive control
+
+    def test_find_refused_outputs_non_string_param_value_is_ignored(self) -> None:
+        stage = _stage(description="write {out}")
+        params: dict[str, Any] = {"out": 42}
+        self.assertEqual(find_refused_outputs([stage], params), [])
+        self.assertEqual(len(find_refused_outputs([stage], {"out": "summary.md"})), 1)
+
+    def test_find_refused_outputs_param_in_writes_to_is_not_double_reported(self) -> None:
+        stage = _stage(description="write {out}", writes_to=("outputs/{out}",))
+        found = find_refused_outputs([stage], {"out": "findings.md"})
+        self.assertEqual(
+            [(f.declared, f.refused_name) for f in found], [("outputs/{out}", "findings.md")]
+        )
+
+    def test_find_refused_outputs_accepted_param_value_in_writes_to_is_not_flagged(self) -> None:
+        stage = _stage(writes_to=("outputs/{out}",))
+        self.assertEqual(find_refused_outputs([stage], {"out": "run-report.md"}), [])
+        self.assertEqual(len(find_refused_outputs([stage], {"out": "report.md"})), 1)
 
 
 if __name__ == "__main__":
