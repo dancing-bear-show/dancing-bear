@@ -68,7 +68,8 @@ def build_domain_map() -> str:
         "Top-Level\n"
         "- bin/forms — CLI wrapper (routed through _router.py)\n"
         "- forms/cli.py — CLIApp commands (inspect, preflight, validate, build)\n"
-        "- forms/spec.py — form spec schema + loader; forms/fillfile.py — fill loader\n"
+        "- forms/spec.py — spec parse/load/find/dump + cross-checks; forms/fillfile.py — fill loader\n"
+        "- forms/spec_model.py — spec dataclasses; spec_readers.py — YAML readers; spec_builders.py — builders\n"
         "- forms/formats.py — value parse/render; forms/rules.py — PRE checks + rules\n"
         "- forms/report.py — findings, message registry, exit codes\n"
         "- forms/{inspect,names,labels,preflight,writer,readback,build}.py — PDF engine",

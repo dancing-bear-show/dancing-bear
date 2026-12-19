@@ -18,6 +18,11 @@ Every subcommand shares:
 Bodies (replies, PR bodies, comments) are always taken from a file path
 (``--body-file PATH``, ``-`` for stdin), never from an argv string. That is the
 whole point of the CLI: review-derived text never passes through a shell.
+
+Code needing the full command tree must import ``app`` from
+``github_assistant.cli`` (which imports the cli_threads/cli_pr/cli_copilot
+modules for their registration side effects), not from ``cli_app``, or the app
+has no commands registered.
 """
 
 from __future__ import annotations
