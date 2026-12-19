@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from telemetry.otel.cli.size import main
+from tests.fixtures import TempDirMixin
 
 
 def _make_reader(
@@ -73,6 +74,29 @@ class TestSizeMain(unittest.TestCase):
                 with patch("telemetry.otel.cli.size.emit_rows", return_value=0):
                     result = main(["--data-dir", td])
         self.assertEqual(result, 0)
+
+
+class TestSizeMainEmptyDataDir(TempDirMixin, unittest.TestCase):
+    def test_json_reports_zero_bytes_for_empty_data_dir(self):
+        buf = io.StringIO()
+        with patch("sys.stdout", buf):
+            result = main(["--data-dir", self.tmpdir, "--format", "json"])
+        data = json.loads(buf.getvalue())
+        self.assertEqual(result, 0)
+        self.assertEqual(data["total_bytes"], 0)
+        self.assertEqual(
+            data["files"],
+            {"metrics.jsonl": 0, "events.jsonl": 0, "spans.jsonl": 0},
+        )
+
+    def test_breakdown_none_reports_zero_total_without_file_rows(self):
+        buf = io.StringIO()
+        with patch("sys.stdout", buf):
+            result = main(["--data-dir", self.tmpdir, "--breakdown", "none"])
+        output = buf.getvalue()
+        self.assertEqual(result, 0)
+        self.assertIn("Total: 0 B", output)
+        self.assertNotIn("metrics.jsonl", output)
 
 
 if __name__ == "__main__":
