@@ -215,7 +215,7 @@ stages:
           - otherwise:             make cov
         Record in scan-results.md which command produced the coverage number.
 
-        Then run coverage report:
+        Then run the report through ./bin/py:
           ./bin/py -m coverage report --show-missing --fail-under={min_coverage}
           (No --rcfile flag needed — .coveragerc sits at the repo root and is
           picked up automatically. Do not pass --source or --omit overrides on
@@ -223,7 +223,7 @@ stages:
           deliberate, and overriding them measures a different denominator
           than CI reports.)
 
-        If coverage report exits non-zero (threshold not met):
+        If that report command exits non-zero (threshold not met):
           Record the actual coverage % from the output.
           Do NOT abort — report the gap in scan-results.md; the human gate
           will decide whether to proceed.

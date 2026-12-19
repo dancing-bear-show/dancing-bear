@@ -17,6 +17,7 @@ reverted.
 
 from __future__ import annotations
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -332,12 +333,10 @@ class TestOpenPrRecordSweepStage(unittest.TestCase):
         self.assertIn("make typecheck-changed", prompt)
         self.assertIn("make cov-deps", prompt)
         self.assertNotIn("./bin/py -m mypy", prompt)
-        # A command line, not prose that mentions one: it starts with the tool.
-        bare = [
-            ln
-            for ln in prompt.splitlines()
-            if ln.lstrip().startswith(("coverage run", "coverage report"))
-        ]
+        # A bare command anywhere on a line (e.g. after a "- case:" marker), but
+        # not "-m coverage ..." and not prose quoting it in backticks.
+        bare_cmd = re.compile(r"(?<!-m )(?<![`\w-])coverage (?:run|report)\b")
+        bare = [ln for ln in prompt.splitlines() if bare_cmd.search(ln)]
         self.assertIn("./bin/py -m coverage --version", prompt)
         self.assertEqual(bare, [])
 
