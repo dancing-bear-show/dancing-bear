@@ -12,6 +12,10 @@ def build_agentic_capsule() -> str:
     lines.append(
         "  - generate: ./bin/slides generate deck.yaml --template template.pptx -o out.pptx"
     )
+    lines.append(
+        "  - publish: ./bin/slides generate deck.yaml --template t.pptx --publish google"
+        " [--folder-id ID] [--update FILE_ID] [--publish-dry-run]"
+    )
     lines.append("  - validate: ./bin/slides validate deck.yaml")
     lines.append("  - list layouts: ./bin/slides templates template.pptx --format json")
     lines.append(

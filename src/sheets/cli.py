@@ -8,8 +8,11 @@ from pathlib import Path
 
 from core.assistant import BaseAssistant
 from core.cli_framework import CLIApp
+from core.publish_args import check_publish_args, publish_if_requested, publish_options
 
 from .meta import META
+
+_PUBLISH_CONVERT = "sheets"
 
 assistant = BaseAssistant(META.app_id, META.agentic_fallback)
 
@@ -35,8 +38,12 @@ def _lazy_agentic():
 @app.argument(
     "-o", "--output", help="Output .xlsx path (default: output_dir('sheets')/<name>.xlsx)"
 )
+@publish_options(app)
 def cmd_generate(args) -> int:
     """Generate a .xlsx workbook from a YAML workbook definition."""
+    rc = check_publish_args(args)
+    if rc:
+        return rc
     yaml_path = Path(args.yaml_file)
     if not yaml_path.exists():
         print(f"Error: YAML file not found: {args.yaml_file}", file=sys.stderr)
@@ -70,7 +77,7 @@ def cmd_generate(args) -> int:
         return 1
 
     print(f"Generated: {result}")
-    return 0
+    return publish_if_requested(str(result), _PUBLISH_CONVERT, args)
 
 
 @app.command("validate", help="Validate YAML workbook definition")
