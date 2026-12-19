@@ -298,6 +298,26 @@ class TestOpenPrRecordSweepStage(unittest.TestCase):
         stage = self.stages["record-sweep"]
         self.assertIn("swarm-fact-check-findings", stage.spec.reads_from)
 
+    def test_both_consolidating_stages_demand_guides_read(self) -> None:
+        """sweep-record write refuses a consolidated.json without guides_read, so the
+        stages that write it (small and large path) must tell the agent to record it."""
+        for name in ("swarm-review-consolidated", "swarm-consolidate", "swarm-fact-check-findings"):
+            with self.subTest(stage=name), tempfile.TemporaryDirectory() as tmp:
+                prompt = build_agent_prompt(self.stages[name], "open-pr", tmp)
+                self.assertIn("guides_read", prompt)
+
+    def test_scan_validate_installs_its_tools_and_uses_py_coverage(self) -> None:
+        """A fresh worktree has no mypy or coverage; the stage must install them via make."""
+        with tempfile.TemporaryDirectory() as tmp:
+            prompt = build_agent_prompt(self.stages["scan-validate"], "open-pr", tmp)
+        self.assertIn("make typecheck-changed", prompt)
+        self.assertIn("make cov-deps", prompt)
+        self.assertNotIn("./bin/py -m mypy", prompt)
+        bare = [
+            ln for ln in prompt.splitlines() if "coverage run" in ln and "-m coverage" not in ln
+        ]
+        self.assertEqual(bare, [])
+
     def test_swarm_fact_check_findings_writes_consolidated_json(self) -> None:
         """swarm-fact-check-findings must declare consolidated.json in writes_to so
         the record-sweep stage can read it.  A kind:validate stage that silently
