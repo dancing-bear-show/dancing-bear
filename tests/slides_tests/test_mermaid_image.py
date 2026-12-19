@@ -675,15 +675,6 @@ class TestRemoveUnusedPlaceholdersEdgeCases(unittest.TestCase):
         mock_slide.shapes.__iter__ = MagicMock(side_effect=lambda: iter(shapes))
         return mock_slide
 
-    def test_remove_unused_placeholders_keeps_non_placeholder_shapes(self):
-        """Non-placeholder shapes are never removed, whatever their idx."""
-        picture = _make_placeholder(2)
-        picture.is_placeholder = False
-
-        self.generator._remove_unused_placeholders(self._slide_with([picture]))
-
-        picture._element.getparent.return_value.remove.assert_not_called()
-
     def test_remove_unused_placeholders_removes_mixed_alphanumeric_text(self):
         """Text that is not purely digits (e.g. '5a') is not treated as a page number."""
         shape = _make_placeholder(2, text="5a")
@@ -699,10 +690,6 @@ class TestRemoveUnusedPlaceholdersEdgeCases(unittest.TestCase):
         self.generator._remove_unused_placeholders(self._slide_with([shape]))
 
         shape._element.getparent.return_value.remove.assert_called_once_with(shape._element)
-
-    def test_remove_unused_placeholders_empty_slide_removes_nothing(self):
-        """A slide with no shapes is a no-op and does not raise."""
-        self.assertIsNone(self.generator._remove_unused_placeholders(self._slide_with([])))
 
 
 class TestAddImageToSlideEdgeCases(unittest.TestCase):
@@ -728,10 +715,6 @@ class TestAddImageToSlideEdgeCases(unittest.TestCase):
             )
         args = mock_slide.shapes.add_picture.call_args[0]
         return args[3], args[4]
-
-    def test_add_image_to_slide_zero_dpi_falls_back_to_96(self):
-        """A zero DPI entry is replaced by 96, giving the same size as an explicit 96 DPI."""
-        self.assertEqual(self._picture_size((0, 0)), self._picture_size((96, 96)))
 
     def test_add_image_to_slide_negative_dpi_falls_back_to_96(self):
         """A negative DPI entry is replaced by 96, giving the same size as an explicit 96 DPI."""

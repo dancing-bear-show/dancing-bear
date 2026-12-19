@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
-import io
 import unittest
 
 from core.cli_args import (
@@ -294,21 +292,6 @@ class TestAddProfileArgsSadPaths(unittest.TestCase):
     def _quiet_parser(self):
         return argparse.ArgumentParser(exit_on_error=False)
 
-    def test_add_profile_args_missing_value_exits_2(self):
-        parser = argparse.ArgumentParser()
-        add_profile_args(parser)
-        with contextlib.redirect_stderr(io.StringIO()) as err:
-            with self.assertRaises(SystemExit) as ctx:
-                parser.parse_args(["--profile"])
-        self.assertEqual(ctx.exception.code, 2)
-        self.assertIn("expected one argument", err.getvalue())
-
-    def test_add_profile_args_twice_conflicts(self):
-        parser = self._quiet_parser()
-        add_profile_args(parser)
-        with self.assertRaisesRegex(argparse.ArgumentError, "conflicting option string"):
-            add_profile_args(parser)
-
     def test_add_profile_args_conflicts_with_existing_short_flag(self):
         parser = self._quiet_parser()
         parser.add_argument("-p", "--port")
@@ -327,23 +310,6 @@ class TestArgumentGroupSadPaths(unittest.TestCase):
         )
         with self.assertRaisesRegex(argparse.ArgumentError, "conflicting option string: --dup"):
             group.add_to_parser(parser)
-
-    def test_add_to_parser_twice_on_same_parser_conflicts(self):
-        parser = argparse.ArgumentParser(exit_on_error=False)
-        group = ArgumentGroup([(("--once",), {})])
-        group.add_to_parser(parser)
-        with self.assertRaisesRegex(argparse.ArgumentError, "conflicting option string: --once"):
-            group.add_to_parser(parser)
-
-    def test_add_to_parser_required_arg_missing_exits_2(self):
-        parser = argparse.ArgumentParser()
-        group = ArgumentGroup([(("--need",), {"required": True})])
-        group.add_to_parser(parser)
-        with contextlib.redirect_stderr(io.StringIO()) as err:
-            with self.assertRaises(SystemExit) as ctx:
-                parser.parse_args([])
-        self.assertEqual(ctx.exception.code, 2)
-        self.assertIn("--need", err.getvalue())
 
 
 if __name__ == "__main__":

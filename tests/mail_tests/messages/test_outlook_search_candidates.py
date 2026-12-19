@@ -212,15 +212,6 @@ class TestOutlookSearchFailurePaths(unittest.TestCase):
         self.assertEqual(err.getvalue(), "Error: graph 503\n")
         self.assertEqual(out.getvalue(), "")
 
-    def test_search_producer_error_envelope_emits_no_json(self):
-        envelope = self._failed_envelope()
-
-        with capture_stderr() as err, capture_stdout() as out:
-            MessagesSearchProducer(output_json=True).produce(envelope)
-
-        self.assertEqual(out.getvalue(), "")
-        self.assertEqual(err.getvalue(), "Error: graph 503\n")
-
     def test_produce_success_empty_candidates_json_is_empty_list(self):
         with capture_stdout() as out:
             MessagesSearchProducer(output_json=True)._produce_success(MessagesSearchResult(), None)

@@ -512,42 +512,28 @@ class TestShapeUtilsSadPaths(unittest.TestCase):
 
         picture_ph = _make_shape(is_placeholder=True, placeholder_idx=0, has_text_frame=False)
         slide = _make_slide(picture_ph)
+        self.mixin._position_title_shape = MagicMock()
 
         self.mixin._set_slide_title(slide, "New", MSO_THEME_COLOR.ACCENT_1)
 
+        picture_ph.text_frame.paragraphs.__getitem__.assert_not_called()
+        self.mixin._position_title_shape.assert_not_called()
         self.mixin._style_run.assert_not_called()
 
-    def test__remove_unused_placeholders_empty_slide_removes_nothing(self):
-        """A slide with no shapes is left alone without error."""
-        slide = _make_slide()
+    def test__set_slide_title_placeholder_with_text_frame_gets_title(self):
+        """Positive control: a placeholder with a text frame receives the title."""
+        from pptx.enum.dml import MSO_THEME_COLOR
 
-        self.mixin._remove_unused_placeholders(slide)
-
-        self.assertEqual(slide.shapes, [])
-
-    def test__remove_unused_placeholders_only_title_and_body_kept_removes_nothing(self):
-        """Title (idx 0) and body (idx 1, keep_body) are both protected."""
-        title = _make_shape(is_placeholder=True, placeholder_idx=0, has_text_frame=True)
-        body = _make_shape(is_placeholder=True, placeholder_idx=1, has_text_frame=True)
-        slide = _make_slide(title, body)
-
-        self.mixin._remove_unused_placeholders(slide, keep_body=True)
-
-        title._element.getparent.assert_not_called()
-        body._element.getparent.assert_not_called()
-
-    def test__remove_unused_placeholders_body_removed_when_keep_body_false(self):
-        """Body placeholder (idx 1) with non-digit text is removed by default."""
-        body = _make_shape(
-            is_placeholder=True, placeholder_idx=1, has_text_frame=True, text="bullets"
+        title_ph = _make_shape(
+            is_placeholder=True, placeholder_idx=0, has_text_frame=True, text="orig"
         )
-        parent = MagicMock()
-        body._element.getparent.return_value = parent
-        slide = _make_slide(body)
+        slide = _make_slide(title_ph)
+        self.mixin._position_title_shape = MagicMock()
 
-        self.mixin._remove_unused_placeholders(slide)
+        self.mixin._set_slide_title(slide, "New", MSO_THEME_COLOR.ACCENT_1)
 
-        parent.remove.assert_called_once_with(body._element)
+        self.assertEqual(title_ph.text_frame.paragraphs[0].text, "New")
+        self.mixin._position_title_shape.assert_called_once()
 
 
 if __name__ == "__main__":

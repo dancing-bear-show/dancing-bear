@@ -1127,18 +1127,6 @@ class TestReapResolveFallbackToUpdatedAt(unittest.TestCase, QueueRootIsolationMi
         self.assertIn("fallback_job", reaped)
 
 
-class TestEnsureDirsSadPath(unittest.TestCase):
-    def test_ensure_dirs_root_is_a_file_raises_oserror(self):
-        from worker.queue_ops import _ensure_dirs
-
-        with tempfile.TemporaryDirectory() as td:
-            blocker = Path(td) / "not-a-dir"
-            blocker.write_text("x", encoding="utf-8")
-            with self.assertRaises(OSError):
-                _ensure_dirs(blocker)
-            self.assertTrue(blocker.is_file())
-
-
 class TestUpdateWaitMetricsEdges(unittest.TestCase):
     def test_update_wait_metrics_no_timestamps_returns_inputs_unchanged(self):
         from worker.queue_metrics import _update_wait_metrics

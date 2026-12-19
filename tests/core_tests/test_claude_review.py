@@ -291,6 +291,14 @@ class TestSplitFindingsNoFindings(unittest.TestCase):
         body = "### Review of PR #5\n\nsome prose\n\n### ✅ Looks good\n\nnothing to do"
         self.assertEqual(split_findings(body), [])
 
+    def test_split_findings_positive_control_real_heading_amid_zero_width_noise(self) -> None:
+        body = (
+            "\u200b\n\u200b\u200b\n### 🔴 Blocking: race in X\n\n\u200bprose `src/a.py:1`\n\u200b"
+        )
+        (finding,) = split_findings(body)
+        self.assertEqual(finding.title, "Blocking: race in X")
+        self.assertIn("src/a.py:1", finding.body)
+
 
 class TestParseOverviewFold(unittest.TestCase):
     def test_claude_findings_join_the_overview_without_copilot(self) -> None:
