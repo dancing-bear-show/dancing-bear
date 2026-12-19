@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 from core.gh_cli import GhCLI
 from core.github.copilot import COPILOT_REVIEW_ENV
-from tests.github_assistant_tests.test_cli import FakeGhRunner, _install_client, _run_cli
+from tests.github_assistant_tests.gh_cli_helpers import FakeGhRunner, _install_client, _run_cli
 
 REPO = ["--repo", "octo-org/demo-repo"]
 
