@@ -253,7 +253,7 @@ def _process_one_file(
         prompts_added, bash_added, bytes_proc, new_offset = _process_jsonl_file(
             jsonl_path, start_offset, session_index, project_path
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(f"[parse-transcripts] error processing {jsonl_path}: {exc}", file=sys.stderr)
         return ParseResult(
             session_id=session_id, prompts_added=0, bash_added=0, bytes_processed=0, status="error"
@@ -309,7 +309,7 @@ def run_parse_transcripts(
 
     except CLIError:
         raise  # propagate bad --since values to the CLI layer for user-facing error
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(f"[parse-transcripts] unexpected error: {exc}", file=sys.stderr)
     finally:
         try:

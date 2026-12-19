@@ -85,7 +85,7 @@ def parse_fragment(path: str | Path) -> tuple[StageSpec, ...]:
     Fragment files have ``fragment: true`` at the top and only the ``stages``
     key is required. Raises ``WorkflowParseError`` on invalid input.
     """
-    from workflow.parser import WorkflowParseError, _parse_stage  # noqa: PLC0415
+    from workflow.parser import WorkflowParseError, _parse_stage
 
     p = Path(path)
     try:
@@ -108,7 +108,7 @@ def _parse_fragment_str(
     parse_stage: Callable[[dict[str, Any], str], StageSpec] | None = None,
 ) -> tuple[StageSpec, ...]:
     """Parse stages from a fragment YAML string."""
-    from workflow.parser import WorkflowParseError  # noqa: PLC0415
+    from workflow.parser import WorkflowParseError
     from workflow.parser import _parse_stage as _default_parse_stage
 
     _ps = parse_stage if parse_stage is not None else _default_parse_stage
@@ -147,7 +147,7 @@ def _parse_fragment_str(
 
 def _require_list(value: object, field: str, context: str, source: str) -> list[Any]:
     """Return *value* as a list or raise WorkflowParseError."""
-    from workflow.parser import WorkflowParseError  # noqa: PLC0415
+    from workflow.parser import WorkflowParseError
 
     if not isinstance(value, (list, tuple)):
         raise WorkflowParseError(
@@ -158,7 +158,7 @@ def _require_list(value: object, field: str, context: str, source: str) -> list[
 
 def _require_dict(value: object, field: str, context: str, source: str) -> dict[str, Any]:
     """Return *value* as a dict or raise WorkflowParseError."""
-    from workflow.parser import WorkflowParseError  # noqa: PLC0415
+    from workflow.parser import WorkflowParseError
 
     if not isinstance(value, dict):
         raise WorkflowParseError(
@@ -169,7 +169,7 @@ def _require_dict(value: object, field: str, context: str, source: str) -> dict[
 
 def _parse_include(data: object, source: str) -> IncludeSpec:
     """Parse one entry from the top-level ``include:`` list."""
-    from workflow.parser import WorkflowParseError  # noqa: PLC0415
+    from workflow.parser import WorkflowParseError
 
     if not isinstance(data, dict):
         raise WorkflowParseError(
@@ -204,7 +204,7 @@ def _resolve_frag_path(inc_path: str, source_path: Path | None) -> Path:
 
 def _load_frag_text(frag_path: Path, source: str) -> str:
     """Read fragment file content, raising WorkflowParseError on failure."""
-    from workflow.parser import WorkflowParseError  # noqa: PLC0415
+    from workflow.parser import WorkflowParseError
 
     try:
         return frag_path.read_text(encoding="utf-8")
@@ -283,7 +283,7 @@ def _expand_includes(
     _path: tuple[str, ...] = (),
 ) -> tuple[StageSpec, ...]:
     """Inline each IncludeSpec's stages into the parent stage list."""
-    from workflow.parser import WorkflowParseError, _parse_stage  # noqa: PLC0415
+    from workflow.parser import WorkflowParseError, _parse_stage
 
     visited = _visited if _visited is not None else frozenset()
     expanded = list(stages)
@@ -377,7 +377,7 @@ def _frag_trigger(frag_text: str, source: str) -> tuple[dict[str, str], ParamRul
     """
     import yaml  # lazy — optional dep
 
-    from workflow.parser_fields import _param_default  # noqa: PLC0415
+    from workflow.parser_fields import _param_default
 
     try:
         data = yaml.safe_load(frag_text)
@@ -416,7 +416,7 @@ def _parse_nested_includes(frag_text: str, source: str) -> tuple[IncludeSpec, ..
     if raw_includes is None:
         return ()
     if not isinstance(raw_includes, list):
-        from workflow.parser import WorkflowParseError  # noqa: PLC0415
+        from workflow.parser import WorkflowParseError
 
         raise WorkflowParseError(
             f"{source}: 'include' must be a list, got {type(raw_includes).__name__}"

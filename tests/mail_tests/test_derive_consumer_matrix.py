@@ -124,7 +124,7 @@ def _run_derive(
     move_flag: int,
 ) -> list[dict]:
     """Run DeriveFiltersProcessor and return the derived Outlook filter list."""
-    import yaml  # noqa: PLC0415 - lazy; yaml is an optional dep
+    import yaml  # lazy; yaml is an optional dep
 
     in_path = Path(tmpdir) / "filters.yaml"
     in_path.write_text(yaml.safe_dump({"filters": [unified_filter]}))

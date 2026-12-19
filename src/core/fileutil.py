@@ -257,7 +257,7 @@ def iter_jsonl_file(fpath: Path, *, tolerant: bool) -> Iterator[dict[str, Any]]:
                   When False, raise on any I/O or parse error.
     """
     try:
-        f = open(fpath, encoding="utf-8")  # noqa: SIM115
+        f = open(fpath, encoding="utf-8")
     except OSError:
         if tolerant:
             return

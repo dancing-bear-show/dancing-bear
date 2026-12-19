@@ -93,8 +93,8 @@ class DeriveLabelsTests(TestCase):
         result = ResultEnvelope(
             status="success",
             payload=DeriveLabelsResult(
-                gmail_path=test_path("gmail.yaml"),  # noqa: S108 - test fixture path
-                outlook_path=test_path("outlook.yaml"),  # noqa: S108 - test fixture path
+                gmail_path=test_path("gmail.yaml"),
+                outlook_path=test_path("outlook.yaml"),
                 labels_count=5,
             ),
         )
@@ -587,8 +587,8 @@ class DeriveFiltersTests(TestCase):
         result = ResultEnvelope(
             status="success",
             payload=DeriveFiltersResult(
-                gmail_path=test_path("gmail.yaml"),  # noqa: S108 - test fixture path
-                outlook_path=test_path("outlook.yaml"),  # noqa: S108 - test fixture path
+                gmail_path=test_path("gmail.yaml"),
+                outlook_path=test_path("outlook.yaml"),
                 filters_count=10,
             ),
         )
@@ -672,7 +672,7 @@ class OptimizeFiltersTests(TestCase):
         result = ResultEnvelope(
             status="success",
             payload=OptimizeFiltersResult(
-                out_path=test_path("optimized.yaml"),  # noqa: S108 - test fixture path
+                out_path=test_path("optimized.yaml"),
                 original_count=10,
                 optimized_count=5,
                 merged_groups=[
@@ -692,7 +692,7 @@ class OptimizeFiltersTests(TestCase):
         result = ResultEnvelope(
             status="success",
             payload=OptimizeFiltersResult(
-                out_path=test_path("optimized.yaml"),  # noqa: S108 - test fixture path
+                out_path=test_path("optimized.yaml"),
                 original_count=10,
                 optimized_count=5,
                 merged_groups=[

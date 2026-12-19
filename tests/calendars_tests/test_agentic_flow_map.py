@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from tests.fixtures import make_path_mock as _make_path_mock  # noqa: E402
+from tests.fixtures import make_path_mock as _make_path_mock
 
 
 class TestOutlookAddFlows(unittest.TestCase):

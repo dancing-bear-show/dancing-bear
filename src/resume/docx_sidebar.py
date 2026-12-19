@@ -26,7 +26,7 @@ from .docx_sidebar_main import (  # noqa: F401
     _render_main_teaching,
     _render_pres_entry,
 )
-from .docx_sidebar_sections import SidebarResumeWriter  # noqa: F401
+from .docx_sidebar_sections import SidebarResumeWriter
 from .schema import Resume
 
 
