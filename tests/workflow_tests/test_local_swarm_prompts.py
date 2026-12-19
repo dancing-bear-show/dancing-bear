@@ -189,6 +189,25 @@ class TestLocalParamValidation(unittest.TestCase):
         self.assertIn("local", str(ctx.exception))
         self.assertNotIn(hostile, str(ctx.exception))
 
+    def test_open_pr_test_path_accepts_test_dirs(self) -> None:
+        for ok in ("", "tests", "tests/mail_tests", "tests/mail_tests/", "tests/a-b/c_d/"):
+            with self.subTest(value=ok):
+                _compile_open_pr(test_path=ok)
+
+    def test_open_pr_test_path_rejects_unsafe_values(self) -> None:
+        for bad in ("../x", "tests/../x", "tests/x y", "src/", "tests;id"):
+            with self.subTest(value=bad):
+                with self.assertRaises(WorkflowCompileError) as ctx:
+                    _compile_open_pr(test_path=bad)
+                self.assertIn("test_path", str(ctx.exception))
+
+    def test_open_pr_min_coverage_is_numeric(self) -> None:
+        _compile_open_pr(min_coverage="80")
+        for bad in ("eighty", "80;id", "1000"):
+            with self.subTest(value=bad):
+                with self.assertRaises(WorkflowCompileError):
+                    _compile_open_pr(min_coverage=bad)
+
     def test_open_pr_local_param_is_true_by_default(self) -> None:
         """open-pr.yaml declares local='true' so the swarm always runs in local mode."""
         defn = parse_workflow(str(_OPEN_PR))
@@ -313,9 +332,13 @@ class TestOpenPrRecordSweepStage(unittest.TestCase):
         self.assertIn("make typecheck-changed", prompt)
         self.assertIn("make cov-deps", prompt)
         self.assertNotIn("./bin/py -m mypy", prompt)
+        # A command line, not prose that mentions one: it starts with the tool.
         bare = [
-            ln for ln in prompt.splitlines() if "coverage run" in ln and "-m coverage" not in ln
+            ln
+            for ln in prompt.splitlines()
+            if ln.lstrip().startswith(("coverage run", "coverage report"))
         ]
+        self.assertIn("./bin/py -m coverage --version", prompt)
         self.assertEqual(bare, [])
 
     def test_swarm_fact_check_findings_writes_consolidated_json(self) -> None:

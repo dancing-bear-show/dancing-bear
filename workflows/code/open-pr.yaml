@@ -38,14 +38,14 @@ trigger:
   params:
     pr_title: ""          # Required: conventional-commit title e.g. "feat(mail): add label sync"
     test_cmd: ""          # Optional: override test command e.g. './bin/py -m unittest discover -s tests/mail_tests/ -t . -q'
-    source_root: ""       # Source directory to scope mypy + qlty e.g. "src/mail/"
+    source_root: ""       # Source directory to scope qlty e.g. "src/mail/" (mypy runs on changed files)
     test_path: ""         # Test directory path e.g. "tests/mail_tests/" (used when test_cmd is empty)
     min_coverage: "80"    # Minimum coverage threshold (percent)
     auth_domains: "github,qlty"  # Comma-separated services for pre-flight auth check
     local: "true"         # Fixed: concern swarm always runs in local mode (no PR yet)
   param_rules:
     local: 'true'         # no PR exists yet, so the included swarm cannot run in PR mode
-    test_path: '((tests/)([A-Za-z0-9_]+/)*)?'   # reaches the coverage command in scan-validate
+    test_path: '(tests(/[A-Za-z0-9_-]+)*/?)?'   # reaches the coverage command in scan-validate
     min_coverage: '[0-9]{1,3}'
 
 workspace_dir: "{work_dir}/open-pr"
@@ -100,9 +100,11 @@ stages:
     depends_on: [check-auth]
     reads_from: [check-auth]
     description: >
-      Run four quality checks against {source_root}. Fix issues in a loop before
-      proceeding. Qlty and coverage failures block the human gate; mypy failures
-      are documented and the human gate decides whether to proceed.
+      Run the quality checks: mypy over the files this branch changes, qlty and
+      ruff over {source_root} and the changed files, then tests with coverage.
+      Fix issues in a loop before proceeding. Qlty and coverage failures block
+      the human gate; mypy failures left after the fix cycles are documented
+      and the human gate decides whether to proceed (CI blocks on them).
 
       A tool that is absent is NOT a passing gate. Whenever a check below is
       skipped because its tool is missing or its scan was excluded, record it
@@ -186,8 +188,12 @@ stages:
         coverage is not guaranteed to be in .venv. Install it first; the target
         is a no-op when it is already present:
           make cov-deps
-        If that fails (e.g. a symlinked .venv lacking coverage), record the
-        Coverage check as UNAVAILABLE with the make error. Run coverage only
+        Its pip install ends in `|| true`, so exit 0 does not prove coverage
+        is installed. Confirm it:
+          ./bin/py -m coverage --version
+        If make fails (e.g. a symlinked .venv lacking coverage) or that
+        version check fails, record the Coverage check as UNAVAILABLE with
+        the error. Run coverage only
         as `./bin/py -m coverage`, never a bare `coverage`, so it resolves
         to this checkout's .venv.
 
