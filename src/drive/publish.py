@@ -35,9 +35,9 @@ def _plan_line(path: str, convert: str | None, options: PublishOptions) -> str:
     mime = "(converted)" if convert else guess_mime(p)
     line = (
         f"would-upload path={path} name={p.name} mime={mime} "
-        f"folder={options.folder_id or '(root)'} convert={convert or ''} overwrite=false"
+        f"folder={'(root)' if options.folder_id is None else options.folder_id} convert={convert or ''} overwrite=false"
     )
-    if options.update_file_id:
+    if options.update_file_id is not None:
         line += f" update={options.update_file_id}"
     return line
 
@@ -76,7 +76,7 @@ def publish_generated(
     args: argparse.Namespace,
     client: DriveClient | None = None,
 ) -> int:
-    """Publish a generated file; exit 1 = nothing produced, 5 = produced but not uploaded."""
+    """Publish a generated file: 0 on success, 5 if the upload fails, else the CLIError code."""
     options = PublishOptions.from_args(args)
     if options.dry_run:
         print(_plan_line(path, convert, options))

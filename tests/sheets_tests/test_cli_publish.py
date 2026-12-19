@@ -153,13 +153,13 @@ class TestUsageErrors(SheetsPublishTestCase):
         cases = [
             ("--folder-id", "FOLD"),
             ("--update", "ID1"),
-            ("--profile", "work"),
+            ("--profile", "test-profile"),
             ("--publish-dry-run",),
         ]
         for flags in cases:
             with self.subTest(flags=flags):
                 rc, out, err = self.run_cli(*flags)
-                self.assertEqual(rc, 2)
+                self.assertEqual(rc, int(ExitCode.USAGE))
                 self.assertIn("requires --publish", err)
                 self.assertEqual(out, "")
         self.assertEqual(_StubGenerator.generated, [])
@@ -169,7 +169,7 @@ class TestUsageErrors(SheetsPublishTestCase):
     def test_update_with_folder_id_exits_2_before_generation(self) -> None:
         rc, _, _ = self.run_cli("--publish", "google", "--update", "ID1", "--folder-id", "F")
 
-        self.assertEqual(rc, 2)
+        self.assertEqual(rc, int(ExitCode.USAGE))
         self.assertEqual(_StubGenerator.generated, [])
         self.assertEqual(self.fake.calls, [])
 

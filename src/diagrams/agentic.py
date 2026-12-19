@@ -13,7 +13,7 @@ def build_agentic_capsule() -> str:
     lines.append("  - render:     ./bin/diagrams render --input diagram.mmd --output out.svg")
     lines.append(
         "  - publish:    ./bin/diagrams render --input diagram.mmd --output out.svg"
-        " --publish google [--folder-id ID] [--update FILE_ID] [--publish-dry-run]"
+        " --publish google [--folder-id ID] [--update FILE_ID] [--profile NAME] [--publish-dry-run]"
     )
     lines.append("  - validate:   ./bin/diagrams validate --input diagram.mmd")
     lines.append("  - embed:      ./bin/diagrams embed --input diagram.mmd")

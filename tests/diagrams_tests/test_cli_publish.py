@@ -138,13 +138,13 @@ class TestUsageErrors(DiagramsPublishTestCase):
         cases = [
             ("--folder-id", "FOLD"),
             ("--update", "ID1"),
-            ("--profile", "work"),
+            ("--profile", "test-profile"),
             ("--publish-dry-run",),
         ]
         for flags in cases:
             with self.subTest(flags=flags):
                 rc, _, err = self.run_cli(*flags)
-                self.assertEqual(rc, 2)
+                self.assertEqual(rc, int(ExitCode.USAGE))
                 self.assertIn("requires --publish", err)
         self.assertEqual(self.pipeline_calls, [])
         self.assertEqual(self.fake.calls, [])
@@ -152,7 +152,7 @@ class TestUsageErrors(DiagramsPublishTestCase):
     def test_update_with_folder_id_exits_2_before_rendering(self) -> None:
         rc, _, _ = self.run_cli("--publish", "google", "--update", "ID1", "--folder-id", "F")
 
-        self.assertEqual(rc, 2)
+        self.assertEqual(rc, int(ExitCode.USAGE))
         self.assertEqual(self.pipeline_calls, [])
         self.assertEqual(self.fake.calls, [])
 

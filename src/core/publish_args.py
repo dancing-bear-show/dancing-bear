@@ -87,13 +87,17 @@ def check_publish_args(args: argparse.Namespace) -> int:
                 ("--profile", opts.profile),
                 ("--publish-dry-run", opts.dry_run),
             )
-            if value
+            if value is not None and value is not False
         ]
         if orphans:
             print(f"Error: {', '.join(orphans)} requires --publish", file=sys.stderr)
             return int(ExitCode.USAGE)
         return 0
-    if opts.update_file_id and opts.folder_id:
+    for flag, value in (("--folder-id", opts.folder_id), ("--update", opts.update_file_id)):
+        if value is not None and not value.strip():
+            print(f"Error: {flag} must not be empty", file=sys.stderr)
+            return int(ExitCode.USAGE)
+    if opts.update_file_id is not None and opts.folder_id is not None:
         print("Error: give only one of --update or --folder-id", file=sys.stderr)
         return int(ExitCode.USAGE)
     return 0

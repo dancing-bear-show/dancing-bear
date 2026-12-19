@@ -241,8 +241,10 @@ class DriveClient:
             raise DriveError(f"file not found: {local_path}", ExitCode.NOT_FOUND)
         google_mime = self._convert_mime(convert)
         local_mime = guess_mime(path)
-        if update_file_id:
-            if overwrite or folder_id:
+        if update_file_id is not None:
+            if not update_file_id.strip():
+                raise DriveError("update_file_id must not be empty", ExitCode.USAGE)
+            if overwrite or folder_id is not None:
                 raise DriveError(
                     "update_file_id cannot combine with overwrite or folder_id", ExitCode.USAGE
                 )
@@ -284,7 +286,7 @@ class DriveClient:
             self._service.files().get(fileId=file_id, fields=FILE_FIELDS),
             f"get {file_id}",
         )
-        actual = str(current.get("mimeType", ""))
+        actual = current.get("mimeType") or ""
         if actual not in expected_mimes:
             raise DriveError(
                 f"{file_id} is {actual or 'unknown type'}; expected one of: "

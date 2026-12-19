@@ -6,6 +6,7 @@ import types
 import unittest
 import unittest.mock as mock
 from pathlib import Path
+from typing import Any
 
 from core.cli_errors import ExitCode
 from drive.client import CONVERT_TARGETS, DriveClient
@@ -44,7 +45,7 @@ class SlidesPublishTestCase(TempDirMixin, unittest.TestCase):
 
         deck = mock.MagicMock()
         deck.template_path = None
-        patches = [
+        patches: list[Any] = [
             mock.patch("slides.cli.load_deck_from_yaml", return_value=deck),
             mock.patch.dict(
                 "sys.modules",
@@ -114,10 +115,10 @@ class TestPublishCreate(SlidesPublishTestCase):
     def test_profile_is_forwarded_to_open_client(self) -> None:
         self.fake.responses["files.create"] = [drive_file("N1", "deck")]
 
-        rc, _, _ = self.run_cli("--publish", "google", "--profile", "work")
+        rc, _, _ = self.run_cli("--publish", "google", "--profile", "test-profile")
 
         self.assertEqual(rc, 0)
-        self.open_client.assert_called_once_with("work")
+        self.open_client.assert_called_once_with("test-profile")
 
 
 class TestPublishUpdate(SlidesPublishTestCase):
@@ -160,13 +161,13 @@ class TestUsageErrors(SlidesPublishTestCase):
         cases = [
             ("--folder-id", "FOLD"),
             ("--update", "ID1"),
-            ("--profile", "work"),
+            ("--profile", "test-profile"),
             ("--publish-dry-run",),
         ]
         for flags in cases:
             with self.subTest(flags=flags):
                 rc, out, err = self.run_cli(*flags)
-                self.assertEqual(rc, 2)
+                self.assertEqual(rc, int(ExitCode.USAGE))
                 self.assertIn("requires --publish", err)
                 self.assertEqual(out, "")
         self.assertEqual(_StubGenerator.generated, [])
@@ -176,7 +177,7 @@ class TestUsageErrors(SlidesPublishTestCase):
     def test_update_with_folder_id_exits_2_before_generation(self) -> None:
         rc, _, err = self.run_cli("--publish", "google", "--update", "ID1", "--folder-id", "F")
 
-        self.assertEqual(rc, 2)
+        self.assertEqual(rc, int(ExitCode.USAGE))
         self.assertIn("--update", err)
         self.assertEqual(_StubGenerator.generated, [])
         self.assertEqual(self.fake.calls, [])

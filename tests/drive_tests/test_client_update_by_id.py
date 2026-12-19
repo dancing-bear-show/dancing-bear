@@ -78,6 +78,25 @@ class TestUpdateById(DriveClientTestCase):
         self.assertEqual(ctx.exception.code, ExitCode.USAGE)
         self.assertEqual(self.service.calls_to("files.update"), [])
 
+    def test_empty_update_id_raises_usage_and_makes_no_api_call(self) -> None:
+        path = self.make_file("a.pdf")
+
+        with self.assertRaises(DriveError) as ctx:
+            self.client.upload(path, update_file_id="")
+
+        self.assertEqual(ctx.exception.code, ExitCode.USAGE)
+        self.assertEqual(self.service.calls, [])
+
+    def test_missing_mime_type_fails_closed_as_unknown_type(self) -> None:
+        path = self.make_file("a.pdf")
+        for current in ({"id": "ID1", "name": "a.pdf"}, {"id": "ID1", "mimeType": None}):
+            self.service.responses["files.get"] = [current]
+            with self.subTest(current=current), self.assertRaises(DriveError) as ctx:
+                self.client.upload(path, update_file_id="ID1")
+            self.assertEqual(ctx.exception.code, ExitCode.USAGE)
+            self.assertIn("unknown type", str(ctx.exception))
+            self.assertEqual(self.service.calls_to("files.update"), [])
+
     def test_not_found_id_raises_drive_error_and_never_updates(self) -> None:
         path = self.make_file("a.pdf")
         self.service.responses["files.get"] = [_google_http_error("404 File not found")]

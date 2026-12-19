@@ -7,6 +7,7 @@ import sys
 import unittest
 import unittest.mock as mock
 from pathlib import Path
+from typing import Any
 
 from core.cli_errors import AuthError, ExitCode, NotFoundError
 from core.cli_framework import CLIApp
@@ -17,7 +18,6 @@ from core.publish_args import (
     publish_if_requested,
     publish_options,
 )
-from drive import publish as drive_publish
 from drive.client import DriveClient, DriveError
 from drive.publish import open_client, publish_file, publish_generated
 from tests.fakes.drive import FakeDriveService, drive_file
@@ -41,7 +41,7 @@ class TestPublishOptions(unittest.TestCase):
             publish="google",
             folder_id="FOLD",
             update_file_id="ID1",
-            profile="work",
+            profile="test-profile",
             publish_dry_run=True,
         )
 
@@ -53,7 +53,7 @@ class TestPublishOptions(unittest.TestCase):
                 publish="google",
                 folder_id="FOLD",
                 update_file_id="ID1",
-                profile="work",
+                profile="test-profile",
                 dry_run=True,
             ),
         )
@@ -84,14 +84,14 @@ class TestPublishOptionsDecorator(unittest.TestCase):
                 "--folder-id",
                 "FOLD",
                 "--profile",
-                "work",
+                "test-profile",
                 "--publish-dry-run",
             ]
         )
 
         self.assertEqual(args.publish, "google")
         self.assertEqual(args.folder_id, "FOLD")
-        self.assertEqual(args.profile, "work")
+        self.assertEqual(args.profile, "test-profile")
         self.assertIs(args.publish_dry_run, True)
         self.assertIsNone(args.update_file_id)
 
@@ -128,10 +128,10 @@ class TestCheckPublishArgs(unittest.TestCase):
         self.assertEqual(err.getvalue(), "")
 
     def test_orphan_sub_flags_are_usage_errors(self) -> None:
-        cases = {
+        cases: dict[str, dict[str, Any]] = {
             "--folder-id": {"folder_id": "FOLD"},
             "--update": {"update_file_id": "ID1"},
-            "--profile": {"profile": "work"},
+            "--profile": {"profile": "test-profile"},
             "--publish-dry-run": {"publish_dry_run": True},
         }
         for flag, fields in cases.items():
@@ -149,12 +149,24 @@ class TestCheckPublishArgs(unittest.TestCase):
         self.assertIn("--update", err.getvalue())
         self.assertIn("--folder-id", err.getvalue())
 
+    def test_empty_update_or_folder_id_is_usage_error(self) -> None:
+        cases = {
+            "--update": {"update_file_id": ""},
+            "--folder-id": {"folder_id": "  "},
+        }
+        for flag, fields in cases.items():
+            for publish in (None, "google"):
+                args = _ns(publish=publish, **fields)
+                with self.subTest(flag=flag, publish=publish), capture_stderr() as err:
+                    self.assertEqual(check_publish_args(args), int(ExitCode.USAGE))
+                    self.assertIn(flag, err.getvalue())
+
     def test_valid_publish_combinations_are_ok(self) -> None:
-        combos = [
+        combos: list[dict[str, Any]] = [
             {"publish": "google"},
             {"publish": "google", "folder_id": "FOLD"},
             {"publish": "google", "update_file_id": "ID1"},
-            {"publish": "google", "profile": "work", "publish_dry_run": True},
+            {"publish": "google", "profile": "test-profile", "publish_dry_run": True},
         ]
         for fields in combos:
             with self.subTest(fields=fields), capture_stderr() as err:
@@ -190,9 +202,9 @@ class TestOpenClient(unittest.TestCase):
             mock.patch("drive.auth.resolve_paths", return_value="PATHS") as resolve,
             mock.patch("drive.auth.build_service", return_value=service) as build,
         ):
-            client = open_client("work")
+            client = open_client("test-profile")
 
-        resolve.assert_called_once_with("work")
+        resolve.assert_called_once_with("test-profile")
         build.assert_called_once_with("PATHS")
         self.assertIsInstance(client, DriveClient)
         self.assertEqual(service.calls, [])
@@ -212,16 +224,16 @@ class TestOpenClient(unittest.TestCase):
             mock.patch("drive.auth.build_service", side_effect=AuthError("no token")),
             self.assertRaises(AuthError),
         ):
-            open_client("work")
+            open_client("test-profile")
 
     def test_drive_cli_open_client_delegates_with_args_profile(self) -> None:
         from drive.cli import _open_client
 
         sentinel = DriveClient(FakeDriveService())
         with mock.patch("drive.publish.open_client", return_value=sentinel) as opener:
-            client = _open_client(argparse.Namespace(profile="work"))
+            client = _open_client(argparse.Namespace(profile="test-profile"))
 
-        opener.assert_called_once_with("work")
+        opener.assert_called_once_with("test-profile")
         self.assertIs(client, sentinel)
 
     def test_drive_cli_open_client_propagates_auth_failure(self) -> None:
@@ -252,7 +264,7 @@ class TestPublishFile(PublishTestCase):
         path = self.make_file("deck.pptx")
         self.fake.responses["files.create"] = [drive_file("N1", "deck")]
 
-        with mock.patch.object(drive_publish, "open_client") as opener:
+        with mock.patch("drive.publish.open_client") as opener:
             result = publish_file(path, "slides", PublishOptions(publish="google"), self.client)
 
         opener.assert_not_called()
@@ -274,10 +286,10 @@ class TestPublishFile(PublishTestCase):
         path = self.make_file("deck.pptx")
         fake_client = mock.Mock(spec=DriveClient)
 
-        with mock.patch.object(drive_publish, "open_client", return_value=fake_client) as opener:
-            publish_file(path, None, PublishOptions(publish="google", profile="work"))
+        with mock.patch("drive.publish.open_client", return_value=fake_client) as opener:
+            publish_file(path, None, PublishOptions(publish="google", profile="test-profile"))
 
-        opener.assert_called_once_with("work")
+        opener.assert_called_once_with("test-profile")
         fake_client.upload.assert_called_once()
 
 
@@ -289,7 +301,7 @@ class TestPublishGeneratedDryRun(PublishTestCase):
         path = self.make_file("x.svg")
 
         with (
-            mock.patch.object(drive_publish, "open_client") as opener,
+            mock.patch("drive.publish.open_client") as opener,
             capture_stdout() as out,
         ):
             rc = publish_generated(path, None, self._dry(), self.client)
