@@ -30,6 +30,28 @@ import yaml
 from workflow.models import WorkflowDefinition
 from workflow.parser import parse_workflow
 
+__all__ = [
+    "REPO_ROOT",
+    "_CATEGORY_COMPLIANCE",
+    "_CONTRACT_DESCRIPTION_CHARS",
+    "_REQUIRED_PARAM_SAMPLES",
+    "_baseline",
+    "_catalog_files",
+    "_commits",
+    "_has_short_description",
+    "_has_unnegated_commit_instruction",
+    "_has_validation_block",
+    "_is_fragment",
+    "_iter_isolated_stages",
+    "_iter_stages",
+    "_iter_validate_stages",
+    "_load_raw",
+    "_missing_stage_references",
+    "_required_blank_params",
+    "_sample_params",
+    "_stage_key",
+]
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = REPO_ROOT / "workflows"
 BASELINE_PATH = Path(__file__).resolve().parent / "shipped_catalog_baseline.json"
