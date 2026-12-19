@@ -64,6 +64,10 @@ MESSAGES: dict[str, str] = {
 # (W_RENDER), so failing would be "replaced, then exit 1".
 STRICT_EXEMPT: frozenset[str] = frozenset({"W_XFA", "W_XFA_DROPPED", "W_RENDER"})
 
+# Warnings a spec may list under ``accept_warnings``: both describe the spec,
+# not a fill, so a reviewed spec can opt out of promoting them under --strict.
+ACCEPTABLE_WARNINGS: frozenset[str] = frozenset({"W_NO_LABEL", "W_NO_MAX_LEN"})
+
 _LEVEL_LABEL = {"error": "ERROR", "warn": "WARN", "info": "INFO"}
 
 
@@ -101,6 +105,7 @@ class Report:
     command: str
     findings: list[Finding] = field(default_factory=list)
     checked: int = 0
+    accepted: frozenset[str] = frozenset()  # spec accept_warnings: not promoted by --strict
 
     def add(self, level: Level, code: str, field: str, **params: Param) -> None:
         """Append a Finding rendered from MESSAGES[code]; KeyError for an unregistered code."""
@@ -118,7 +123,7 @@ class Report:
 
     def errors(self, strict: bool = False) -> list[Finding]:
         """Errors, plus non-exempt warnings when strict."""
-        return [f for f in self.findings if _is_error(f, strict)]
+        return [f for f in self.findings if _is_error(f, strict, self.accepted)]
 
     def warnings(self) -> list[Finding]:
         return [f for f in self.findings if f.level == "warn"]
@@ -135,14 +140,18 @@ class Report:
     def _counts(self, strict: bool) -> tuple[int, int]:
         """(errors, warnings) after strict promotion."""
         n_err = len(self.errors(strict))
-        n_warn = sum(1 for f in self.findings if f.level == "warn" and not _is_error(f, strict))
+        n_warn = sum(
+            1
+            for f in self.findings
+            if f.level == "warn" and not _is_error(f, strict, self.accepted)
+        )
         return n_err, n_warn
 
     def render_text(self, strict: bool = False) -> str:
         """Lines 'LEVEL CODE field: message' and a summary line."""
         lines = []
         for f in self.findings:
-            label = "ERROR" if _is_error(f, strict) else _LEVEL_LABEL[f.level]
+            label = "ERROR" if _is_error(f, strict, self.accepted) else _LEVEL_LABEL[f.level]
             where = f" {f.field}" if f.field else ""
             lines.append(f"{label} {f.code}{where}: {f.message}")
         n_err, n_warn = self._counts(strict)
@@ -158,19 +167,22 @@ class Report:
             "warnings": n_warn,
             "infos": len(self.infos()),
             "checked": self.checked,
-            "findings": [
-                {
-                    "level": "error" if _is_error(f, strict) else f.level,
-                    "code": f.code,
-                    "field": f.field,
-                    "message": f.message,
-                }
-                for f in self.findings
-            ],
+            "findings": [self._finding_dict(f, strict) for f in self.findings],
         }
 
+    def _finding_dict(self, f: Finding, strict: bool) -> dict[str, object]:
+        out: dict[str, object] = {
+            "level": "error" if _is_error(f, strict, self.accepted) else f.level,
+            "code": f.code,
+            "field": f.field,
+            "message": f.message,
+        }
+        if f.level == "warn" and f.code in self.accepted:
+            out["accepted"] = True
+        return out
 
-def _is_error(f: Finding, strict: bool) -> bool:
+
+def _is_error(f: Finding, strict: bool, accepted: frozenset[str] = frozenset()) -> bool:
     if f.level == "error":
         return True
-    return strict and f.level == "warn" and f.code not in STRICT_EXEMPT
+    return strict and f.level == "warn" and f.code not in STRICT_EXEMPT and f.code not in accepted

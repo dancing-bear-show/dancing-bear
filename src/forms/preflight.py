@@ -182,7 +182,7 @@ def _drift(report: Report, resolution: Resolution, retyped: set[str]) -> None:
 def preflight(spec: FormSpec, *, strict: bool = False, template_path: str | None = None) -> Report:
     """spec.md E.preflight. ``strict`` is applied by Report.exit_code, not here."""
     del strict  # applied by Report.exit_code
-    report = Report("preflight")
+    report = Report("preflight", accepted=spec.accept_warnings)
     path = template_path or spec.template_abspath()
     try:
         doc = open_pdf(path)
