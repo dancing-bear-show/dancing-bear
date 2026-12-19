@@ -1,3 +1,5 @@
 policies:
   style:
-    - Keep public CLI stable
+    - Keep CLI stable; prefer plan→apply
+  tests:
+    - Add lightweight unittest for new CLI surfaces
