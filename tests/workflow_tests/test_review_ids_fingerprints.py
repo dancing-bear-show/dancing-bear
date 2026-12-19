@@ -1,0 +1,275 @@
+"""Tests for body/thread fingerprints and the fix-index check.
+
+Tests for workflow.review_ids and its three ``./bin/workflow`` subcommands.
+
+These checks were Python snippets embedded in review-fix-threads.yaml that no
+test ever ran. Every rule here records a real failure on PR #391: shifted and
+fabricated thread ids, swapped ids on a shared (path, line), and result keys
+that collide or are unsafe as filenames. The fix-index and aggregate checks key
+on PR #400's ``id`` / ``file_id`` scheme (core.copilot_overview).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import unittest
+from collections.abc import Sequence
+from typing import Any
+
+from core.overview_paths import file_id as parser_file_id
+from tests.workflow_tests.helpers.review_ids import (
+    _ABSENT,
+    KNOWN_BODY,
+    KNOWN_FINGERPRINT,
+    REAL_ID_A,
+    REAL_ID_TRAILING_DASH,
+    UNLINKED_A,
+    UNLINKED_B,
+    _call,
+    _entry,
+    _fetched,
+    _ids,
+    _index,
+    _JsonFiles,
+)
+from workflow.cli_dispatch_review import _cmd_check_fix_index, _cmd_thread_fingerprints
+from workflow.review_ids import (
+    FixIndexResult,
+    body_fingerprint,
+    check_fix_index,
+    thread_fingerprints,
+)
+
+UNSAFE_FILE_IDS = ("../x", "a/b", ".hidden", "..", "a$(id)b", "body 0", "a;rm", "a'b", "-x", "a:b")
+
+
+# ---------------------------------------------------------------------------
+# Fingerprint
+# ---------------------------------------------------------------------------
+
+
+class TestBodyFingerprint(unittest.TestCase):
+    def test_known_answer(self) -> None:
+        """Pinned value: any change to the algorithm fails here first."""
+        self.assertEqual(body_fingerprint(KNOWN_BODY), KNOWN_FINGERPRINT)
+
+    def test_keeps_line_structure(self) -> None:
+        """Newlines are NOT collapsed -- the paraphrase that did so was wrong."""
+        self.assertNotEqual(body_fingerprint("a\nb"), body_fingerprint("a b"))
+
+    def test_crlf_equals_lf(self) -> None:
+        self.assertEqual(body_fingerprint("a\r\nb"), body_fingerprint("a\nb"))
+
+    def test_intra_line_whitespace_collapses(self) -> None:
+        self.assertEqual(body_fingerprint("  a \t  b  "), body_fingerprint("a b"))
+
+    def test_is_lowercase_sha256_hex(self) -> None:
+        self.assertRegex(body_fingerprint("x"), r"\A[0-9a-f]{64}\Z")
+
+    def test_empty_and_whitespace_only_bodies_equal_sha256_of_empty(self) -> None:
+        empty = hashlib.sha256(b"").hexdigest()
+        self.assertEqual(body_fingerprint(""), empty)
+        self.assertEqual(body_fingerprint(" \t\r\n \n  "), empty)
+        self.assertNotEqual(body_fingerprint("x"), empty)
+
+    def test_leading_and_trailing_blank_lines_are_stripped(self) -> None:
+        self.assertEqual(body_fingerprint("\n\n a\nb \n\n"), body_fingerprint("a\nb"))
+        self.assertNotEqual(body_fingerprint("a\nb"), body_fingerprint("a\nc"))
+
+    def test_interior_blank_line_is_kept(self) -> None:
+        self.assertNotEqual(body_fingerprint("a\n\nb"), body_fingerprint("a\nb"))
+
+    def test_zero_width_space_is_not_stripped(self) -> None:
+        """U+200B is not whitespace to str.split, so it changes the fingerprint."""
+        self.assertNotEqual(body_fingerprint("a\u200bb"), body_fingerprint("ab"))
+        self.assertNotEqual(body_fingerprint("a\u200b"), body_fingerprint("a"))
+        self.assertEqual(body_fingerprint("a\u200b b"), body_fingerprint("a\u200b  b"))
+
+    def test_non_ascii_body_is_hashed_as_utf8(self) -> None:
+        expected = hashlib.sha256("café".encode()).hexdigest()
+        self.assertEqual(body_fingerprint("café"), expected)
+        self.assertNotEqual(body_fingerprint("café"), body_fingerprint("cafe"))
+
+
+class TestThreadFingerprints(_JsonFiles):
+    def test_rows_by_position(self) -> None:
+        path = self.write(
+            "threads.json",
+            {
+                "threads": [
+                    _fetched(REAL_ID_A, "a.py", 1, db_id=11, body=KNOWN_BODY),
+                    {"thread_id": None, "path": None, "line": None, "comments": []},
+                ]
+            },
+        )
+        rows = thread_fingerprints(path)
+        self.assertEqual([r.index for r in rows], [0, 1])
+        self.assertEqual(rows[0].thread_id, REAL_ID_A)
+        self.assertEqual(rows[0].database_id, 11)
+        self.assertEqual(rows[0].body_fingerprint, KNOWN_FINGERPRINT)
+        self.assertIsNone(rows[1].body_fingerprint)
+        self.assertIsNone(rows[1].database_id)
+
+    def test_missing_threads_list_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            thread_fingerprints(self.write("threads.json", {"threads": {}}))
+
+    def test_non_object_entry_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            thread_fingerprints(self.write("threads.json", {"threads": ["x"]}))
+
+    def test_handler_emits_json(self) -> None:
+        path = self.write(
+            "threads.json",
+            {
+                "threads": [
+                    _fetched(REAL_ID_A, "a.py", 1, db_id=11, body=KNOWN_BODY),
+                ]
+            },
+        )
+        code, out, _ = _call(_cmd_thread_fingerprints, argparse.Namespace(file=path))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)[0]["body_fingerprint"], KNOWN_FINGERPRINT)
+
+    def test_handler_unreadable_file_exits_one(self) -> None:
+        missing = str(self.root / "absent.json")
+        code, out, _ = _call(_cmd_thread_fingerprints, argparse.Namespace(file=missing))
+        self.assertEqual((code, out), (1, ""))
+
+
+# ---------------------------------------------------------------------------
+# fix-index gate: id and file_id
+# ---------------------------------------------------------------------------
+
+
+class TestCheckFixIndex(_JsonFiles):
+    def check(self, *groups: Sequence[dict[str, Any]]) -> FixIndexResult:
+        return check_fix_index(self.write("fix-index.json", _index(*groups)))
+
+    def test_real_ids_and_their_file_ids_pass(self) -> None:
+        result = self.check(
+            _ids(REAL_ID_TRAILING_DASH, UNLINKED_A),
+            _ids("comment:123456789", REAL_ID_A, UNLINKED_B),
+        )
+        self.assertTrue(result.ok, result.failures)
+        self.assertEqual(result.checked, 5)
+
+    def test_parser_file_id_with_dot_passes(self) -> None:
+        """PR #400's file_ids keep '.', e.g. unlinked-src-a-b.py-10-<hash>."""
+        self.assertIn(".", parser_file_id(UNLINKED_A))
+        self.assertTrue(self.check(_ids(UNLINKED_A)).ok)
+
+    def test_id_is_not_pattern_checked(self) -> None:
+        """An id is identity, not a filename: ':' and '/' are legitimate."""
+        self.assertTrue(self.check([_entry("unlinked:a/b.py:1", "safe-name")]).ok)
+
+    def test_empty_index_passes(self) -> None:
+        self.assertTrue(check_fix_index(self.write("fix-index.json", {"total": 0, "items": []})).ok)
+
+    def test_duplicate_id_across_items_fails(self) -> None:
+        result = self.check([_entry(REAL_ID_A, "f-one")], [_entry(REAL_ID_A, "f-two")])
+        self.assertEqual(
+            result.failures,
+            ("items[1].data.threads[0]: id duplicates items[0].data.threads[0]",),
+        )
+
+    def test_duplicate_file_id_fails(self) -> None:
+        """Two findings writing one result file: the second overwrites the first."""
+        result = self.check([_entry(UNLINKED_A, "same"), _entry(UNLINKED_B, "same")])
+        self.assertEqual(
+            result.failures,
+            ("items[0].data.threads[1]: file_id duplicates items[0].data.threads[0]",),
+        )
+
+    def test_several_missing_report_as_missing_not_duplicate(self) -> None:
+        result = self.check(
+            [
+                _entry(_ABSENT, "f1"),
+                _entry(None, "f2"),
+                _entry("", "f3"),
+                _entry("x1", None),
+                _entry("x2", ""),
+            ]
+        )
+        self.assertEqual(len(result.failures), 5)
+        for failure in result.failures:
+            with self.subTest(failure=failure):
+                self.assertIn("is missing", failure)
+                self.assertNotIn("duplicate", failure)
+
+    def test_each_unsafe_file_id_fails(self) -> None:
+        for fid in UNSAFE_FILE_IDS:
+            with self.subTest(file_id=fid):
+                result = self.check([_entry("x", fid)])
+                self.assertFalse(result.ok)
+                self.assertIn("file_id is not [A-Za-z0-9]", result.failures[0])
+
+    def test_leading_dash_or_dot_is_rejected(self) -> None:
+        """A leading '-' reads as an option and a leading '.' as hidden or
+        '..'; the verdict, not just the message, must reject both."""
+        for fid in ("-x", "-", ".x", ".", "..", "--help"):
+            with self.subTest(file_id=fid):
+                self.assertFalse(self.check([_entry("x", fid)]).ok)
+
+    def test_non_string_values_fail(self) -> None:
+        self.assertIn("id is not a string", self.check([_entry(123, "f")]).failures[0])
+        self.assertIn("file_id is not a string", self.check([_entry("x", 123)]).failures[0])
+
+    def test_length_boundary(self) -> None:
+        self.assertTrue(self.check([_entry("x", "a" * 200)]).ok)
+        self.assertFalse(self.check([_entry("x", "a" * 201)]).ok)
+
+    def test_trailing_newline_is_rejected(self) -> None:
+        """fullmatch, not match-with-$: '$' would accept a trailing newline."""
+        self.assertFalse(self.check([_entry("x", "abc\n")]).ok)
+
+    def test_rejected_values_never_echoed(self) -> None:
+        entries = [_entry(f"id-{n}", f) for n, f in enumerate(UNSAFE_FILE_IDS)]
+        entries += [
+            _entry("dup-id", "f-a"),
+            _entry("dup-id", "f-b"),
+            _entry("i-a", "dup-file"),
+            _entry("i-b", "dup-file"),
+        ]
+        text = "\n".join(self.check(entries).failures)
+        for value in (*UNSAFE_FILE_IDS, "dup-id", "dup-file"):
+            with self.subTest(value=value):
+                self.assertNotIn(value, text)
+
+    def test_malformed_index_raises(self) -> None:
+        malformed: tuple[dict[str, object], ...] = (
+            {"items": {}},
+            {"items": [{"data": {}}]},
+            {"items": ["x"]},
+        )
+        for doc in malformed:
+            with self.subTest(doc=doc), self.assertRaises(ValueError):
+                check_fix_index(self.write("fix-index.json", doc))
+
+
+class TestCheckFixIndexHandler(_JsonFiles):
+    def run_handler(self, doc: object) -> tuple[int, str, str]:
+        path = self.write("fix-index.json", doc)
+        return _call(_cmd_check_fix_index, argparse.Namespace(file=path))
+
+    def test_pass_exits_zero(self) -> None:
+        code, out, err = self.run_handler(_index(_ids(UNLINKED_A, REAL_ID_A)))
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("ok checked=2 failed=0", out)
+
+    def test_fail_exits_one_without_echo(self) -> None:
+        entries = [_entry(f"id-{n}", f) for n, f in enumerate(UNSAFE_FILE_IDS)]
+        code, out, err = self.run_handler(_index(entries))
+        self.assertEqual(code, 1)
+        self.assertIn(f"failed={len(UNSAFE_FILE_IDS)}", out)
+        for value in UNSAFE_FILE_IDS:
+            with self.subTest(value=value):
+                self.assertNotIn(value, out + err)
+
+    def test_malformed_file_exits_one(self) -> None:
+        path = self.write("fix-index.json", {"items": 3})
+        code, _, err = _call(_cmd_check_fix_index, argparse.Namespace(file=path))
+        self.assertEqual(code, 1)
+        self.assertIn("check-fix-index:", err)
