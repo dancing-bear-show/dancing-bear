@@ -142,7 +142,7 @@ def _is_pdf(pymupdf: Any, path: str) -> bool:
 
 def validate_pre(spec: FormSpec, fill: FillFile) -> Report:
     """PRE validation of a fill against a spec. Pure apart from reading attachment files."""
-    report = Report("validate")
+    report = Report("validate", accepted=spec.accept_warnings)
     if spec.form != fill.form:
         report.add("error", "E_FORM_MISMATCH", "form")
         return report

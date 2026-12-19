@@ -314,7 +314,7 @@ def _stage(
     template_pages: int,
 ) -> Report:
     """Save the temp pair, POST it, and (for --flatten) bake and POST again."""
-    report = Report("build")
+    report = Report("build", accepted=spec.accept_warnings)
     records = append_attachments(doc, fill.attachment_paths())
     with owner_only():
         doc.save(p.tmp, garbage=0)
@@ -347,7 +347,7 @@ def build(
 ) -> BuildResult:
     """spec.md E.build; see the module docstring for the sequence."""
     _refuse_alias(spec, fill, out_path, render_dir)
-    report = Report("build")
+    report = Report("build", accepted=spec.accept_warnings)
     result = BuildResult(out_path, sidecar_path(out_path), report, False, 0, None)
     report.extend(preflight(spec, strict=strict))
     report.extend(validate_pre(spec, fill))
