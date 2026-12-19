@@ -3,8 +3,7 @@
 Tests for telemetry/otel/analytics/cost.py — cost analysis engine.
 """
 
-import unittest
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from telemetry.otel.analytics.cost import (
     get_all_costs,
@@ -31,7 +30,7 @@ from tests.telemetry_tests.analytics_cost_helpers import (
 # ---------------------------------------------------------------------------
 
 
-class TestGetAllCosts(unittest.TestCase):
+class TestGetAllCosts(TestCase):
     def _make_simple_record(
         self,
         session_id: str = "sess-1",
@@ -198,7 +197,7 @@ class TestGetAllCosts(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestGetDailyCosts(unittest.TestCase):
+class TestGetDailyCosts(TestCase):
     @mock.patch("telemetry.otel.analytics.cost.OTLPReader")
     def test_basic_daily_aggregation(self, mock_reader_cls):
         dt1 = _utc(2026, 7, 1, 10)
@@ -319,7 +318,7 @@ class TestGetDailyCosts(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestGetModelPerformance(unittest.TestCase):
+class TestGetModelPerformance(TestCase):
     @mock.patch("telemetry.otel.analytics.cost.OTLPReader")
     def test_basic_model_performance(self, mock_reader_cls):
         record = _make_events_record(
@@ -512,4 +511,4 @@ class TestGetModelPerformance(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()
