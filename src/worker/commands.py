@@ -15,6 +15,7 @@ from pathlib import Path
 from core.cli_errors import CLIError, ExitCode
 from core.cli_output import OutputWriter, emit_one
 from core.date_utils import iso_now, now_utc, parse_iso_utc, parse_window
+from worker import queue_maintenance as qm
 from worker import queue_ops as q
 from worker._helpers import (
     DATE_FORMAT_YMD,
@@ -203,7 +204,7 @@ class RequeueErrorsCommand:
         paths: list[Path] = []
         for p, _ in items:
             try:
-                new_path = q.requeue_error(
+                new_path = qm.requeue_error(
                     p,
                     delay_sec=delay,
                     root=q.QUEUE_ROOT,
@@ -270,7 +271,7 @@ class RetryCommand:
         if not p or p.parent.name != "error":
             raise CLIError(f"Job {jid!r} not found in error/", code=ExitCode.NOT_FOUND)
 
-        np = q.requeue_error(
+        np = qm.requeue_error(
             p,
             delay_sec=int(getattr(args, "delay", 0) or 0),
             root=q.QUEUE_ROOT,
@@ -303,9 +304,9 @@ class PurgeCommand:
             folders = [f for f in folders if f != QWEN_RESPONSES_FOLDER]
             res[QWEN_RESPONSES_FOLDER] = _purge_qwen_responses(secs, dry_run=dry_run)
         if folders or not res:
-            # q.purge treats an empty list as done,error, so it runs only
+            # qm.purge treats an empty list as done,error, so it runs only
             # when a queue folder was named (or nothing at all was).
-            res = {**q.purge(secs, root=q.QUEUE_ROOT, folders=folders, dry_run=dry_run), **res}
+            res = {**qm.purge(secs, root=q.QUEUE_ROOT, folders=folders, dry_run=dry_run), **res}
         emit_one(res)
         return 0
 

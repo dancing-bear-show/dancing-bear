@@ -8,7 +8,7 @@ description: >
   queue is NOT replaced. worker/handlers.py's REGISTRY is already the seam for
   a new job type — a qwen handler registered there inherits priority ordering,
   not_before scheduling, attempts/backoff, the deferred-/terminal- outcome
-  protocol (worker/job_runtime.py), max_inflight clamping, stale-job reaping,
+  protocol (worker/job_processing.py), max_inflight clamping, stale-job reaping,
   and the whole `worker list/status/show/retry/purge` CLI for free. A message
   broker (beanstalkd et al.) was considered and rejected: it adds a third
   daemon, a dependency against a dependency-light repo, a rewrite of
@@ -28,7 +28,7 @@ description: >
   draft established, against the source:
 
     - reap_stale_processing_jobs measures age from `processing_started_at`
-      (queue_ops.py `_reap_resolve_start_time`), fixed at claim time — so a
+      (queue_maintenance.py `_reap_resolve_start_time`), fixed at claim time — so a
       heartbeat field COULD fix the reaper, and that was this workflow's
       original premise.
     - But `_reap_one_job` returns None when `effective_timeout <= 0`, and the
@@ -36,8 +36,8 @@ description: >
       `--job-timeout` at all. Under the installed configuration the reaper
       therefore never fires: the premise does not reproduce.
     - The real ceiling is job_runtime.py's `_join_with_timeout`, an in-process
-      thread join on `_effective_job_timeout` that NO heartbeat write can
-      extend, plus the per-job `timeout_sec` that job_runtime injects into the
+      thread join on `effective_job_timeout` that NO heartbeat write can
+      extend, plus the per-job `timeout_sec` that job_processing injects into the
       handler's own payload as `timeout`.
 
   So the survey stage records BOTH paths and the design stage must state which
@@ -437,7 +437,7 @@ stages:
            (bool, object) return contract, how REGISTRY is populated, and how
            ShellJobProcessor wraps SafeProcessor. Note the nosec comment
            convention on subprocess calls.
-        2. src/worker/job_runtime.py — the outcome dispatch in _handle_outcome.
+        2. src/worker/job_processing.py — the outcome dispatch in _handle_outcome.
            Record verbatim how a result string prefixed "deferred-" and
            "terminal-" is treated differently from a plain failure, and where
            attempts/max_attempts are read. This is the retry protocol the new
@@ -451,8 +451,9 @@ stages:
            `effective_timeout <= 0` branch and say what value makes it fire).
         3b. THE SECOND TIMEOUT PATH — do not skip this; the workflow's
            original premise was wrong because it did. Read
-           src/worker/job_runtime.py: `_effective_job_timeout`,
-           `_join_with_timeout`, `DaemonRunner._process_batch`, and the place
+           src/worker/queue_maintenance.py: `effective_job_timeout`;
+           src/worker/job_runtime.py: `DaemonRunner._join_with_timeout` and
+           `DaemonRunner._process_batch`; and src/worker/job_processing.py,
            where `timeout_sec` is injected into the job payload as `timeout`.
            This is an in-process thread deadline that no heartbeat write can
            extend. Record it as a separate mechanism from the reaper.
@@ -757,7 +758,7 @@ stages:
              plainly that a heartbeat field CANNOT fix this — the deadline is
              computed in the daemon thread, not from the job file — and
              specify what would: a larger per-job timeout_sec for this job
-             type, or a change to how `_effective_job_timeout` is derived.
+             type, or a change to how `effective_job_timeout` is derived.
              Do not specify a heartbeat field for this case; it would be
              decoration.
 
@@ -863,7 +864,7 @@ stages:
            - On acquiring within the ceiling: proceed normally.
            - On timing out: return "deferred-qwen-busy" so the job goes back
              to pending without consuming an attempt (survey's retry_protocol
-             confirms `_handle_outcome` calls `q.retry(...,
+             confirms `_handle_outcome` calls `qt.retry(...,
              count_attempt=False)` for the deferred- prefix), and increment the deferral counter from 5b2 —
              a job that can never win the lock must eventually fail loudly
              rather than cycle forever.
@@ -872,8 +873,8 @@ stages:
       5b2. DEFERRAL BOUND — required by every guard that returns a
          "deferred-" outcome (5b busy, 5c low-memory, 5g low-disk).
 
-         THE PROBLEM, verified in source: job_runtime's `_handle_outcome`
-         routes any "deferred-" prefix to `q.retry(..., count_attempt=False)`,
+         THE PROBLEM, verified in source: job_processing's `_handle_outcome`
+         routes any "deferred-" prefix to `qt.retry(..., count_attempt=False)`,
          which moves the job back to pending/ with `attempts` unchanged,
          inside the same transition. That is deliberate and correct — waiting on a
          transient condition must not burn a job's attempts — but it means
@@ -893,8 +894,8 @@ stages:
          A PAYLOAD FIELD CANNOT CARRY THIS COUNTER, and an earlier draft of
          this design got it wrong in exactly the way it warned against. The
          handler can mutate `job["payload"]` in memory, but nothing writes
-         that back: `_handle_outcome` calls `q.retry(proc_path, ...)`, and
-         `queue_ops.retry` RELOADS the job from disk (via `_owned_record`)
+         that back: `_handle_outcome` calls `qt.retry(proc_path, ...)`, and
+         `queue_transitions.retry` RELOADS the job from disk (via `_owned_record`)
          and writes only status, not_before, updated_at, last_error, the
          claim-token removal, and — unless `count_attempt=False`, as it is
          for a deferral — attempts. The handler's increment is discarded on every single deferral, so a
@@ -1078,7 +1079,7 @@ stages:
              core.paths.output_dir(), outside the checkout, and
              validate-config verifies that. Say so here.
 
-         (3) One persistence path the handler does NOT control: job_runtime's
+         (3) One persistence path the handler does NOT control: job_processing's
              SafeProcessor path writes `envelope.diagnostics["message"]`
              straight into the job record with no masking. A traceback raised
              from inside prompt assembly can therefore carry a fragment of
@@ -1285,10 +1286,10 @@ stages:
           "telemetry": {"endpoint_env_var": "...", "span_name": "...", "attributes": ["..."], "metrics": ["..."], "emits_cost": false, "failure_is_nonfatal": "..."},
           "concurrency": {"lock_path": "...", "primitive": "O_EXCL|flock", "scope": "model call only", "wait_ceiling_sec": N, "on_timeout": "deferred-qwen-busy", "stale_detection": "...", "stale_ceiling_sec": N},
           "memory_guard": {"source": "...", "model_resident_gb": N, "margin_gb": N, "on_insufficient": "deferred-low-memory", "unavailable_fallback": "no-op with warning"},
-          "deferral_bound": {"mechanism": "derived-wallclock|side-channel-file|queue-field", "where_persisted": "<the exact file/field the retry path actually writes>", "verified_against": "<how you proved it survives queue_ops.retry reloading from disk>", "ceiling": N, "ceiling_unit": "count|minutes", "on_exceeded": "terminal-deferral-limit", "reasons_counted_separately": true, "cleanup": "<required for side-channel: when the entry is removed>"},
+          "deferral_bound": {"mechanism": "derived-wallclock|side-channel-file|queue-field", "where_persisted": "<the exact file/field the retry path actually writes>", "verified_against": "<how you proved it survives queue_transitions.retry reloading from disk>", "ceiling": N, "ceiling_unit": "count|minutes", "on_exceeded": "terminal-deferral-limit", "reasons_counted_separately": true, "cleanup": "<required for side-channel: when the entry is removed>"},
           "input_confinement": {"allowlist_dirs": ["..."], "denylist": ["..."], "resolution": "realpath+symlink", "check_before_open": true, "toctou": "closed-via-fd|accepted-with-rationale", "max_file_bytes": N, "on_violation": "terminal-path-not-allowed", "logs_contents": false},
           "patch_caps": {"max_files": N, "max_lines": N, "denied_prefixes": ["..."], "on_breach": "terminal-patch-too-broad", "records_size_always": true},
-          "redaction": {"helper": "core.secrets.mask_text", "applies_to": ["..."], "prompt_never_persisted": true, "contents_reach_disk_only_in": ["the patch artifact", "the masked model response kept on failure: output_dir('qwen')/responses/<job_id>.txt, capped at 256 KiB, file 0600, dir 0700"], "patch_dir_outside_checkout": true, "exception_boundary": "handler catches and returns a masked content-free string; job_runtime's envelope.diagnostics path is NOT masked", "known_limit": "pattern-based; no novel secret formats"},
+          "redaction": {"helper": "core.secrets.mask_text", "applies_to": ["..."], "prompt_never_persisted": true, "contents_reach_disk_only_in": ["the patch artifact", "the masked model response kept on failure: output_dir('qwen')/responses/<job_id>.txt, capped at 256 KiB, file 0600, dir 0700"], "patch_dir_outside_checkout": true, "exception_boundary": "handler catches and returns a masked content-free string; job_processing's envelope.diagnostics path is NOT masked", "known_limit": "pattern-based; no novel secret formats"},
           "disk_guard": {"path": "...", "min_free_gb": N, "on_insufficient": "deferred-low-disk", "unavailable_fallback": "no-op with warning"},
           "admission": {"max_lane_depth": N, "counts": "pending+processing for this type only", "enforced_at": "handler-side|operator-limit|follow-up", "on_exceeded": "terminal-lane-over-capacity" | null, "stops_the_enqueue": false, "other_types_unconstrained": true},
           "model_pinning": {"digest_source": "...", "recorded_at": "install", "on_mismatch": "record and surface, do not fail"},
@@ -1373,7 +1374,8 @@ stages:
                                               business logic, and it must
                                               NEVER apply a patch itself)
         - src/worker/handlers.py             (the REGISTRY line and its import ONLY)
-      Do not touch queue_ops.py, job_runtime.py, anything under tests/, or
+      Do not touch the queue and runtime modules (src/worker/queue_*.py,
+      job_runtime.py, job_processing.py, daemon_support.py), anything under tests/, or
       anything under src/telemetry/ — other stages own those, or they are
       read-only dependencies here. Telemetry is EMITTED by the worker and READ
       by src/telemetry; do not modify the reader to accommodate the writer.
@@ -1501,7 +1503,7 @@ stages:
           echo the contents of a rejected file — the path alone.
         - DEFERRAL BOUND, per contract.json's "deferral_bound", implemented
           with the EXACT mechanism the contract records — not a payload key.
-          A payload mutation does not persist: `q.retry` reloads the job from
+          A payload mutation does not persist: `qt.retry` reloads the job from
           disk and writes only status, not_before, updated_at, last_error,
           the claim-token removal and (when counted) attempts, so an
           in-memory increment is discarded
@@ -1515,7 +1517,7 @@ stages:
           exceptions at the handler boundary and return your own masked,
           content-free failure string. An exception that escapes into
           SafeProcessor's envelope is written to the job record by
-          job_runtime with NO masking, so a traceback raised during prompt
+          job_processing with NO masking, so a traceback raised during prompt
           assembly could carry file content to disk.
         - PATCH CAPS, per contract.json's "patch_caps". Parse the edit
           blocks' target paths yourself and check them against the denied
@@ -1927,11 +1929,11 @@ stages:
           message embeds file content, and assert the handler returns its own
           masked, content-free string rather than letting it propagate. A
           test that only checks the job failed would pass while the content
-          reached the job record through job_runtime's unmasked diagnostics
+          reached the job record through job_processing's unmasked diagnostics
           path.
         - DEFERRAL BOUND — test the PERSISTENCE first, because that is where
           the first design failed. Drive the counter through a REAL retry
-          cycle, not a simulated one: call the actual `queue_ops.retry` with
+          cycle, not a simulated one: call the actual `queue_transitions.retry` with
           `count_attempt=False` against a temp queue root, then read the
           job back off disk and assert the counter is still there. A test
           that keeps the job dict in memory between deferrals passes against
@@ -3630,7 +3632,7 @@ stages:
 
       Do NOT accept "they completed sequentially, with the second job's start
       timestamp at or after the first job's finish" as evidence — that branch
-      was deliberately removed and must not be re-added. queue_ops.py's
+      was deliberately removed and must not be re-added. queue_transitions.py's
       start_processing() records processing_started_at at CLAIM time, before
       the handler ever attempts the concurrency lock, so two jobs claimed in
       the same tick have overlapping-or-ordered timestamps whether or not the

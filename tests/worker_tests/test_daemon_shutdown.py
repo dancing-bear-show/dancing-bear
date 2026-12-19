@@ -25,14 +25,9 @@ from tests.worker_tests.test_daemon_nonblocking import (
     _patch_queue_root,
     _wait_for,
 )
-from worker.queue_ops import (
-    Job,
-    enqueue,
-    requeue_processing,
-)
-from worker.queue_ops import (
-    start_processing as _real_start,
-)
+from worker.queue_ops import Job, enqueue
+from worker.queue_transitions import requeue_processing
+from worker.queue_transitions import start_processing as _real_start
 
 _REASON = "requeued-on-shutdown"
 
@@ -67,7 +62,7 @@ class _ShutdownTestBase(unittest.TestCase, QueueRootIsolationMixin):
         self.gate = threading.Event()
         self.handler = _GatedHandler(self.gate)
         base = _patch_queue_root(self.root)
-        base.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"slow": self.handler}))
+        base.enter_context(patch.dict("worker.job_processing.HANDLERS", {"slow": self.handler}))
         self.addCleanup(base.close)
         self._threads_before = set(threading.enumerate())
         # LIFO: open the gate, then join, then drop the patches.
@@ -202,7 +197,7 @@ class TestStopSignals(_ShutdownTestBase):
         self.addCleanup(repo.stop)
 
     def test_handler_sets_stop_event(self) -> None:
-        from worker.job_runtime import _make_stop_handler
+        from worker.daemon_support import _make_stop_handler
 
         stop = threading.Event()
         _make_stop_handler(stop)(signal.SIGTERM, None)

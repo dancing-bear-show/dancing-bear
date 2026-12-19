@@ -31,7 +31,10 @@ from unittest.mock import patch
 
 from tests.worker_tests.helpers import QueueRootIsolationMixin
 from tests.worker_tests.test_daemon_nonblocking import _make_runner, _patch_queue_root
+from worker import queue_maintenance as qm
 from worker import queue_ops as q
+from worker import queue_publish as qp
+from worker import queue_transitions as qt
 from worker.queue_ops import Job, enqueue
 
 _REAL_START = threading.Thread.start
@@ -48,7 +51,7 @@ def _names(folder: Path) -> list[str]:
 
 def _claim(test: unittest.TestCase, pending: Path, root: Path) -> Path:
     """Claim ``pending`` as a worker would; fail the test if the claim is lost."""
-    result = q.start_processing(pending, root)
+    result = qt.start_processing(pending, root)
     if result is None:
         test.fail(f"could not claim {pending.name}")
     proc, _tok = result
@@ -88,7 +91,7 @@ class _RuntimeTestBase(unittest.TestCase, QueueRootIsolationMixin):
     def _handlers(
         self, mapping: dict[str, Callable[[dict[str, object]], tuple[bool, object]]]
     ) -> None:
-        self.stack.enter_context(patch.dict("worker.job_runtime.HANDLERS", mapping))
+        self.stack.enter_context(patch.dict("worker.job_processing.HANDLERS", mapping))
 
 
 # ---------------------------------------------------------------------------
@@ -124,7 +127,7 @@ class TestOutcomeAfterDrainRequeue(_RuntimeTestBase):
         self.assertEqual(data["payload"], {"k": 1})
         self.assertEqual(data["type"], "slow")
         self.assertEqual(data["attempts"], 2)
-        self.assertEqual(data["last_error"], q.SHUTDOWN_REQUEUE_REASON)
+        self.assertEqual(data["last_error"], qt.SHUTDOWN_REQUEUE_REASON)
         self.assertEqual(_names(self.root / "done"), [])
         self.assertEqual(_names(self.root / "error"), [])
         self.assertEqual(_names(self.root / "processing"), [])
@@ -175,30 +178,33 @@ class TestTransitionsRefuseMissingSource(unittest.TestCase, QueueRootIsolationMi
         self.missing = self.root / "processing" / "m1.json"
 
     def test_retry_of_missing_file_leaves_pending_untouched(self) -> None:
-        with self.assertLogs("worker.queue_ops", "WARNING"):
-            self.assertIsNone(q.retry(self.missing, delay_sec=0, root=self.root))
+        with self.assertLogs("worker.queue_transitions", "WARNING"):
+            self.assertIsNone(qt.retry(self.missing, delay_sec=0, root=self.root))
         self.assertEqual(self.pending.read_bytes(), self.before)
 
     def test_finish_of_missing_file_writes_nothing(self) -> None:
         for success in (True, False):
-            with self.subTest(success=success), self.assertLogs("worker.queue_ops", "WARNING"):
-                self.assertIsNone(q.finish(self.missing, success, root=self.root))
+            with (
+                self.subTest(success=success),
+                self.assertLogs("worker.queue_transitions", "WARNING"),
+            ):
+                self.assertIsNone(qt.finish(self.missing, success, root=self.root))
         self.assertEqual(_names(self.root / "done"), [])
         self.assertEqual(_names(self.root / "error"), [])
 
     def test_wrong_claim_token_is_refused(self) -> None:
         proc = _claim(self, self.pending, self.root)
         before = proc.read_bytes()
-        with self.assertLogs("worker.queue_ops", "WARNING"):
-            self.assertIsNone(q.finish(proc, True, root=self.root, claim_token="not-mine"))  # nosec B106 - claim token, not a secret
+        with self.assertLogs("worker.queue_transitions", "WARNING"):
+            self.assertIsNone(qt.finish(proc, True, root=self.root, claim_token="not-mine"))  # nosec B106 - claim token, not a secret
         self.assertEqual(proc.read_bytes(), before)
         self.assertEqual(_names(self.root / "done"), [])
 
     def test_matching_claim_token_transitions(self) -> None:
         proc = _claim(self, self.pending, self.root)
-        token = q.claim_token(proc)
+        token = qt.claim_token(proc)
         self.assertTrue(token)
-        new = q.retry(proc, delay_sec=0, root=self.root, claim_token=token)
+        new = qt.retry(proc, delay_sec=0, root=self.root, claim_token=token)
         self.assertEqual(new, self.pending)
         data = _read(self.pending)
         self.assertEqual(
@@ -223,7 +229,7 @@ class TestPublishWithoutHardLinks(unittest.TestCase, QueueRootIsolationMixin):
         )
         self.dest = paths["pending"] / "p1.json"
         self.rival = json.dumps({"id": "p1", "payload": {"theirs": True}})
-        link = patch("worker.queue_ops.os.link", side_effect=OSError(errno.EPERM, "no links"))
+        link = patch("worker.queue_publish.os.link", side_effect=OSError(errno.EPERM, "no links"))
         link.start()
         self.addCleanup(link.stop)
 
@@ -234,8 +240,8 @@ class TestPublishWithoutHardLinks(unittest.TestCase, QueueRootIsolationMixin):
         # Create the rival BEFORE _publish_no_clobber is called so it is already
         # present when dest.exists() runs — this is the case _copy_exclusive detects.
         self.dest.write_text(self.rival, encoding="utf-8")
-        with self.assertLogs("worker.queue_ops", "WARNING"):
-            self.assertFalse(q._publish_no_clobber(self.staged, self.dest))
+        with self.assertLogs("worker.queue_publish", "WARNING"):
+            self.assertFalse(qp._publish_no_clobber(self.staged, self.dest))
         self.assertEqual(self.dest.read_text(encoding="utf-8"), self.rival)
         self.assertTrue(self.staged.exists(), "staged job lost")
         self.assertEqual(_read(self.staged)["payload"], {"mine": True})
@@ -248,20 +254,20 @@ class TestPublishWithoutHardLinks(unittest.TestCase, QueueRootIsolationMixin):
         # We cannot trivially patch Path.replace with a simple function; instead
         # verify the outcome directly: after _copy_exclusive, dest holds OUR bytes
         # (the tmp file), not an empty placeholder.
-        q._copy_exclusive(self.staged, self.dest)
+        qp._copy_exclusive(self.staged, self.dest)
         data = _read(self.dest)
         self.assertEqual(
             data["payload"], {"mine": True}, "dest must hold our fully-written content"
         )
 
     def test_publishes_when_dest_is_free(self) -> None:
-        self.assertTrue(q._publish_no_clobber(self.staged, self.dest))
+        self.assertTrue(qp._publish_no_clobber(self.staged, self.dest))
         self.assertEqual(_read(self.dest)["payload"], {"mine": True})
         self.assertFalse(self.staged.exists())
 
     def test_missing_staged_file_returns_false(self) -> None:
         self.staged.unlink()
-        self.assertFalse(q._publish_no_clobber(self.staged, self.dest))
+        self.assertFalse(qp._publish_no_clobber(self.staged, self.dest))
         self.assertFalse(self.dest.exists())
 
 
@@ -297,7 +303,9 @@ class TestRunOnceRecoversStagedRequeues(_RuntimeTestBase):
         staged.write_text(json.dumps({"id": "s2", "status": "processing"}), encoding="utf-8")
         result: list[list[str]] = []
         with q._transition_lock(self.root):
-            t = threading.Thread(target=lambda: result.append(q.recover_staged_requeues(self.root)))
+            t = threading.Thread(
+                target=lambda: result.append(qt.recover_staged_requeues(self.root))
+            )
             t.start()
             t.join(timeout=0.3)
             self.assertTrue(t.is_alive(), "recovery ran while a transition held the lock")
@@ -418,8 +426,8 @@ class TestStartProcessingHoldsLock(unittest.TestCase, QueueRootIsolationMixin):
                     lock_was_held_at_write.append(True)
             return real_atomic_write(path, data)
 
-        with patch("worker.queue_ops.atomic_write_json", side_effect=_spy_write):
-            result = q.start_processing(self.pending, self.root)
+        with patch("worker.queue_transitions.atomic_write_json", side_effect=_spy_write):
+            result = qt.start_processing(self.pending, self.root)
 
         self.assertIsNotNone(result)
         self.assertEqual(
@@ -430,7 +438,7 @@ class TestStartProcessingHoldsLock(unittest.TestCase, QueueRootIsolationMixin):
         """After start_processing returns, the processing/ record has
         processing_started_at set, so the reaper never sees an initialisation
         window where the start time is absent."""
-        result = q.start_processing(self.pending, self.root)
+        result = qt.start_processing(self.pending, self.root)
         self.assertIsNotNone(result)
         assert result is not None  # nosec B101 - narrows Optional for type checker
         proc, _tok = result
@@ -459,7 +467,9 @@ class TestCopyExclusiveTempPublish(unittest.TestCase, QueueRootIsolationMixin):
         self.staged.write_text(json.dumps(self.payload), encoding="utf-8")
         self.dest = paths["pending"] / "ce1.json"
         # Disable the os.link fast path so _copy_exclusive is exercised.
-        link_patch = patch("worker.queue_ops.os.link", side_effect=OSError(errno.EPERM, "no links"))
+        link_patch = patch(
+            "worker.queue_publish.os.link", side_effect=OSError(errno.EPERM, "no links")
+        )
         link_patch.start()
         self.addCleanup(link_patch.stop)
 
@@ -476,8 +486,8 @@ class TestCopyExclusiveTempPublish(unittest.TestCase, QueueRootIsolationMixin):
             visible = self.dest.exists()
             visible_during_write.append(visible)
 
-        with patch("worker.queue_ops.os.fsync", side_effect=_spy_fsync):
-            q._copy_exclusive(self.staged, self.dest)
+        with patch("worker.queue_publish.os.fsync", side_effect=_spy_fsync):
+            qp._copy_exclusive(self.staged, self.dest)
 
         self.assertEqual(visible_during_write, [False], "dest was visible before the atomic rename")
         # After the call, dest is fully written.
@@ -488,7 +498,7 @@ class TestCopyExclusiveTempPublish(unittest.TestCase, QueueRootIsolationMixin):
         """If dest was created concurrently, _copy_exclusive raises FileExistsError."""
         self.dest.write_text(json.dumps({"id": "ce1", "other": True}), encoding="utf-8")
         with self.assertRaises(FileExistsError):
-            q._copy_exclusive(self.staged, self.dest)
+            qp._copy_exclusive(self.staged, self.dest)
         # dest must still hold the rival content.
         self.assertTrue(_read(self.dest)["other"])
 
@@ -503,9 +513,9 @@ class TestCopyExclusiveTempPublish(unittest.TestCase, QueueRootIsolationMixin):
 
         pending_dir = self.dest.parent
         before = set(pending_dir.iterdir()) if pending_dir.exists() else set()
-        with patch("worker.queue_ops.os.fdopen", side_effect=_exploding_fdopen):
+        with patch("worker.queue_publish.os.fdopen", side_effect=_exploding_fdopen):
             with self.assertRaises(IOError):
-                q._copy_exclusive(self.staged, self.dest)
+                qp._copy_exclusive(self.staged, self.dest)
         after = set(pending_dir.iterdir()) if pending_dir.exists() else set()
         leftover = after - before
         self.assertEqual(leftover, set(), f"temp file(s) left behind: {leftover}")
@@ -531,7 +541,9 @@ class TestCopyExclusiveNoEmptyPlaceholder(unittest.TestCase, QueueRootIsolationM
         self.staged.write_text(json.dumps(self.payload), encoding="utf-8")
         self.dest = paths["pending"] / "ph1.json"
         # Disable os.link so the no-hardlink fallback is exercised.
-        link_patch = patch("worker.queue_ops.os.link", side_effect=OSError(errno.EPERM, "no links"))
+        link_patch = patch(
+            "worker.queue_publish.os.link", side_effect=OSError(errno.EPERM, "no links")
+        )
         link_patch.start()
         self.addCleanup(link_patch.stop)
 
@@ -557,7 +569,7 @@ class TestCopyExclusiveNoEmptyPlaceholder(unittest.TestCase, QueueRootIsolationM
             real_replace(self_path, target)
 
         with patch.object(Path, "replace", _spy_replace):
-            q._copy_exclusive(self.staged, self.dest)
+            qp._copy_exclusive(self.staged, self.dest)
 
         # If any True appears, an empty placeholder was visible at replace time.
         self.assertNotIn(
@@ -579,7 +591,7 @@ class TestCopyExclusiveNoEmptyPlaceholder(unittest.TestCase, QueueRootIsolationM
         rival = {"id": "ph1", "payload": {"rival": True}}
         self.dest.write_text(json.dumps(rival), encoding="utf-8")
         with self.assertRaises(FileExistsError):
-            q._copy_exclusive(self.staged, self.dest)
+            qp._copy_exclusive(self.staged, self.dest)
         # dest must still hold the rival's content, untouched.
         self.assertEqual(_read(self.dest)["payload"], {"rival": True})
         # staged file must be intact.
@@ -611,7 +623,7 @@ class TestReaperTokenRevalidation(unittest.TestCase, QueueRootIsolationMixin):
     def _claim_job(self, job_id: str) -> tuple[Path, str]:
         """Enqueue and claim a job; return (proc_path, token)."""
         pending = enqueue(Job(id=job_id, type="t", payload={"k": 1}), root=self.root)
-        result = q.start_processing(pending, self.root)
+        result = qt.start_processing(pending, self.root)
         if result is None:
             self.fail(f"could not claim {job_id}")
         proc, token = result
@@ -627,7 +639,7 @@ class TestReaperTokenRevalidation(unittest.TestCase, QueueRootIsolationMixin):
         data["processing_started_at"] = "2000-01-01T00:00:00Z"
         proc.write_text(json.dumps(data), encoding="utf-8")
 
-        reaped = q.reap_stale_processing_jobs(60, root=self.root)
+        reaped = qm.reap_stale_processing_jobs(60, root=self.root)
 
         self.assertEqual(reaped, ["stale-happy"])
         self.assertFalse(proc.exists(), "processing/ record must be gone after reap")
@@ -656,7 +668,7 @@ class TestReaperTokenRevalidation(unittest.TestCase, QueueRootIsolationMixin):
         # Simulate the job being finished and reclaimed with a new token after
         # the stale check but before _stage_and_requeue takes the lock (every
         # claim holds that lock, so a reclaim cannot land inside it).
-        real_stage_and_requeue = q._stage_and_requeue
+        real_stage_and_requeue = qt._stage_and_requeue
 
         def _reclaim_then_requeue(src: Path, *args: Any, **kwargs: Any) -> Path | None:
             if src.stem == "stale-sad" and src.exists():
@@ -665,8 +677,10 @@ class TestReaperTokenRevalidation(unittest.TestCase, QueueRootIsolationMixin):
                 src.write_text(json.dumps(staged_data), encoding="utf-8")
             return real_stage_and_requeue(src, *args, **kwargs)
 
-        with patch("worker.queue_ops._stage_and_requeue", side_effect=_reclaim_then_requeue):
-            reaped = q.reap_stale_processing_jobs(60, root=self.root)
+        with patch(
+            "worker.queue_transitions._stage_and_requeue", side_effect=_reclaim_then_requeue
+        ):
+            reaped = qm.reap_stale_processing_jobs(60, root=self.root)
 
         # The reaper must NOT report this job as reaped.
         self.assertNotIn("stale-sad", reaped)

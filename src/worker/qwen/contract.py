@@ -129,7 +129,7 @@ class QwenTransientError(Exception):
 
     Deliberately distinct from QwenGuardError: str(exc) here is NOT an outcome
     string. It becomes a plain (unprefixed) failure per contract.retry_map, so
-    job_runtime's normal attempts/backoff loop handles it rather than the
+    job_processing's normal attempts/backoff loop handles it rather than the
     terminal/deferred fast paths.
     """
 
