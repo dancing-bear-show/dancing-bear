@@ -66,7 +66,8 @@ class MenuMixin(OtelSectionsMixin, InsightsMixin):  # pragma: no cover  # fmt: s
     if TYPE_CHECKING:
         # Provided by RefreshMixin; declared under TYPE_CHECKING so it does not
         # shadow the real method in the MRO.
-        def _refresh(self, _sender: object) -> None: ...
+        def _refresh(self, _sender: object) -> None:
+            """Defined by RefreshMixin."""
 
     def _otel_section_specs(self) -> list[tuple[str, object, list]]:
         """Return (config_key, header_item, row_items) for each OTel menu section."""

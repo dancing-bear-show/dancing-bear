@@ -51,9 +51,11 @@ class RefreshMixin:  # pragma: no cover  # fmt: skip
             cfg: dict,
             insights: dict | None = None,
             icon_window_totals: dict | None = None,
-        ) -> None: ...
+        ) -> None:
+            """Defined by MenuMixin."""
 
-        def _rebuild_menu(self, cfg: dict) -> None: ...
+        def _rebuild_menu(self, cfg: dict) -> None:
+            """Defined by MenuMixin."""
 
     def _refresh_once(self, sender: Any) -> None:
         sender.stop()
