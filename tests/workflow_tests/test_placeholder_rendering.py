@@ -82,6 +82,23 @@ class TestResolveParamsVerbatimBraces(unittest.TestCase):
         self.assertEqual(resolve_params("{workspace}/foo", {}), "{workspace}/foo")
 
 
+class TestResolveParamsRejectedPlaceholderForms(unittest.TestCase):
+    """Forms that look like placeholders but must NOT be substituted."""
+
+    def test_resolve_params_declared_key_inside_double_braces_not_substituted(self) -> None:
+        """{{key}} is an escaped brace pair; a declared key must not rewrite it."""
+        self.assertEqual(resolve_params("{{key}}", {"key": "val"}), "{{key}}")
+
+    def test_resolve_params_declared_key_after_dollar_not_substituted(self) -> None:
+        """${key} is shell expansion; a declared key must not rewrite it."""
+        self.assertEqual(resolve_params("${key}", {"key": "val"}), "${key}")
+
+    def test_resolve_params_value_containing_placeholder_not_reexpanded(self) -> None:
+        """A substituted value that contains {other} is not expanded a second time."""
+        result = resolve_params("{a}", {"a": "{b}", "b": "deep"})
+        self.assertEqual(result, "{b}")
+
+
 # ---------------------------------------------------------------------------
 # Compiled descriptions: param substitution in stages
 # ---------------------------------------------------------------------------
