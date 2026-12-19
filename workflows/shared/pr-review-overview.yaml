@@ -505,7 +505,7 @@ stages:
       src/core/copilot_overview.py (entry point parse_overview), with path
       trust rules in overview_paths.py, the body parser in overview_body.py and
       Finding/merge helpers in overview_findings.py, and unit tests in
-      tests/core_tests/test_copilot_overview.py, so the documented rules and
+      tests/core_tests/test_copilot_overview_*.py, so the documented rules and
       the executed ones are the same thing and stay that way.
 
       Everything above this line describes what the CLI does and why, so you
