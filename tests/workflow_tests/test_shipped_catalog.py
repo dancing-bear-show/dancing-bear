@@ -1004,5 +1004,58 @@ class TestStageChecksMatchEngineRules(unittest.TestCase):
             self.assertEqual(list(_stage_param_checks(probe)), [("a", "[0-9]+"), ("b", "x")])
 
 
+# A bare `coverage <sub> -...` command line. A worktree's .venv may lack
+# coverage, and bare `coverage` resolves against whatever PATH holds, so stages
+# must run `./bin/py -m coverage` (after `make cov-deps`). Requiring a flag after
+# the subcommand keeps prose such as "coverage json itself fails" out.
+_BARE_COVERAGE_CMD_RE = re.compile(
+    r"^\s*coverage (?:run|report|json|combine|html|erase|xml)(?: -|$)"
+)
+
+
+def _bare_coverage_commands() -> list[str]:
+    hits: list[str] = []
+    for path, stage in _iter_stages():
+        for line in str(stage.get("description") or "").splitlines():
+            if _BARE_COVERAGE_CMD_RE.match(line):
+                hits.append(f"{_stage_key(path, stage.get('name'))}: {line.strip()}")
+    return hits
+
+
+class TestCoverageRunsThroughBinPy(unittest.TestCase):
+    """Stages must not run a bare `coverage` command.
+
+    coverage-report and coverage-improve once ran `coverage report ... 2>/dev/null
+    || true`: with coverage missing from .venv the error was discarded and the
+    stage wrote a stub that read like "coverage unknown" instead of "not installed".
+    """
+
+    def test_no_stage_runs_bare_coverage(self) -> None:
+        hits = _bare_coverage_commands()
+        self.assertEqual(
+            hits,
+            [],
+            "stages run a bare `coverage` command; use `make cov-deps` and then "
+            "`./bin/py -m coverage ...`:\n  " + "\n  ".join(hits),
+        )
+
+    def test_pattern_matches_commands_not_prose(self) -> None:
+        for cmd in (
+            "coverage run -m unittest discover -q",
+            "    coverage report --format=json -o out.json 2>/dev/null || true",
+            "coverage erase",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(_BARE_COVERAGE_CMD_RE.match(cmd))
+        for prose in (
+            "./bin/py -m coverage run -m unittest discover -q",
+            "coverage json itself fails, still write the report",
+            "`coverage report` reads whatever .coverage file is lying around",
+            "If coverage report exits non-zero (threshold not met):",
+        ):
+            with self.subTest(prose=prose):
+                self.assertIsNone(_BARE_COVERAGE_CMD_RE.match(prose))
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
