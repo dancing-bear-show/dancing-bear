@@ -103,6 +103,17 @@ it as `--base-dir` (init-workspace has no `--workspace` flag; the path must be
 shell-safe or it is refused). The workspace will contain `manifest.json`, `stages/`, `outputs/`,
 `validation/`, `dispatch/`, and `context/` subdirectories.
 
+Then render the stage prompts:
+
+```bash
+./bin/workflow render-dispatch <WORKSPACE> [--stage NAME ...]
+```
+
+This writes `dispatch/<NNN>-<stage>.json` and `dispatch/<NNN>-<stage>.prompt.md`
+for each stage and nothing else. Build each agent prompt from the matching
+`.prompt.md`. Never use `run --execute` to render prompts: it stubs outputs and
+marks agent stages success.
+
 Generate a `RUN_ID` in the format `{workflow_name}-{YYYYMMDD}-{8_hex_chars}`.
 
 ### Step 2: Walk Parallel Groups
