@@ -139,6 +139,20 @@ class IniOperationsTests(_ConfigResolverTestBase):
 
         self.assertTrue(os.path.exists(nested_path))
 
+    def test_write_over_malformed_ini_replaces_contents(self):
+        with open(self.ini_path, "w", encoding="utf-8") as fh:
+            fh.write("not an ini file\n[unterminated\n")
+
+        _write_ini(ProfileSettings(credentials="/path/to/creds.json"))
+
+        result = _read_ini()
+        self.assertEqual(result["mail"]["credentials"], "/path/to/creds.json")
+
+    def test_write_empty_settings_creates_empty_section(self):
+        _write_ini(ProfileSettings())
+
+        self.assertEqual(_read_ini().get("mail"), {})
+
 
 class ResolvePathsTests(_ConfigResolverTestBase):
     def test_arg_credentials_takes_precedence(self):
@@ -234,6 +248,25 @@ class ResolvePathsProfileTests(_ConfigResolverTestBase):
         )
         self.assertEqual(creds, "/default/creds.json")
 
+    def test_unknown_profile_without_ini_uses_defaults(self):
+        creds, token = resolve_paths_profile(
+            arg_credentials=None,
+            arg_token=None,
+            profile="missing",
+        )
+        self.assertTrue(creds.endswith("credentials.json"))
+        self.assertTrue(token.endswith("token.json"))
+
+    def test_unknown_profile_does_not_use_other_profile(self):
+        _write_ini(ProfileSettings(credentials="/other/creds.json", profile="other"))
+        creds, _token = resolve_paths_profile(
+            arg_credentials=None,
+            arg_token=None,
+            profile="missing",
+        )
+        self.assertNotEqual(creds, "/other/creds.json")
+        self.assertTrue(creds.endswith("credentials.json"))
+
 
 class PersistIfProvidedTests(_ConfigResolverTestBase):
     def test_persists_when_provided(self):
@@ -296,6 +329,20 @@ class OutlookSettingsTests(_ConfigResolverTestBase):
     def test_get_outlook_token_path_defaults(self):
         result = get_outlook_token_path()
         self.assertTrue(result.endswith("outlook_token.json"))
+
+    def test_get_outlook_client_id_missing_key_returns_none(self):
+        _write_ini(ProfileSettings(credentials="/path/to/creds.json"))
+        self.assertIsNone(get_outlook_client_id())
+
+    def test_get_outlook_client_id_no_ini_returns_none(self):
+        self.assertIsNone(get_outlook_client_id(profile="work"))
+
+    def test_get_outlook_tenant_missing_key_returns_none(self):
+        _write_ini(ProfileSettings(credentials="/path/to/creds.json"))
+        self.assertIsNone(get_outlook_tenant())
+
+    def test_get_outlook_tenant_no_ini_returns_none(self):
+        self.assertIsNone(get_outlook_tenant(profile="work"))
 
 
 if __name__ == "__main__":

@@ -471,5 +471,49 @@ class TestDistributeFoldersAcrossPages(unittest.TestCase):
         self.assertIn(5, result)
 
 
+class TestLayoutPlanEmptyAndMalformedInputs(unittest.TestCase):
+    """Edge cases: empty layouts and items with missing bundle ids."""
+
+    def test_scaffold_plan_empty_layout_has_no_pins_or_unassigned(self):
+        plan = scaffold_plan(make_layout())
+        self.assertEqual(plan["pins"], [])
+        self.assertEqual(plan["unassigned"], [])
+
+    def test_list_all_apps_empty_layout_returns_empty_list(self):
+        self.assertEqual(list_all_apps(make_layout()), [])
+
+    def test_list_all_apps_skips_missing_app_ids(self):
+        layout = make_layout(
+            dock=["", "com.dock"],
+            pages=[[{"kind": "app", "id": None}, make_folder_item("F", ["", "com.in.folder"])]],
+        )
+        self.assertEqual(list_all_apps(layout), ["com.dock", "com.in.folder"])
+
+    def test_compute_location_map_skips_missing_app_ids(self):
+        layout = make_layout(pages=[[{"kind": "app", "id": None}, {"kind": "app"}]])
+        self.assertEqual(compute_location_map(layout), {})
+
+    def test_compute_folder_page_map_empty_layout_returns_empty_dict(self):
+        self.assertEqual(compute_folder_page_map(make_layout()), {})
+
+    def test_compute_folder_page_map_ignores_root_apps(self):
+        layout = make_layout(pages=[[make_app_item("com.root")]])
+        self.assertEqual(compute_folder_page_map(layout), {})
+
+    def test_compute_root_app_page_map_empty_layout_returns_empty_dict(self):
+        self.assertEqual(compute_root_app_page_map(make_layout()), {})
+
+    def test_rank_unused_candidates_empty_layout_returns_empty_list(self):
+        self.assertEqual(rank_unused_candidates(make_layout()), [])
+
+    def test_auto_folderize_empty_layout_returns_seed_unchanged(self):
+        folders = auto_folderize(make_layout(), seed_folders={"Custom": None})
+        self.assertEqual(folders, {"Custom": []})
+
+    def test_auto_folderize_all_apps_kept_adds_no_folders(self):
+        layout = make_layout(pages=[[make_app_item("com.spotify.music")]])
+        self.assertEqual(auto_folderize(layout, keep=["com.spotify.music"]), {})
+
+
 if __name__ == "__main__":
     unittest.main()

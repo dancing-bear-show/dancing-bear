@@ -611,5 +611,34 @@ class TestFormatBodyParagraphInheritStyle(unittest.TestCase):
             self.assertIsNone(style.url)
 
 
+class TestSadPathMissingTitleShape(unittest.TestCase):
+    """Sad paths: title helpers tolerate slides that have no title placeholder."""
+
+    def setUp(self) -> None:
+        self.generator = SlideGenerator(template_path="/fake/template.pptx")
+
+    def test__set_slide_title_no_title_placeholder_leaves_shapes_untouched(self) -> None:
+        textbox = _make_shape(
+            is_placeholder=False, shape_type=MSO_SHAPE_TYPE.TEXT_BOX, has_text_frame=True
+        )
+        original_paragraph = textbox.text_frame.paragraphs[0]
+        original_text = original_paragraph.text
+        slide = _make_slide(textbox)
+
+        self.generator._set_slide_title(slide, "New Title", MSO_THEME_COLOR.LIGHT_2, subtitle="Sub")
+
+        self.assertEqual(original_paragraph.text, original_text)
+        textbox.text_frame.add_paragraph.assert_not_called()
+
+    def test__populate_title_slide_no_title_shape_still_calls_subtitle_helper(self) -> None:
+        slide = _make_slide()
+        content = SlideContent(title="Deck", bullets=["only line"])
+
+        with patch.object(self.generator, "_populate_title_subtitle") as mock_subtitle:
+            self.generator._populate_title_slide(slide, content, MSO_THEME_COLOR.LIGHT_2)
+
+        mock_subtitle.assert_called_once_with(slide, content, MSO_THEME_COLOR.LIGHT_2)
+
+
 if __name__ == "__main__":
     unittest.main()

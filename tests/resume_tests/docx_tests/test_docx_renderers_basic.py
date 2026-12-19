@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from resume.render_config import HeaderLineConfig
 from resume.schema import Resume
@@ -179,6 +180,25 @@ class TestBulletRenderer(unittest.TestCase):
         bolded = [r.text for r in runs if r.bold]
         self.assertIn("Python", bolded)
 
+    def test_resolve_glyph_non_dict_bullets_falls_back_to_default(self):
+        """A non-dict ``bullets`` value (e.g. ``false``) is ignored."""
+        renderer, _ = self._get_renderer()
+        self.assertEqual(renderer.resolve_glyph({"bullets": False}), "•")
+
+    def test_resolve_glyph_empty_glyph_falls_back_to_page_cfg(self):
+        """An empty section glyph does not win over the page-level glyph."""
+        from resume.docx_bullets import BulletRenderer
+        from tests.resume_tests.fixtures import FakeDocument
+
+        renderer = BulletRenderer(FakeDocument(), {"bullets": {"glyph": "★"}})
+        self.assertEqual(renderer.resolve_glyph({"bullets": {"glyph": ""}}), "★")
+
+    def test_add_bullets_empty_list_emits_no_paragraphs(self):
+        """An empty item list adds nothing to the document."""
+        renderer, doc = self._get_renderer()
+        renderer.add_bullets([])
+        self.assertEqual(len(doc.paragraphs), 0)
+
 
 @mock_docx_modules
 class TestHeaderRenderer(unittest.TestCase):
@@ -304,6 +324,26 @@ class TestHeaderRenderer(unittest.TestCase):
         result = renderer.add_group_title("")
         self.assertIsNone(result)
         self.assertEqual(len(doc.paragraphs), 0)
+
+    def test_add_header_line_empty_content_emits_paragraph_without_runs(self):
+        """Default (empty) config yields one paragraph with no runs."""
+        renderer, doc = self._get_renderer()
+        renderer.add_header_line()
+        self.assertEqual(len(doc.paragraphs), 1)
+        self.assertEqual(doc.paragraphs[0].runs, [])
+
+    def test_add_header_line_invalid_meta_pt_is_ignored(self):
+        """A non-numeric ``meta_pt`` neither raises nor sets a run size."""
+        renderer, doc = self._get_renderer()
+        with patch.object(renderer.styles, "apply_run_size") as mock_size:
+            renderer.add_header_line(
+                HeaderLineConfig(title_text="Engineer", loc_text="Paris"),
+                sec={"meta_pt": "not-a-number"},
+            )
+        texts = [r.text for r in doc.paragraphs[0].runs]
+        self.assertIn("Paris", texts)
+        loc_run = next(r for r in doc.paragraphs[0].runs if r.text == "Paris")
+        mock_size.assert_called_once_with(loc_run, None)
 
 
 @mock_docx_modules
@@ -712,6 +752,41 @@ class TestSectionRenderers(unittest.TestCase):
         self.assertNotIn("List Bullet", styles)
         texts = ["".join(r.text for r in p.runs) for p in doc.paragraphs]
         self.assertTrue(any(t.startswith("• ") for t in texts), texts)
+
+    def test_interests_renderer_empty_list_returns_nothing(self):
+        """No interests renders no lines and no paragraphs."""
+        from resume.docx_sections_simple import InterestsSectionRenderer
+
+        renderer, doc = make_fake_renderer(InterestsSectionRenderer)
+        self.assertEqual(renderer.render(Resume.from_dict({"interests": []})), [])
+        self.assertEqual(len(doc.paragraphs), 0)
+
+    def test_certifications_renderer_unnamed_entry_is_skipped(self):
+        """An entry with a year but no name field renders nothing."""
+        from resume.docx_sections_simple import CertificationsSectionRenderer
+
+        renderer, doc = make_fake_renderer(CertificationsSectionRenderer)
+        result = renderer.render(Resume.from_dict({"certifications": [{"year": "2020"}]}))
+        self.assertEqual(result, [])
+        self.assertEqual(len(doc.paragraphs), 0)
+
+    def test_coursework_renderer_unnamed_entry_is_skipped(self):
+        """A coursework entry with only a description renders nothing."""
+        from resume.docx_sections_simple import CourseworkSectionRenderer
+
+        renderer, doc = make_fake_renderer(CourseworkSectionRenderer)
+        result = renderer.render(Resume.from_dict({"coursework": [{"desc": "Orphan"}]}))
+        self.assertEqual(result, [])
+        self.assertEqual(len(doc.paragraphs), 0)
+
+    def test_languages_renderer_unnamed_entry_is_skipped(self):
+        """A language entry with only a level renders nothing."""
+        from resume.docx_sections_simple import LanguagesSectionRenderer
+
+        renderer, doc = make_fake_renderer(LanguagesSectionRenderer)
+        result = renderer.render(Resume.from_dict({"languages": [{"level": "Native"}]}))
+        self.assertEqual(result, [])
+        self.assertEqual(len(doc.paragraphs), 0)
 
 
 if __name__ == "__main__":
