@@ -457,6 +457,17 @@ class TestClassifyAuthor(unittest.TestCase):
         self.assertEqual(classify_author(None), "human")
         self.assertEqual(classify_author("some-app[bot]"), "bot")
 
+    def test_classify_author_unknown_typename_is_human_even_with_bot_login(self):
+        self.assertEqual(classify_author("some-app[bot]", typename="Mannequin"), "human")
+
+    def test_classify_author_typename_wins_over_conflicting_user_type(self):
+        self.assertEqual(classify_author("x", typename="User", user_type="Bot"), "human")
+        self.assertEqual(classify_author("x", typename="Bot", user_type="User"), "bot")
+
+    def test_classify_author_empty_typed_fields_fall_back_to_login(self):
+        self.assertEqual(classify_author("github-actions", typename="", user_type=""), "bot")
+        self.assertEqual(classify_author("", typename="", user_type=""), "human")
+
     def test_fetch_classifies_github_code_quality_threads_as_bot(self):
         comments = [
             comment_node(0, login="github-code-quality", typename="Bot"),
@@ -627,6 +638,31 @@ class TestThreadsDoc(unittest.TestCase):
         self.assertIn("`efgh1234`", text)
         self.assertIn("a.py:4", text)
         self.assertIn("review-body", text)
+
+    def test_render_summary_empty_doc_has_zero_counts_and_no_rows(self):
+        text = render_summary({"pr_number": 5, "repo": "o/r", "counts": {}, "threads": []})
+        self.assertIn("total 0 · unresolved 0", text)
+        self.assertNotIn("TRUNCATED", text)
+        self.assertNotIn("- `", text)
+
+    def test_render_summary_truncated_flag_and_threadless_row(self):
+        doc = {
+            "pr_number": 5,
+            "repo": "o/r",
+            "truncated": True,
+            "counts": {"total": 1},
+            "threads": [
+                {
+                    "source": "issue-comment",
+                    "author_kind": "human",
+                    "is_outdated": True,
+                    "opening_body": "a   b\n c",
+                }
+            ],
+        }
+        text = render_summary(doc)
+        self.assertIn("TRUNCATED", text)
+        self.assertIn("- `-` human issue-comment,outdated (PR) — a b c", text)
 
 
 # ---------------------------------------------------------------------------

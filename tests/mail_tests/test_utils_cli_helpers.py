@@ -144,6 +144,24 @@ class TestGmailProviderFromArgs(unittest.TestCase):
         gmail_provider_from_args(_make_args())
         mock_instance.authenticate.assert_not_called()
 
+    @patch("mail.utils.cli_helpers.persist_if_provided")
+    @patch("mail.utils.cli_helpers.resolve_paths_profile", return_value=("/c.json", "/t.json"))
+    @patch("mail.utils.cli_helpers.GmailProvider")
+    def test_gmail_provider_from_args_missing_attributes_default_to_none(
+        self, mock_provider_cls, mock_resolve, mock_persist
+    ):
+        from mail.utils.cli_helpers import gmail_provider_from_args
+
+        gmail_provider_from_args(object())  # type: ignore[arg-type]
+
+        mock_resolve.assert_called_once_with(arg_credentials=None, arg_token=None, profile=None)
+        mock_persist.assert_called_once_with(arg_credentials=None, arg_token=None, profile=None)
+        mock_provider_cls.assert_called_once_with(
+            credentials_path="/c.json",
+            token_path="/t.json",  # nosec B106 - test fixture path, not a real credential
+            cache_dir=None,
+        )
+
 
 class TestWithGmailClientDecorator(unittest.TestCase):
     """Tests for the with_gmail_client decorator."""
@@ -181,6 +199,38 @@ class TestWithGmailClientDecorator(unittest.TestCase):
         result = handler(_make_args())
         self.assertEqual(len(called), 1)
         self.assertEqual(result, 42)
+
+    @patch("mail.utils.cli_helpers.gmail_provider_from_args")
+    def test_with_gmail_client_unsettable_args_still_runs_handler(self, mock_from_args):
+        from mail.utils.cli_helpers import with_gmail_client
+
+        mock_client = MagicMock()
+        mock_from_args.return_value = mock_client
+
+        class FrozenArgs:
+            __slots__ = ()
+
+        @with_gmail_client
+        def handler(args):
+            return "ran"
+
+        self.assertEqual(handler(FrozenArgs()), "ran")
+        mock_client.authenticate.assert_called_once_with()
+
+    @patch("mail.utils.cli_helpers.gmail_provider_from_args")
+    def test_with_gmail_client_auth_failure_skips_handler(self, mock_from_args):
+        from mail.utils.cli_helpers import with_gmail_client
+
+        mock_from_args.return_value.authenticate.side_effect = RuntimeError("auth failed")
+        called = []
+
+        @with_gmail_client
+        def handler(args):
+            called.append(True)
+
+        with self.assertRaisesRegex(RuntimeError, "auth failed"):
+            handler(_make_args())
+        self.assertEqual(called, [])
 
 
 class TestGmailClientAuthenticated(unittest.TestCase):
