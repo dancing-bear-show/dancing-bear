@@ -84,7 +84,7 @@ class TestPrSummary(unittest.TestCase):
                 return SimpleNamespace(returncode=0, stdout=details[pr], stderr="")
             return fake(cmd, **kwargs)
 
-        with patch("github_assistant.cli.client", return_value=GhCLI(run_func=routed)):
+        with patch("github_assistant.cli_app.client", return_value=GhCLI(run_func=routed)):
             rc, out, _ = _run_cli(
                 [
                     "pr",

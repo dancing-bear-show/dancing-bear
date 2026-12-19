@@ -14,7 +14,7 @@ from forms.formats import (
     parse_money,
     worst_case,
 )
-from forms.spec import FieldKind, FieldSpec, OptionSpec
+from forms.spec_model import FieldKind, FieldSpec, OptionSpec
 from tests.forms_tests.fixtures import sentinel
 
 

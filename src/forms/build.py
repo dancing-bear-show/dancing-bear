@@ -42,7 +42,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     import pymupdf
 
     from .fillfile import FillFile
-    from .spec import FormSpec
+    from .spec_model import FormSpec
 
 
 @dataclass

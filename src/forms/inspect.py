@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from .spec import FieldSpec, FormSpec, MatchMode, OptionSpec
+from .spec_model import FieldSpec, FormSpec, MatchMode, OptionSpec
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     import pymupdf
