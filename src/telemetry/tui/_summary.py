@@ -7,8 +7,8 @@ from telemetry.models import (
     AgentSummary,
     SessionEvent,
     SessionSummary,
-    ToolStats,
 )
+from telemetry.tool_stats import build_tool_stats
 
 
 @dataclass(frozen=True)
@@ -19,22 +19,6 @@ class SummaryConfig:
     project_path: str | None
     cost_is_estimated: bool
     total_cost_override: float | None = None
-
-
-def _build_tool_stats(tool_events: list[SessionEvent]) -> dict[str, ToolStats]:
-    """Aggregate per-tool call counts, costs, and waste counts."""
-    tool_stats: dict[str, ToolStats] = {}
-    for evt in tool_events:
-        name = evt.tool_name or "unknown"
-        stat = tool_stats.setdefault(name, ToolStats(tool_name=name))
-        stat.count += 1
-        if evt.cost_usd:
-            stat.cost += evt.cost_usd
-        if evt.classification == "avoidable":
-            stat.avoidable_count += 1
-        elif evt.classification == "review":
-            stat.review_count += 1
-    return tool_stats
 
 
 def _latest_model(api_events: list[SessionEvent]) -> str:
@@ -69,7 +53,7 @@ def compute_summary(  # NOSONAR S3776 - flat aggregation; many generator express
     total_cacheable = input_tokens + cache_read
     cache_hit_rate: float | None = cache_read / total_cacheable if total_cacheable > 0 else None
 
-    tool_stats = _build_tool_stats(tool_events)
+    tool_stats = build_tool_stats(tool_events)
 
     total_cost = (
         config.total_cost_override
