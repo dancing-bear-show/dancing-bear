@@ -326,7 +326,7 @@ class SkillsGroupEmptyItemTests(unittest.TestCase):
         import docx
 
         from resume.docx_sections_skills import SkillsSectionRenderer
-        from resume.schema import SkillGroupItem
+        from resume.schema_items import SkillGroupItem
 
         renderer = SkillsSectionRenderer(docx.Document())
         raw = [

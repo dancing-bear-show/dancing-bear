@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import unittest
 
-from resume.schema import ExperienceEntry, Resume
+from resume.schema import Resume
+from resume.schema_items import ExperienceEntry
 from tests.resume_tests.fixtures import make_fake_renderer, mock_docx_modules
 
 

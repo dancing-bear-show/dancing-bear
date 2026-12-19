@@ -36,10 +36,12 @@ from mail.outlook.processors_rules_plan import (
     OutlookRulesPlanProcessor,
     OutlookRulesPlanResult,
 )
-from mail.outlook.processors_rules_write import (
+from mail.outlook.processors_rules_sweep import (
     OutlookRulesDeleteProcessor,
     OutlookRulesDeleteResult,
     OutlookRulesSweepResult,
+)
+from mail.outlook.processors_rules_sync import (
     OutlookRulesSyncProcessor,
     OutlookRulesSyncResult,
 )

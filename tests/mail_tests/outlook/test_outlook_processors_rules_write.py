@@ -1,4 +1,4 @@
-"""Tests for missing branches and lines in processors_rules_write.py.
+"""Tests for missing branches and lines in processors_rules_sync.py and processors_rules_sweep.py.
 
 Targets the following uncovered paths (as of 75.2% baseline):
   lines: 121, 126, 129-132, 153, 163-169, 184-185, 242, 293-294, 303-306,
@@ -32,9 +32,11 @@ from mail.outlook.processors_rules_plan import (
     OutlookRulesPlanProcessor,
     OutlookRulesPlanResult,
 )
-from mail.outlook.processors_rules_write import (
+from mail.outlook.processors_rules_sweep import (
     OutlookRulesSweepProcessor,
     OutlookRulesSweepResult,
+)
+from mail.outlook.processors_rules_sync import (
     OutlookRulesSyncProcessor,
     OutlookRulesSyncResult,
 )

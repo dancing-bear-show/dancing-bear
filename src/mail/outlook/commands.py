@@ -43,9 +43,11 @@ from .processors_rules import (  # noqa: F401 — resolved by name via _PIPELINE
 from .processors_rules_plan import (  # noqa: F401 — resolved by name via _PIPELINES
     OutlookRulesPlanProcessor,
 )
-from .processors_rules_write import (  # noqa: F401 — resolved by name via _PIPELINES
+from .processors_rules_sweep import (  # noqa: F401 — resolved by name via _PIPELINES
     OutlookRulesDeleteProcessor,
     OutlookRulesSweepProcessor,
+)
+from .processors_rules_sync import (  # noqa: F401 — resolved by name via _PIPELINES
     OutlookRulesSyncProcessor,
 )
 from .producers import (  # noqa: F401 — resolved by name via _PIPELINES

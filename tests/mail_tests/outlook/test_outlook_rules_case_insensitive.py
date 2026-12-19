@@ -19,7 +19,9 @@ from mail.outlook.consumers import OutlookRulesPlanPayload, OutlookRulesSyncPayl
 from mail.outlook.processors_rules_helpers import _canon_rule, _create_rule_key
 from mail.outlook.processors_rules_index import _index_live_rules
 from mail.outlook.processors_rules_plan import OutlookRulesPlanProcessor
-from mail.outlook.processors_rules_write import OutlookRulesSyncProcessor
+from mail.outlook.processors_rules_sync import (
+    OutlookRulesSyncProcessor,
+)
 
 _LOAD = "core.yamlio.load_config"
 _NORM = "mail.dsl.normalize_filters_for_outlook"

@@ -44,8 +44,7 @@ class OtelSectionsMixin:
             hdr.title = ""
 
     def _update_otel_sections_a(self, otel_data: OtelDisplayData, s: dict) -> None:
-        # Late import avoids circular: _menubar_app imports this module.
-        from telemetry._menubar_app import _OTEL_WINDOWS
+        from telemetry._menubar_app_state import _OTEL_WINDOWS
 
         if not otel_data.available:
             self._clear_otel_headers()
