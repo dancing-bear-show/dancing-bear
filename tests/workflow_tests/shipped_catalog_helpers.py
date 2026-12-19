@@ -168,15 +168,18 @@ _NEGATIVE_COMMIT_RE = re.compile(r"(never|do not|don't|must not)\s+commit", re.I
 # sample is checked against the param's real rules by compiling with it.
 # test_required_blank_params_have_samples fails on a missing entry AND on a
 # stale one, so this table cannot silently fall out of step with the catalog.
+_CLI_EXPANSION_BUILD = "workflows/code/cli-expansion-build.yaml"
+_SCAFFOLD_IMPL = "workflows/code/scaffold-impl.yaml"
+
 _REQUIRED_PARAM_SAMPLES: dict[tuple[str, str], str] = {
-    ("workflows/code/cli-expansion-build.yaml", "feature"): "gcal-parity",
-    ("workflows/code/cli-expansion-build.yaml", "source_root"): "src/calendars/",
-    ("workflows/code/cli-expansion-build.yaml", "test_path"): "tests/calendars_tests/",
+    (_CLI_EXPANSION_BUILD, "feature"): "gcal-parity",
+    (_CLI_EXPANSION_BUILD, "source_root"): "src/calendars/",
+    (_CLI_EXPANSION_BUILD, "test_path"): "tests/calendars_tests/",
     ("workflows/code/review-fix-threads.yaml", "pr_number"): "391",
     ("workflows/code/optimize-code.yaml", "domain_slug"): "src-mail",
-    ("workflows/code/scaffold-impl.yaml", "task"): "add a widget module",
-    ("workflows/code/scaffold-impl.yaml", "source_root"): "src/widget",
-    ("workflows/code/scaffold-impl.yaml", "test_path"): "tests/widget_tests",
+    (_SCAFFOLD_IMPL, "task"): "add a widget module",
+    (_SCAFFOLD_IMPL, "source_root"): "src/widget",
+    (_SCAFFOLD_IMPL, "test_path"): "tests/widget_tests",
     ("workflows/telemetry/find-session.yaml", "query"): "telemetry chart",
     ("workflows/workflow-dev/adversarial-validation.yaml", "mode"): "code_change",
     ("workflows/workflow-dev/skill-to-workflow.yaml", "skill_name"): "ci-debug",
