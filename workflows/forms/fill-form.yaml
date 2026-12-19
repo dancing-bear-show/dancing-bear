@@ -10,8 +10,8 @@ description: >
 trigger:
   source: manual
   params:
-    fill_file: /path/to/fill.yaml
-    out_pdf: /path/to/out.pdf
+    fill_file: ""         # reviewed fill file (required)
+    out_pdf: ""           # output PDF path (required)
   param_rules:
     fill_file: '[A-Za-z0-9._/+@%=,:~-]+'
     out_pdf: '[A-Za-z0-9._/+@%=,:~-]+'
@@ -21,9 +21,7 @@ stages:
   - name: validate-fill
     kind: gather
     description: >
-      First, if {fill_file} is the unset default /path/to/fill.yaml or {out_pdf}
-      is /path/to/out.pdf, write FAIL and "params not set" to the verdict file
-      and stop. Otherwise this is the pre-build check of the fill file. Run:
+      This is the pre-build check of the fill file. Run:
         ./bin/forms validate {fill_file} --strict --format json
       Write stdout to {workspace}/validation/pre-validate.json. Write
       {workspace}/validation/pre-validate-verdict.txt with a first line of PASS
