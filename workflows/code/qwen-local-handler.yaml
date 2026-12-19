@@ -36,7 +36,7 @@ description: >
       `--job-timeout` at all. Under the installed configuration the reaper
       therefore never fires: the premise does not reproduce.
     - The real ceiling is job_runtime.py's `_join_with_timeout`, an in-process
-      thread join on `_effective_job_timeout` that NO heartbeat write can
+      thread join on `effective_job_timeout` that NO heartbeat write can
       extend, plus the per-job `timeout_sec` that job_processing injects into the
       handler's own payload as `timeout`.
 
@@ -451,8 +451,9 @@ stages:
            `effective_timeout <= 0` branch and say what value makes it fire).
         3b. THE SECOND TIMEOUT PATH — do not skip this; the workflow's
            original premise was wrong because it did. Read
-           src/worker/job_runtime.py: `_effective_job_timeout`,
-           `_join_with_timeout`, `DaemonRunner._process_batch`, and the place
+           src/worker/queue_maintenance.py: `effective_job_timeout`;
+           src/worker/job_runtime.py: `DaemonRunner._join_with_timeout` and
+           `DaemonRunner._process_batch`; and src/worker/job_processing.py,
            where `timeout_sec` is injected into the job payload as `timeout`.
            This is an in-process thread deadline that no heartbeat write can
            extend. Record it as a separate mechanism from the reaper.
@@ -757,7 +758,7 @@ stages:
              plainly that a heartbeat field CANNOT fix this — the deadline is
              computed in the daemon thread, not from the job file — and
              specify what would: a larger per-job timeout_sec for this job
-             type, or a change to how `_effective_job_timeout` is derived.
+             type, or a change to how `effective_job_timeout` is derived.
              Do not specify a heartbeat field for this case; it would be
              decoration.
 
@@ -863,7 +864,7 @@ stages:
            - On acquiring within the ceiling: proceed normally.
            - On timing out: return "deferred-qwen-busy" so the job goes back
              to pending without consuming an attempt (survey's retry_protocol
-             confirms `_handle_outcome` calls `q.retry(...,
+             confirms `_handle_outcome` calls `qt.retry(...,
              count_attempt=False)` for the deferred- prefix), and increment the deferral counter from 5b2 —
              a job that can never win the lock must eventually fail loudly
              rather than cycle forever.
@@ -873,7 +874,7 @@ stages:
          "deferred-" outcome (5b busy, 5c low-memory, 5g low-disk).
 
          THE PROBLEM, verified in source: job_processing's `_handle_outcome`
-         routes any "deferred-" prefix to `q.retry(..., count_attempt=False)`,
+         routes any "deferred-" prefix to `qt.retry(..., count_attempt=False)`,
          which moves the job back to pending/ with `attempts` unchanged,
          inside the same transition. That is deliberate and correct — waiting on a
          transient condition must not burn a job's attempts — but it means
@@ -893,7 +894,7 @@ stages:
          A PAYLOAD FIELD CANNOT CARRY THIS COUNTER, and an earlier draft of
          this design got it wrong in exactly the way it warned against. The
          handler can mutate `job["payload"]` in memory, but nothing writes
-         that back: `_handle_outcome` calls `q.retry(proc_path, ...)`, and
+         that back: `_handle_outcome` calls `qt.retry(proc_path, ...)`, and
          `queue_transitions.retry` RELOADS the job from disk (via `_owned_record`)
          and writes only status, not_before, updated_at, last_error, the
          claim-token removal, and — unless `count_attempt=False`, as it is
@@ -1373,7 +1374,8 @@ stages:
                                               business logic, and it must
                                               NEVER apply a patch itself)
         - src/worker/handlers.py             (the REGISTRY line and its import ONLY)
-      Do not touch queue_ops.py, job_runtime.py, anything under tests/, or
+      Do not touch the queue and runtime modules (src/worker/queue_*.py,
+      job_runtime.py, job_processing.py, daemon_support.py), anything under tests/, or
       anything under src/telemetry/ — other stages own those, or they are
       read-only dependencies here. Telemetry is EMITTED by the worker and READ
       by src/telemetry; do not modify the reader to accommodate the writer.
@@ -1501,7 +1503,7 @@ stages:
           echo the contents of a rejected file — the path alone.
         - DEFERRAL BOUND, per contract.json's "deferral_bound", implemented
           with the EXACT mechanism the contract records — not a payload key.
-          A payload mutation does not persist: `q.retry` reloads the job from
+          A payload mutation does not persist: `qt.retry` reloads the job from
           disk and writes only status, not_before, updated_at, last_error,
           the claim-token removal and (when counted) attempts, so an
           in-memory increment is discarded
