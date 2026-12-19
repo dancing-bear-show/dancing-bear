@@ -16,7 +16,8 @@ from typing import Any
 from .docx_header import DATES_RIGHT_LAYOUT, HeaderRenderer
 from .docx_list_sections import ListSectionRenderer
 from .render_config import HeaderLineConfig, config_flag
-from .schema import ExperienceEntry, PriorityItem, Resume
+from .schema import Resume
+from .schema_items import ExperienceEntry, PriorityItem
 
 _logger = logging.getLogger(__name__)
 

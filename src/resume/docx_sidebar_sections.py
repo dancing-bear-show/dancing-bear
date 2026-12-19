@@ -34,7 +34,9 @@ from .docx_styles import (
     _tight_paragraph,
 )
 from .render_config import CenteredHeaderLineStyle, IndentedRunStyle, config_flag
-from .schema import ExperienceEntry, Presentation, PriorityItem, Project, Resume, _Item
+from .schema import Resume
+from .schema_items import ExperienceEntry, Presentation, PriorityItem, Project
+from .schema_base import _Item
 
 
 def _add_colored_bullet_run(p, bullet_color: str) -> None:

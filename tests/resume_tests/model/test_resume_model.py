@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import unittest
 
-from resume.schema import Education, ExperienceEntry, PriorityItem, Resume
+from resume.schema import Resume
+from resume.schema_items import Education, ExperienceEntry, PriorityItem
 
 
 class TestExperienceEntry(unittest.TestCase):

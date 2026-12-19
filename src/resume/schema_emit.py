@@ -23,7 +23,8 @@ import types
 import typing
 from typing import Any
 
-from .schema import Resume, _Item
+from .schema import Resume
+from .schema_base import _Item
 
 __all__ = ["dataclass_schema", "emit_schema"]
 

@@ -23,7 +23,8 @@ from __future__ import annotations
 import unittest
 from unittest.mock import MagicMock, patch
 
-from resume.schema import ExperienceEntry, Presentation, PriorityItem, Resume
+from resume.schema import Resume
+from resume.schema_items import ExperienceEntry, Presentation, PriorityItem
 from tests.resume_tests.fixtures import (
     make_candidate,
     make_education_entry,
@@ -338,14 +339,14 @@ class TestItemText(unittest.TestCase):
 
     def test_label_keyed_skill_item_renders_prose(self):
         """``{"label", "desc"}`` on a skill item renders its prose, not the joined keys ("labeldesc")."""
-        from resume.schema import SkillGroupItem
+        from resume.schema_items import SkillGroupItem
 
         item = SkillGroupItem.from_dict({"label": "Cloud", "desc": "detail"})
         self.assertEqual(self._fn(item), "Cloud")
 
     def test_title_keyed_skill_item_renders_prose(self):
         """``title`` is the skill item's other alias and resolves the same way."""
-        from resume.schema import SkillGroupItem
+        from resume.schema_items import SkillGroupItem
 
         item = SkillGroupItem.from_dict({"title": "Platform"})
         self.assertEqual(self._fn(item), "Platform")
@@ -357,7 +358,7 @@ class TestItemText(unittest.TestCase):
 
     def test_canonical_name_key_unchanged(self):
         """Regression guard: canonical ``name`` on a skill item is unaffected."""
-        from resume.schema import SkillGroupItem
+        from resume.schema_items import SkillGroupItem
 
         item = SkillGroupItem.from_dict({"name": "Canonical Skill"})
         self.assertEqual(self._fn(item), "Canonical Skill")
@@ -381,7 +382,7 @@ class TestItemText(unittest.TestCase):
 
     def test_canonical_name_preferred_over_label_alias(self):
         """Same precedence guard on the skill item's ``name``/``label`` pair."""
-        from resume.schema import SkillGroupItem
+        from resume.schema_items import SkillGroupItem
 
         item = SkillGroupItem.from_dict({"name": "Canon", "label": "Alias"})
         self.assertEqual(self._fn(item), "Canon")

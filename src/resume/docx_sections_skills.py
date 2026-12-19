@@ -14,7 +14,8 @@ from typing import Any
 from .docx_header import HeaderRenderer
 from .docx_list_sections import ListSectionRenderer, join_name_desc
 from .render_config import config_flag
-from .schema import PriorityItem, Resume, SkillGroup, SkillGroupItem
+from .schema import Resume
+from .schema_items import PriorityItem, SkillGroup, SkillGroupItem
 
 #: Fallback separator printed between a skills/technologies item's name and its
 #: description when a template enables ``show_desc`` without setting

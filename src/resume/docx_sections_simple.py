@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from .docx_links import add_hyperlink, display_url, normalize_link_url
 from .docx_list_sections import ListSectionRenderer
-from .schema import Presentation, PriorityItem, Project, Resume
+from .schema import Resume
+from .schema_items import Presentation, PriorityItem, Project
 
 
 class InterestsSectionRenderer(ListSectionRenderer):

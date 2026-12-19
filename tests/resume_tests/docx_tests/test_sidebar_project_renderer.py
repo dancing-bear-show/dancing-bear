@@ -51,7 +51,7 @@ class TestRenderProjEntryLink(unittest.TestCase):
 
     def test_link_calls_add_hyperlink(self):
         """When ``link`` is set, ``add_hyperlink`` is called with the resolved URL."""
-        from resume.schema import Project
+        from resume.schema_items import Project
 
         cell, _ = _make_cell()
         proj = Project.from_dict({"name": "My Project", "link": "https://github.com/user/repo"})
@@ -73,7 +73,7 @@ class TestRenderProjEntryLink(unittest.TestCase):
 
     def test_no_link_does_not_call_add_hyperlink(self):
         """When ``link`` is absent, ``add_hyperlink`` is never called."""
-        from resume.schema import Project
+        from resume.schema_items import Project
 
         cell, _ = _make_cell()
         proj = Project.from_dict({"name": "No Link Project"})
@@ -85,7 +85,7 @@ class TestRenderProjEntryLink(unittest.TestCase):
 
     def test_empty_link_does_not_call_add_hyperlink(self):
         """An empty link string is treated as absent."""
-        from resume.schema import Project
+        from resume.schema_items import Project
 
         cell, _ = _make_cell()
         proj = Project.from_dict({"name": "Empty Link", "link": ""})
@@ -106,7 +106,7 @@ class TestRenderProjEntryKeywordBolding(unittest.TestCase):
 
     def test_keyword_bolding_called_with_keywords(self):
         """``bold_text_in_paragraph`` is invoked for each bullet when keywords given."""
-        from resume.schema import Project
+        from resume.schema_items import Project
 
         cell, _ = _make_cell()
         proj = Project.from_dict(
@@ -127,7 +127,7 @@ class TestRenderProjEntryKeywordBolding(unittest.TestCase):
 
     def test_no_keywords_still_renders_bullet(self):
         """Without keywords, bold_text_in_paragraph is still called with keywords=None."""
-        from resume.schema import Project
+        from resume.schema_items import Project
 
         cell, _ = _make_cell()
         proj = Project.from_dict(
@@ -156,7 +156,7 @@ class TestRenderProjEntryBulletNormalisation(unittest.TestCase):
 
     def test_normalize_bullet_called_for_each_bullet(self):
         """TextFormatter.normalize_bullet is invoked for each non-empty bullet."""
-        from resume.schema import Project
+        from resume.schema_items import Project
 
         cell, _ = _make_cell()
         proj = Project.from_dict(
@@ -179,7 +179,7 @@ class TestRenderProjEntryBulletNormalisation(unittest.TestCase):
 
     def test_empty_bullet_text_is_skipped(self):
         """Bullets with empty text after normalisation are not rendered."""
-        from resume.schema import Project
+        from resume.schema_items import Project
 
         cell, paras = _make_cell()
         proj = Project.from_dict(

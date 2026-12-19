@@ -66,7 +66,8 @@ from resume.docx_writer import write_resume_docx
 from resume.io_utils import read_yaml_or_json
 from resume.job import build_keyword_spec
 from resume.pipeline import FilterPipeline
-from resume.schema import (
+from resume.schema import Resume
+from resume.schema_items import (
     CertificationItem,
     CourseworkItem,
     Education,
@@ -74,7 +75,6 @@ from resume.schema import (
     NamedLevelItem,
     Presentation,
     PriorityItem,
-    Resume,
     SkillGroup,
     SkillGroupItem,
 )

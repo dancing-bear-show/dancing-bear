@@ -408,7 +408,7 @@ class TestListSectionRenderer(unittest.TestCase):
 
     def test_extract_item_text_named_level_item(self):
         """A NamedLevelItem renders its name and level."""
-        from resume.schema import NamedLevelItem
+        from resume.schema_items import NamedLevelItem
 
         renderer, _ = self._get_renderer()
         item = NamedLevelItem.from_dict({"language": "Spanish", "level": "Fluent"})
@@ -417,7 +417,7 @@ class TestListSectionRenderer(unittest.TestCase):
 
     def test_extract_item_text_certification_item_year(self):
         """A CertificationItem renders its year as the description."""
-        from resume.schema import CertificationItem
+        from resume.schema_items import CertificationItem
 
         renderer, _ = self._get_renderer()
         item = CertificationItem.from_dict({"cert": "AWS SAA", "year": "2021"})
@@ -433,7 +433,7 @@ class TestListSectionRenderer(unittest.TestCase):
         follow-up PR that widens the renderer flips this assertion rather than
         silently regenerating a golden digest.
         """
-        from resume.schema import CertificationItem
+        from resume.schema_items import CertificationItem
 
         renderer, _ = self._get_renderer()
         item = CertificationItem.from_dict({"label": "Internal Cert", "year": "2020"})
@@ -448,7 +448,7 @@ class TestListSectionRenderer(unittest.TestCase):
         accepts ``(name, title, label, text)`` and prefers ``name``. The
         displayed spelling must follow the renderer.
         """
-        from resume.schema import PriorityItem
+        from resume.schema_items import PriorityItem
 
         renderer, _ = self._get_renderer()
         item = PriorityItem.from_dict({"name": "Cycling", "text": "Chess"})
@@ -462,7 +462,7 @@ class TestListSectionRenderer(unittest.TestCase):
         from this renderer's keys. Reading the primary field alone would render
         the item as nothing at all.
         """
-        from resume.schema import PriorityItem
+        from resume.schema_items import PriorityItem
 
         renderer, _ = self._get_renderer()
         item = PriorityItem.from_dict({"line": "Bullet form", "name": "Cycling"})
@@ -471,7 +471,7 @@ class TestListSectionRenderer(unittest.TestCase):
 
     def test_item_name_falls_back_to_primary_field(self):
         """With no competing spelling, the primary field is displayed."""
-        from resume.schema import PriorityItem
+        from resume.schema_items import PriorityItem
 
         renderer, _ = self._get_renderer()
         item = PriorityItem.from_dict({"text": "Chess"})

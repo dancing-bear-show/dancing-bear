@@ -20,13 +20,8 @@ from collections import OrderedDict
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from resume.schema import (
-    ExperienceEntry,
-    PriorityItem,
-    Resume,
-    SkillGroup,
-    SkillGroupItem,
-)
+from resume.schema import Resume
+from resume.schema_items import ExperienceEntry, PriorityItem, SkillGroup, SkillGroupItem
 from tests.resume_tests.fixtures import (
     SAMPLE_CANDIDATE_WITH_GROUPS,
     make_candidate,
