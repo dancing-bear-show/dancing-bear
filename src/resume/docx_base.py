@@ -468,7 +468,7 @@ def create_resume_writer(
     layout_type = layout_cfg.get("type", "standard")
 
     if layout_type == "sidebar":
-        from .docx_sidebar import SidebarResumeWriter
+        from .docx_sidebar_sections import SidebarResumeWriter
 
         return SidebarResumeWriter(data, template)
     from .docx_standard import StandardResumeWriter
