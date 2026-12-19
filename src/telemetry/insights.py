@@ -26,7 +26,7 @@ MISSING_KEY: str = "(none)"
 _WORKTREE_MARKER = "//claude/worktrees/"
 _WORKFLOW_FLAG = "--workflow"
 _WORKFLOW_PROGRAM = "workflow"
-_SEPARATOR_CHARS = frozenset("();<>|&")
+_SEPARATOR_CHARS = frozenset("();<>|&\n")
 # `workflow run` options that consume the next token (see `./bin/workflow run --help`).
 _RUN_VALUE_FLAGS = frozenset({"--workspace", "--params", "--run-id", "--format", "-f"})
 # Top-level `workflow` options that consume the next token (see `./bin/workflow --help`).
@@ -43,9 +43,14 @@ _WRAPPERS: dict[str, tuple[frozenset[str], int]] = {
 }
 _SHELLS = frozenset({"bash", "sh", "zsh"})
 _SHELL_SCRIPT_FLAGS = frozenset({"-c", "-lc", "-ic"})
-# A call plausibly invoking the program: a `workflow` word (bare or `.../workflow`) then `run`.
-_BASH_CALL = re.compile(r"(?:^|[\s;&|(/])workflow(?:\s+-\S+)*\s+run\b")
+# Skill args only: applies when the args cannot be tokenised (unbalanced quote); a
+# `--workflow` flag anywhere then counts as a run with an unknown target. Tokenisable
+# args are judged by `_skill_workflow` alone.
 _SKILL_CALL = re.compile(r"--workflow\b")
+# Bash only: a heredoc opener (`<<EOF`, `<<-'EOF'`), not a here-string (`<<<`).
+_HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_]\w*)\1")
+# Bash text that cannot be tokenised is split into segments at these characters.
+_SEGMENT_BREAKS = re.compile(r"[\n;&|()]+")
 _YAML_SUFFIXES = (".yaml", ".yml")
 
 _KeyedEvents = list[tuple[str, SessionEvent]]
@@ -56,15 +61,6 @@ class _WorkflowRun:
     """A workflow invocation; *target* is None when it does not resolve (e.g. ``$WF``)."""
 
     target: str | None
-
-
-@dataclass(frozen=True)
-class _LabelSource:
-    """Text of a tool_use that can name a workflow, with how to read it."""
-
-    finder: Callable[[list[str]], _WorkflowRun | None]
-    pattern: re.Pattern[str]
-    text: str
 
 
 @dataclass(frozen=True)
@@ -109,9 +105,11 @@ class CompareRow:
 def _split_words(text: str) -> list[str] | None:
     """Return shell-style tokens of *text*, or None when it cannot be tokenised.
 
-    Shell operators (``;``, ``&&``, ``|`` ...) come back as their own tokens.
+    Shell operators (``;``, ``&&``, ``|`` ...) and unquoted newlines come back
+    as their own tokens.
     """
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lexer = shlex.shlex(text, posix=True, punctuation_chars="();<>|&\n")
+    lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     try:
         return list(lexer)
@@ -119,31 +117,48 @@ def _split_words(text: str) -> list[str] | None:
         return None
 
 
-def _positional_workflow(tokens: list[str]) -> _WorkflowRun | None:
-    """Return the run named by a leading positional ``*.yaml`` / ``*.yml`` token, if any."""
+def _resolved(target: str) -> str | None:
+    """Return *target*, or None when it is empty, a flag or a shell expansion (``$X``, backtick)."""
+    if not target or target.startswith("-") or "$" in target or "`" in target:
+        return None
+    return target
+
+
+def _first_positional(args: list[str], value_flags: frozenset[str]) -> str | None:
+    """Return the first non-flag token of *args*, skipping *value_flags* and their values.
+
+    An empty token is not a positional.
+    """
     skip_value = False
-    for tok in tokens:
+    for tok in args:
         if skip_value:
             skip_value = False
-        elif tok in _RUN_VALUE_FLAGS:
+        elif tok in value_flags:
             skip_value = True
         elif tok and not tok.startswith("-"):
-            if not tok.lower().endswith(_YAML_SUFFIXES):
-                return None
-            return _WorkflowRun(None if "$" in tok else tok)
+            return tok
     return None
+
+
+def _positional_workflow(tokens: list[str]) -> _WorkflowRun | None:
+    """Return the run named by a leading positional ``*.yaml`` / ``*.yml`` token, if any."""
+    tok = _first_positional(tokens, _RUN_VALUE_FLAGS)
+    if tok is None or not tok.lower().endswith(_YAML_SUFFIXES):
+        return None
+    return _WorkflowRun(_resolved(tok))
 
 
 def _skill_workflow(tokens: list[str]) -> _WorkflowRun | None:
     """Return the run named by Skill args: ``--workflow X``, ``--workflow=X`` or a positional yaml.
 
-    A ``--workflow`` flag with no value is a run with an unknown target.
+    A ``--workflow`` flag whose value is missing, another flag or an expansion
+    is a run with an unknown target.
     """
     for i, tok in enumerate(tokens):
         if tok == _WORKFLOW_FLAG:
-            return _WorkflowRun(tokens[i + 1] if i + 1 < len(tokens) else None)
+            return _WorkflowRun(_resolved(tokens[i + 1]) if i + 1 < len(tokens) else None)
         if tok.startswith(_WORKFLOW_FLAG + "="):
-            return _WorkflowRun(tok.split("=", 1)[1] or None)
+            return _WorkflowRun(_resolved(tok.split("=", 1)[1]))
     return _positional_workflow(tokens)
 
 
@@ -188,19 +203,9 @@ def _skip_options(args: list[str], value_flags: frozenset[str], positionals: int
 
 
 def _run_target(args: list[str]) -> str | None:
-    """Return the first positional of ``workflow run`` args, skipping flags and their values.
-
-    An empty token is not a positional; a shell variable is an unknown target (None).
-    """
-    skip_value = False
-    for tok in args:
-        if skip_value:
-            skip_value = False
-        elif tok in _RUN_VALUE_FLAGS:
-            skip_value = True
-        elif tok and not tok.startswith("-"):
-            return None if "$" in tok else tok
-    return None
+    """Return the first positional of ``workflow run`` args; an expansion is an unknown target."""
+    tok = _first_positional(args, _RUN_VALUE_FLAGS)
+    return _resolved(tok) if tok else None
 
 
 def _strip_wrapper(cmd: list[str]) -> list[str] | None:
@@ -251,42 +256,109 @@ def _command_workflow(cmd: list[str]) -> _WorkflowRun | None:
     return _WorkflowRun(_run_target(rest[1:])) if rest[:1] == ["run"] else None
 
 
+def _prefer_resolved(runs: list[_WorkflowRun]) -> _WorkflowRun | None:
+    """Return the first run with a resolved target, else the first run, else None."""
+    return next((r for r in runs if r.target), runs[0] if runs else None)
+
+
 def _bash_workflow(tokens: list[str]) -> _WorkflowRun | None:
     """Return the run of a ``<path>/workflow run X`` command in *tokens*, preferring a resolved one.
 
     Only a command word counts: ``echo workflow run foo`` is no run.
     Wrappers (sudo, env, nohup, timeout, time, nice, uv run, bash -c) are skipped.
     """
-    runs = [run for cmd in _simple_commands(tokens) if (run := _command_workflow(cmd))]
-    return next((r for r in runs if r.target), runs[0] if runs else None)
+    return _prefer_resolved(
+        [r for cmd in _simple_commands(tokens) if (r := _command_workflow(cmd))]
+    )
 
 
-def _label_source(evt: SessionEvent) -> _LabelSource | None:
-    """Return the label source for a tool_use that can carry a workflow label."""
-    inp = evt.tool_input or {}
-    if evt.tool_name == "Skill":
-        finder, pattern, text = _skill_workflow, _SKILL_CALL, inp.get("args")
-    elif evt.tool_name == "Bash":
-        finder, pattern, text = _bash_workflow, _BASH_CALL, inp.get("command")
-    else:
-        return None
-    return _LabelSource(finder, pattern, text) if isinstance(text, str) else None
+def _feeds_shell(head: str) -> bool:
+    """True when the command line *head* (before a heredoc) runs a shell reading its stdin."""
+    commands = _simple_commands(_split_words(head) or head.split())
+    words = _command_words(commands[-1]) if commands else []
+    return bool(words) and Path(words[0]).name in _SHELLS and _shell_script(words) is None
+
+
+def _split_heredocs(text: str) -> tuple[str, list[str]]:
+    """Return *text* without heredoc bodies, and the bodies read by a shell as commands.
+
+    A body fed to anything but a shell (``cat <<EOF``) is data and is dropped.
+    """
+    kept: list[str] = []
+    bodies: list[str] = []
+    body: list[str] = []
+    terminator: str | None = None
+    shell_fed = False
+    for line in text.split("\n"):
+        if terminator is None:
+            kept.append(line)
+            opener = _HEREDOC.search(line)
+            if opener:
+                terminator, body = opener.group(2), []
+                shell_fed = _feeds_shell(line[: opener.start()])
+        elif line.strip() == terminator:
+            terminator = None
+            if shell_fed:
+                bodies.append("\n".join(body))
+        else:
+            body.append(line)
+    if terminator is not None and shell_fed:
+        bodies.append("\n".join(body))
+    return "\n".join(kept), bodies
+
+
+def _untokenisable_workflow(text: str) -> _WorkflowRun | None:
+    """Judge Bash *text* that shlex rejects, segment by segment.
+
+    Each segment (split at newlines and shell separators) is parsed as a command:
+    shlex when it tokenises, plain whitespace words when it does not. A segment
+    counts only when ``workflow run`` is its command word, so prose such as
+    ``echo don't workflow run x`` is no run. The target is unknown (None): the
+    text as a whole could not be read.
+    """
+    for segment in _SEGMENT_BREAKS.split(text):
+        if _bash_workflow(_split_words(segment) or segment.split()):
+            return _WorkflowRun(None)
+    return None
+
+
+def _bash_text_workflow(text: str) -> _WorkflowRun | None:
+    """Return the run a Bash command text invokes, including shell-fed heredoc bodies."""
+    script, bodies = _split_heredocs(text)
+    tokens = _split_words(script)
+    own = _bash_workflow(tokens) if tokens is not None else _untokenisable_workflow(script)
+    runs = [own, *(_bash_text_workflow(body) for body in bodies)]
+    return _prefer_resolved([r for r in runs if r])
+
+
+def _skill_text_workflow(text: str) -> _WorkflowRun | None:
+    """Return the run Skill args invoke; untokenisable args fall back to ``_SKILL_CALL``."""
+    tokens = _split_words(text)
+    if tokens is None:
+        return _WorkflowRun(None) if _SKILL_CALL.search(text) else None
+    return _skill_workflow(tokens)
 
 
 def _workflow_run(evt: SessionEvent) -> _WorkflowRun | None:
     """Return the workflow run a tool_use invokes, or None.
 
     Tokenisable text is judged by the token parser alone, so prose that merely
-    mentions ``workflow run`` is no run. Text that cannot be tokenised falls
-    back to the raw-text pattern, as an unknown-target run.
+    mentions ``workflow run`` is no run; text that cannot be tokenised is judged
+    as described in ``_untokenisable_workflow`` (Bash) and ``_SKILL_CALL`` (Skill).
     """
-    source = _label_source(evt)
-    if source is None:
+    inp = evt.tool_input or {}
+    if evt.tool_name == "Skill":
+        text, reader = inp.get("args"), _skill_text_workflow
+    elif evt.tool_name == "Bash":
+        text, reader = inp.get("command"), _bash_text_workflow
+    else:
         return None
-    tokens = _split_words(source.text)
-    if tokens is None:
-        return _WorkflowRun(None) if source.pattern.search(source.text) else None
-    return source.finder(tokens)
+    return reader(text) if isinstance(text, str) else None
+
+
+def _run_label(run: _WorkflowRun) -> str | None:
+    """Return the label of *run*: the stem of its target, or None when unknown."""
+    return (Path(run.target).stem or None) if run.target else None
 
 
 def workflow_name(evt: SessionEvent) -> str | None:
@@ -296,12 +368,7 @@ def workflow_name(evt: SessionEvent) -> str | None:
     commands (``./bin/workflow run X``); the label is ``Path(X).stem``.
     """
     run = _workflow_run(evt)
-    return Path(run.target).stem if run and run.target else None
-
-
-def _is_workflow_call(evt: SessionEvent) -> bool:
-    """True when a tool_use invokes a workflow, whether or not its target resolves."""
-    return _workflow_run(evt) is not None
+    return _run_label(run) if run else None
 
 
 def repo_key(project_path: str) -> str:
@@ -333,7 +400,9 @@ def _keys_by_workflow(session: BilledSession, since: datetime) -> _KeyedEvents:
     active = MISSING_KEY
     labels: dict[int, str] = {}
     for e in session.events:
-        active = workflow_name(e) or (MISSING_KEY if _is_workflow_call(e) else active)
+        run = _workflow_run(e)
+        if run is not None:
+            active = _run_label(run) or MISSING_KEY
         labels[id(e)] = active
     return [(labels.get(id(e), MISSING_KEY), e) for e in _window_tools(session, since)]
 

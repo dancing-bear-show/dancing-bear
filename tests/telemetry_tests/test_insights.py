@@ -371,6 +371,86 @@ class TestWorkflowName(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(self._bash_label(command))
 
+    def test_untokenisable_prose_with_apostrophe_keeps_label(self):
+        for command in (
+            "echo don't workflow run x",
+            "cat <<'EOF'\ndon't forget: workflow run x is slow\nEOF",
+            "bash -c 'echo hi' <<EOF\ndon't workflow run x\nEOF",
+            "echo it's; echo workflow run x",
+        ):
+            with self.subTest(command=command):
+                rows = self._labels_after(command)
+                self.assertEqual(rows["alpha"].calls, 2)
+                self.assertNotIn(MISSING_KEY, rows)
+
+    def test_untokenisable_command_word_run_resets_label(self):
+        for command in (
+            './bin/workflow run "x',
+            "echo it's; ./bin/workflow run x.yaml",
+            "bash <<EOF\necho don't\n./bin/workflow run a.yaml\nEOF",
+        ):
+            with self.subTest(command=command):
+                rows = self._labels_after(command)
+                self.assertEqual(rows["alpha"].calls, 1)
+                self.assertEqual(rows[MISSING_KEY].calls, 1)
+
+    def test_shell_fed_heredoc_body_is_parsed_as_commands(self):
+        for command in (
+            "bash <<EOF\n./bin/workflow run workflows/a.yaml\nEOF",
+            "cd /r && sh <<-'EOF'\n\t./bin/workflow run workflows/a.yaml\n\tEOF",
+            "sudo zsh <<EOF\necho hi\n./bin/workflow run workflows/a.yaml\nEOF\necho done",
+            "bash <<EOF\n./bin/workflow run workflows/a.yaml",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self._bash_label(command), "a")
+
+    def test_data_heredoc_and_here_string_are_not_commands(self):
+        for command in (
+            "cat <<EOF\n./bin/workflow run workflows/a.yaml\nEOF",
+            "bash <<<'./bin/workflow run workflows/a.yaml'",
+            "bash -c 'echo hi' <<EOF\n./bin/workflow run workflows/a.yaml\nEOF",
+            "<<EOF\n./bin/workflow run workflows/a.yaml\nEOF",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self._bash_label(command))
+
+    def test_skill_workflow_value_that_is_a_flag_resets_label(self):
+        for args in ("--workflow --execute", "--workflow=--execute", "--workflow $WF"):
+            with self.subTest(args=args):
+                self.assertIsNone(self._skill_label(args))
+                rows = self._labels_after(args, tool="Skill", key="args")
+                self.assertEqual(rows["alpha"].calls, 1)
+                self.assertEqual(rows[MISSING_KEY].calls, 1)
+
+    def test_backtick_target_is_unknown(self):
+        for command in ("workflow run `ls`", "workflow run x`ls`.yaml", "workflow run $(ls)"):
+            with self.subTest(command=command):
+                self.assertIsNone(self._bash_label(command))
+                rows = self._labels_after(command)
+                self.assertEqual(rows[MISSING_KEY].calls, 1)
+        self.assertIsNone(self._skill_label("`ls`.yaml"))
+
+    def test_skill_positional_extension_and_value_flags(self):
+        for args in (
+            "workflows/foo.YML",
+            "workflows/foo.YAML --execute",
+            "--run-id r1 workflows/foo.yaml",
+            "--workspace /tmp/w workflows/foo.yaml",
+            "-f json workflows/foo.yaml",
+            "'workflows/my foo.yaml' --execute",
+        ):
+            with self.subTest(args=args):
+                expected = "my foo" if "my foo" in args else "foo"
+                self.assertEqual(self._skill_label(args), expected)
+
+    def test_bash_target_with_spaces_and_uppercase_suffix(self):
+        self.assertEqual(self._bash_label("workflow run 'workflows/my foo.YML'"), "my foo")
+        self.assertEqual(self._bash_label("workflow run --run-id r1 -f json x.yaml"), "x")
+
+    def test_unquoted_newline_separates_commands(self):
+        self.assertEqual(self._bash_label("echo hi\n./bin/workflow run x.yaml"), "x")
+        self.assertIsNone(self._bash_label('echo "a\n./bin/workflow run x.yaml"'))
+
     def test_leading_and_trailing_operators_do_not_hide_the_command(self):
         self.assertEqual(self._bash_label("; workflow run x.yaml;"), "x")
         self.assertEqual(self._bash_label("echo hi;; workflow run x.yaml"), "x")
