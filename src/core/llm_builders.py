@@ -114,14 +114,26 @@ def _build_familiar_extended_builder(
     return builder
 
 
-def _build_policies_builder(policies_fallback: str | None) -> Callable[[], str]:
-    """Create policies builder for a domain module."""
-    llm_dir = Path(".llm")
+def _package_dir(package: str) -> Path:
+    """Locate a package directory without importing it (cwd-independent)."""
+    import importlib.util
+
+    try:
+        spec = importlib.util.find_spec(package)
+    except (ImportError, ValueError):
+        spec = None
+    locations = list(spec.submodule_search_locations or []) if spec else []
+    if locations:
+        return Path(locations[0])
+    return Path(__file__).resolve().parents[1] / package
+
+
+def _build_policies_builder(package: str, policies_fallback: str | None) -> Callable[[], str]:
+    """Create policies builder: the package's own .llm file, then fallback, then default."""
 
     def builder() -> str:
-        return (
-            _read_text(llm_dir / "PR_POLICIES.yaml") or policies_fallback or _DEFAULT_POLICIES_YAML
-        )
+        policies_path = _package_dir(package) / ".llm" / DEFAULT_POLICIES_FILENAME
+        return _read_text(policies_path) or policies_fallback or _DEFAULT_POLICIES_YAML
 
     return builder
 
@@ -176,7 +188,9 @@ def make_domain_llm_module(
     extended_builder = _build_familiar_extended_builder(
         config.app_id, config.familiar_extended_steps, compact_builder
     )
-    policies_builder = _build_policies_builder(config.policies_fallback)
+    policies_builder = _build_policies_builder(
+        config.agentic_module.split(".")[0], config.policies_fallback
+    )
 
     return LlmConfig(
         prog=config.prog or f"llm-{config.app_id}",
