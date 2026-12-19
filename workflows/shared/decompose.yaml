@@ -10,9 +10,14 @@
 #
 # Caller must set trigger.params (fragments share the caller's param namespace;
 # include.params is NOT substituted, so every caller declares all three):
-#   decompose_base              — git ref the branch is measured against, e.g. "main"
+#   decompose_base              — fallback git ref the branch is measured against, e.g. "main";
+#                                 used only when {workspace}/outputs/branch.json has no baseline_head
 #   decompose_source_threshold  — line limit for files under src/, e.g. "500"
 #   decompose_test_threshold    — line limit for files under tests/, e.g. "700"
+#
+# Base: "baseline_head" from {workspace}/outputs/branch.json when the run recorded one
+# (so a run started from a stacked branch is not charged for its parent's files), else
+# {decompose_base}. oversized.json reports the ref used ("base") and why ("base_source").
 #
 # Intent: keep implementation workflows from landing "monster files". Only files
 # the branch CREATED or GREW past their threshold are split; a file that was
@@ -31,7 +36,10 @@ description: >
   focused modules with every call site updated directly (no re-export facades).
   The suite is run once after all splits.
 
-  Params: {decompose_base}, {decompose_source_threshold}, {decompose_test_threshold}.
+  The base is baseline_head from {workspace}/outputs/branch.json when recorded,
+  else {decompose_base}.
+
+  Params: {decompose_base} (fallback base), {decompose_source_threshold}, {decompose_test_threshold}.
 
 stages:
 
@@ -45,11 +53,13 @@ stages:
     depends_on: []      # overridden by include.depends_on
     reads_from: []      # overridden by include.reads_from
     description: >
-      Find files this branch created or grew past a size threshold. Run from
+      Find files this branch created or grew past a size threshold, measured
+      against baseline_head from {workspace}/outputs/branch.json when that file
+      records one, else {decompose_base}. Run from
       the repo root:
 
         mkdir -p {workspace}/analysis
-        ./bin/py -I workflows/shared/scripts/oversized_files.py "{decompose_base}" "{decompose_source_threshold}" "{decompose_test_threshold}" > {workspace}/analysis/oversized.json
+        ./bin/py -I workflows/shared/scripts/oversized_files.py "{decompose_base}" "{decompose_source_threshold}" "{decompose_test_threshold}" "{workspace}/outputs/branch.json" > {workspace}/analysis/oversized.json
 
       The script unions committed (BASE...HEAD), uncommitted and untracked
       changes, keeps existing *.py under src/ and tests/, and classifies each
@@ -128,7 +138,7 @@ stages:
           assertions); a test edit is only a patch-target or import update.
 
       After all splits, re-run
-        ./bin/py -I workflows/shared/scripts/oversized_files.py "{decompose_base}" "{decompose_source_threshold}" "{decompose_test_threshold}"
+        ./bin/py -I workflows/shared/scripts/oversized_files.py "{decompose_base}" "{decompose_source_threshold}" "{decompose_test_threshold}" "{workspace}/outputs/branch.json"
       and confirm every non-deferred candidate no longer appears in
       split_candidates.
 
