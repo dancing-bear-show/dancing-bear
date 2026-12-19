@@ -14,8 +14,8 @@ One-Page Render (compact)
 - `python -m resume render --data out/<prefix>/data.json --template config/template.onepage.yaml --profile <prefix> --structure-from out/<prefix>/structure.json --out out/<prefix>/resume.onepage.docx`
 
 Alignment + Tailored Render (example)
-- Align: `python -m resume align --data out/brian_sherwin/data.json --job config/job.rbc.yaml --out out/brian_sherwin/alignment.rbc.json --tailored out/brian_sherwin/tailored.rbc.json --profile brian_sherwin`
-- Render with filters: `python -m resume render --data out/brian_sherwin/data.json --template config/template.onepage.yaml --profile brian_sherwin --structure-from out/brian_sherwin/structure.json --filter-skills-alignment out/brian_sherwin/alignment.rbc.json --filter-exp-alignment out/brian_sherwin/alignment.rbc.json --min-priority 0.9 --out out/brian_sherwin/resume.rbc.onepage.docx`
+- Align: `python -m resume align --data out/example_user/data.json --job config/job.rbc.yaml --out out/example_user/alignment.rbc.json --tailored out/example_user/tailored.rbc.json --profile example_user`
+- Render with filters: `python -m resume render --data out/example_user/data.json --template config/template.onepage.yaml --profile example_user --structure-from out/example_user/structure.json --filter-skills-alignment out/example_user/alignment.rbc.json --filter-exp-alignment out/example_user/alignment.rbc.json --min-priority 0.9 --out out/example_user/resume.rbc.onepage.docx`
 
 Experience Export
 - `python -m resume experience export --data out/<prefix>/data.json --out config/experience.<prefix>.yaml --max-bullets 8 --profile <prefix>`

@@ -69,7 +69,7 @@ class TestComputeWindowOpenEndedRecurring(unittest.TestCase):
 
     def test_saturday_series_starting_monday_window_contains_a_saturday(self):
         ev = {
-            "subject": "Blas - BJJ",
+            "subject": "Riley - BJJ",
             "repeat": "weekly",
             "byday": ["SA"],
             "start_time": "10:00",
