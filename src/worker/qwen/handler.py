@@ -242,7 +242,7 @@ def _job_identity(job: dict[str, object], payload: dict[str, object]) -> JobIden
     )
 
 
-def handle_qwen_patch(job: dict[str, object]) -> tuple[bool, object]:  # noqa - registered in handlers.REGISTRY
+def handle_qwen_patch(job: dict[str, object]) -> tuple[bool, object]:
     """qwen_patch handler.
 
     job is the full job record; job["payload"] carries files, instruction,
