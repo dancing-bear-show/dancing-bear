@@ -14,7 +14,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import MagicMock, patch
 
-from mail.outlook import processors_rules_plan, processors_rules_write
+from mail.outlook import processors_rules_plan, processors_rules_sync
 from mail.outlook.consumers import OutlookRulesPlanPayload, OutlookRulesSyncPayload
 from mail.outlook.processors_rules_helpers import (
     _criteria_key,
@@ -22,7 +22,9 @@ from mail.outlook.processors_rules_helpers import (
 )
 from mail.outlook.processors_rules_index import _build_reconcile_index
 from mail.outlook.processors_rules_plan import OutlookRulesPlanProcessor
-from mail.outlook.processors_rules_write import OutlookRulesSyncProcessor
+from mail.outlook.processors_rules_sync import (
+    OutlookRulesSyncProcessor,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1550,7 +1552,7 @@ class TestSharedReconcileIndex(unittest.TestCase):
 
     def test_plan_and_sync_use_the_same_builder(self):
         self.assertIs(processors_rules_plan._build_reconcile_index, _build_reconcile_index)
-        self.assertIs(processors_rules_write._build_reconcile_index, _build_reconcile_index)
+        self.assertIs(processors_rules_sync._build_reconcile_index, _build_reconcile_index)
         self.assertFalse(hasattr(OutlookRulesPlanProcessor, "_build_reconcile_index"))
         self.assertFalse(hasattr(OutlookRulesSyncProcessor, "_build_reconcile_index"))
 

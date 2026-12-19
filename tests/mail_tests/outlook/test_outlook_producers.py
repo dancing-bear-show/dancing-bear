@@ -19,9 +19,11 @@ from mail.outlook.processors_rules import (
     OutlookRulesListResult,
 )
 from mail.outlook.processors_rules_plan import OutlookRulesPlanResult
-from mail.outlook.processors_rules_write import (
+from mail.outlook.processors_rules_sweep import (
     OutlookRulesDeleteResult,
     OutlookRulesSweepResult,
+)
+from mail.outlook.processors_rules_sync import (
     OutlookRulesSyncResult,
 )
 from mail.outlook.producers import (
