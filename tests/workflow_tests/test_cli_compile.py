@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from core.cli_errors import CLIError
 from tests.workflow_tests.helpers.factories import make_cli_args as _make_args
 from tests.workflow_tests.helpers.factories import write_yaml as _write_yaml
 from workflow.cli_compile import (
@@ -851,6 +852,36 @@ class TestManifestHonoursParamOverrides(unittest.TestCase):
 
     def test_exactly_one_branch_runs_under_override(self):
         self.assertEqual(len(self._running(["mode=slow"])), 1)
+
+
+class TestWhenPatternRejection(unittest.TestCase):
+    """_WHEN_PATTERN gates compile: unsupported `when` forms are rejected."""
+
+    def _payload(self, when_line: str) -> dict:
+        yaml_text = _CONDITIONAL_YAML.replace(
+            '    when: \'"{mode}" does not contain "fast"\'\n', when_line
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = Path(tmp_dir) / "wf.yaml"
+            path.write_text(yaml_text)
+            return _build_compile_payload(str(path))
+
+    def test_when_pattern_unsupported_operator_fails_compile(self):
+        with self.assertRaisesRegex(
+            CLIError, r"Compile error: Stage 'slow-path': unsupported 'when' expression"
+        ):
+            self._payload('    when: \'"{mode}" equals "fast"\'\n')
+
+    def test_when_pattern_unquoted_expression_fails_compile(self):
+        with self.assertRaisesRegex(CLIError, "unsupported 'when' expression"):
+            self._payload("    when: mode == fast\n")
+
+    def test_when_pattern_supported_form_compiles(self):
+        # Positive control: the rejection above comes from the pattern, not the fixture.
+        payload = self._payload('    when: \'"{mode}" does not contain "fast"\'\n')
+        self.assertEqual(
+            {r["stage"] for r in payload["resolutions"]}, {"always", "fast-path", "slow-path"}
+        )
 
 
 if __name__ == "__main__":
