@@ -51,6 +51,8 @@
 #     -> integration-review         (execute: findings only, never edits code)
 #     -> fix-integration            (owns every integration fix)
 #     -> [s-simplify]               (simplify fragment)
+#     -> [dc-*]                     (decompose fragment: dc-find-oversized -> dc-decompose;
+#                                    splits files this run created or grew past 500/700 lines)
 #     -> green-suite                (ruff autofix, then make test; fixes new failures, max 2
 #                                    cycles; FAILS if still red - before any coverage work)
 #     -> write-changed-files        (context/changed-files.json: the scope contract)
@@ -105,7 +107,7 @@
 #  - CLAIMED SET (one definition, embedded verbatim in checkpoint-commit,
 #    commit-review-fixes and verify): the union of files_touched/files_written of
 #    the three manifests, fixes-applied.json, validation/simplify-files.json,
-#    validation/green-suite.json, outputs/coverage/files-touched.json,
+#    validation/decompose-files.json, validation/green-suite.json, outputs/coverage/files-touched.json,
 #    review-fixes.json and validation/fixes-verified.json; plus every path in
 #    design.json core_files, cli_files, test_files and shared_files and each
 #    migrations call-site entry (":line" stripped). It is built from stage
@@ -204,6 +206,10 @@ trigger:
     pr_number: ""          # unused in local mode; declared so the swarm's shell text is rule-validated
     run_qlty: "true"       # set "false" to skip qlty in verify (CI-only environments)
     test_cmd: "make test"  # consumed by the batch-fix-verify and simplify fragments
+    # Consumed by the decompose fragment (dc-*); fragments share this namespace.
+    decompose_base: "main"             # git ref the branch is measured against
+    decompose_source_threshold: "500"  # lines: src/ files created or grown past this are split
+    decompose_test_threshold: "700"    # lines: tests/ files created or grown past this are split
     reference_repo: ""     # OPTIONAL absolute path of a sibling repo; read-only prior-art reference
     # Declared here, not under include.params: fragments share the parent's
     # param namespace and include.params is not wired to substitution.
@@ -233,6 +239,9 @@ trigger:
     pr_number: '([0-9]{1,7})?'
     run_qlty: 'true|false'
     test_cmd: 'make test'
+    decompose_base: '[A-Za-z0-9][A-Za-z0-9._/-]*'
+    decompose_source_threshold: '[1-9][0-9]{2,4}'
+    decompose_test_threshold: '[1-9][0-9]{2,4}'
     reference_repo: '((?!.*\.\.)/[A-Za-z0-9_./@+~-]+)?'
 
 workspace_dir: "{work_dir}/cli-expansion-build"
@@ -254,6 +263,14 @@ include:
     depends_on: [fix-integration]
     reads_from: [design, implement-core, implement-cli, implement-tests, fix-integration, refresh-concerns]
 
+  # Decompose pass: split files this branch created or grew past the line
+  # thresholds, no re-export facades (preexisting monsters are only reported).
+  # Injects: dc-find-oversized -> dc-decompose
+  - path: workflows/shared/decompose.yaml
+    prefix: dc
+    depends_on: [s-simplify]
+    reads_from: [s-simplify, fix-integration, design, prepare-branch, refresh-concerns]
+
   # Coverage gate on exactly the changed files (scope contract:
   # context/changed-files.json from write-changed-files). The fragment reads
   # outputs/branch.json (baseline_head, baseline_failing_tests) and
@@ -263,7 +280,7 @@ include:
   - path: workflows/shared/expand-coverage.yaml
     prefix: cov
     depends_on: [write-changed-files]
-    reads_from: [write-changed-files, design, fix-integration, s-simplify, prepare-branch, refresh-concerns]
+    reads_from: [write-changed-files, design, fix-integration, s-simplify, dc-decompose, prepare-branch, refresh-concerns]
 
   # Local adversarial review of the committed branch. local="true" skips the
   # fragment's human-gate and post-comments stages (their `when` is
@@ -1475,7 +1492,7 @@ stages:
       - outputs/fixes-applied.json
 
   # ===========================================================================
-  # S9: [s-simplify] runs here; then green-suite, the first full-suite run (with a repair loop)
+  # S9: [s-simplify] and [dc-decompose] run here; then green-suite, the first full-suite run (with a repair loop)
   # ===========================================================================
 
   # The three implementation stages are forbidden from running the suite, and
@@ -1489,8 +1506,8 @@ stages:
   # raw gh named in a prohibition, not an invocation
   - name: green-suite
     kind: execute
-    depends_on: [s-simplify]
-    reads_from: [s-simplify, fix-integration, prepare-branch, design, refresh-concerns]
+    depends_on: [dc-decompose]
+    reads_from: [dc-decompose, s-simplify, fix-integration, prepare-branch, design, refresh-concerns]
     description: >
       Run the whole suite once, fix every NEW failure, and prove the suite is
       green BEFORE any coverage work. This stage owns the first full-suite run.
@@ -1625,7 +1642,7 @@ stages:
   - name: write-changed-files
     kind: gather
     depends_on: [green-suite]
-    reads_from: [green-suite, s-simplify, fix-integration]
+    reads_from: [green-suite, s-simplify, dc-decompose, fix-integration]
     description: >
       Record exactly which files this run changed. The coverage fragment
       reads {workspace}/context/changed-files.json and treats its "files"
@@ -1690,7 +1707,7 @@ stages:
   - name: checkpoint-commit
     kind: execute
     depends_on: [cov-coverage-gate]
-    reads_from: [prepare-branch, design, implement-core, implement-cli, implement-tests, fix-integration, s-simplify, green-suite, write-changed-files, cov-expand-coverage-files, cov-coverage-gate]
+    reads_from: [prepare-branch, design, implement-core, implement-cli, implement-tests, fix-integration, s-simplify, dc-decompose, green-suite, write-changed-files, cov-expand-coverage-files, cov-coverage-gate]
     description: >
       Commit the work locally so the code-review swarm has a diff to read.
       In local mode the swarm reviews merge-base(origin/main)..HEAD, which
@@ -1716,6 +1733,7 @@ stages:
           cli-manifest.json and tests-manifest.json;
         - files_touched from {workspace}/outputs/fixes-applied.json;
         - files_touched from {workspace}/validation/simplify-files.json;
+        - files_touched from {workspace}/validation/decompose-files.json;
         - files_touched from {workspace}/validation/green-suite.json;
         - files_touched from {workspace}/outputs/coverage/files-touched.json;
         - files_touched from {workspace}/outputs/review-fixes.json and
@@ -1929,7 +1947,7 @@ stages:
   - name: commit-review-fixes
     kind: execute
     depends_on: [fix-verify-fixes]
-    reads_from: [prepare-branch, design, fix-review-findings, fix-verify-fixes, checkpoint-commit, fix-integration, green-suite, s-simplify]
+    reads_from: [prepare-branch, design, fix-review-findings, fix-verify-fixes, checkpoint-commit, fix-integration, green-suite, s-simplify, dc-decompose]
     description: >
       Commit the review fixes locally as a second commit. This stage and
       checkpoint-commit are the ONLY stages allowed to commit, locally only.
@@ -1974,6 +1992,7 @@ stages:
           cli-manifest.json and tests-manifest.json;
         - files_touched from {workspace}/outputs/fixes-applied.json;
         - files_touched from {workspace}/validation/simplify-files.json;
+        - files_touched from {workspace}/validation/decompose-files.json;
         - files_touched from {workspace}/validation/green-suite.json;
         - files_touched from {workspace}/outputs/coverage/files-touched.json;
         - files_touched from {workspace}/outputs/review-fixes.json and
@@ -2138,7 +2157,7 @@ stages:
   - name: verify
     kind: validate
     depends_on: [re-review-fixes]
-    reads_from: [prepare-branch, load-feature-spec, design, implement-core, implement-cli, implement-tests, integration-review, fix-integration, s-simplify, green-suite, cov-verify-coverage, cov-coverage-gate, checkpoint-commit, review-consolidate, review-fact-check-findings, fix-review-findings, fix-verify-fixes, commit-review-fixes, re-review-fixes]
+    reads_from: [prepare-branch, load-feature-spec, design, implement-core, implement-cli, implement-tests, integration-review, fix-integration, s-simplify, dc-decompose, green-suite, cov-verify-coverage, cov-coverage-gate, checkpoint-commit, review-consolidate, review-fact-check-findings, fix-review-findings, fix-verify-fixes, commit-review-fixes, re-review-fixes]
     # NOTE: the contract lives in validation.criteria; description is a summary.
     # max_revisions is 0 on purpose: with revisions the engine spawns correction
     # agents that edit src/ AFTER the last commit, which this stage's own git-state
@@ -2169,7 +2188,7 @@ stages:
         - "Each new subcommand responds to --help with exit code 0 - run `./bin/<cli> <subcommand> --help` for every subcommand named in cli-manifest.json subcommands_added"
         - "Agentic-schema drift: RUN `./bin/<cli> --agentic --agentic-format json` for each CLI touched and record its exit code. Do not decide from reading the source whether the CLI supports a schema - running it is the test. If it exits 0, every new subcommand MUST appear in the output or this is a critical finding (the schema has drifted from the real CLI). If it exits non-zero, record the exit code and the CLI name as evidence; a conclusion asserted without the command output does not satisfy this criterion"
         - "Git state: `git branch --show-current` is not main and equals branch.json \"branch\"; `git log --oneline <baseline_head>..HEAD` (baseline_head from outputs/branch.json, never a live origin/main) shows the checkpoint commit (and the review-fix commit if one was made), each ending with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`; `git status --porcelain` shows nothing modified or untracked under src/, tests/ or bin/; and nothing was pushed (`git branch -r --contains HEAD` prints nothing)"
-        - "Scope: the committed branch diff, listed with `git diff --no-color --no-ext-diff --name-only --no-renames <baseline_head>..HEAD` (baseline_head from outputs/branch.json; --no-renames so a moved file shows BOTH its old and new path), touches only files in the CLAIMED SET defined here, which is the same definition checkpoint-commit and commit-review-fixes use: CLAIMED SET (canonical text, identical in checkpoint-commit, commit-review-fixes and verify). It is the union of: - files_touched AND files_written from {workspace}/outputs/core-manifest.json, cli-manifest.json and tests-manifest.json; - files_touched from {workspace}/outputs/fixes-applied.json; - files_touched from {workspace}/validation/simplify-files.json; - files_touched from {workspace}/validation/green-suite.json; - files_touched from {workspace}/outputs/coverage/files-touched.json; - files_touched from {workspace}/outputs/review-fixes.json and {workspace}/validation/fixes-verified.json (these exist only after the checkpoint commit; skip a file that does not exist yet); - every path in {workspace}/outputs/design.json core_files, cli_files, test_files and shared_files, and each migrations call_sites_src and call_sites_tests entry. Strip any \":line\" suffix from an entry before using it as a path. The set is built from stage manifests and the design ONLY - never from git status or git diff output, and never from context/changed-files.json (that file is the observed git status itself, so claiming it would make the check pass for every file by definition). An unexpected file under src/, bin/ or tests/ means a stage wrote outside its partition and is a CRITICAL finding"
+        - "Scope: the committed branch diff, listed with `git diff --no-color --no-ext-diff --name-only --no-renames <baseline_head>..HEAD` (baseline_head from outputs/branch.json; --no-renames so a moved file shows BOTH its old and new path), touches only files in the CLAIMED SET defined here, which is the same definition checkpoint-commit and commit-review-fixes use: CLAIMED SET (canonical text, identical in checkpoint-commit, commit-review-fixes and verify). It is the union of: - files_touched AND files_written from {workspace}/outputs/core-manifest.json, cli-manifest.json and tests-manifest.json; - files_touched from {workspace}/outputs/fixes-applied.json; - files_touched from {workspace}/validation/simplify-files.json; - files_touched from {workspace}/validation/decompose-files.json; - files_touched from {workspace}/validation/green-suite.json; - files_touched from {workspace}/outputs/coverage/files-touched.json; - files_touched from {workspace}/outputs/review-fixes.json and {workspace}/validation/fixes-verified.json (these exist only after the checkpoint commit; skip a file that does not exist yet); - every path in {workspace}/outputs/design.json core_files, cli_files, test_files and shared_files, and each migrations call_sites_src and call_sites_tests entry. Strip any \":line\" suffix from an entry before using it as a path. The set is built from stage manifests and the design ONLY - never from git status or git diff output, and never from context/changed-files.json (that file is the observed git status itself, so claiming it would make the check pass for every file by definition). An unexpected file under src/, bin/ or tests/ means a stage wrote outside its partition and is a CRITICAL finding"
         - "Coverage gate: read {workspace}/outputs/coverage/coverage-gate.json and {workspace}/outputs/coverage/coverage-verified.json; \"passed\" and all_targets_met must be true, tests_ok true and \"unmeasured\" empty. Files listed in \"excluded_by_config\" are reported as info, not failures. Any shortfall, new failing test or unmeasured changed file is a CRITICAL finding, listed with its percentage and policy"
         - "No credential, token, absolute home-directory path or real personal data appears in any new file. Grep `git diff --no-color --no-ext-diff <baseline_head>..HEAD` with one case-sensitive alternation covering all of: sk-, ghp_, gho_, AKIA, eyJ (JWT header), and the absolute home prefixes /Users/ AND /home/ - macOS uses the former and Linux CI runners the latter, so checking only one silently passes half the cases. Also flag any occurrence of the literal expanded value of $HOME, any `@s.whatsapp.net` or `@g.us` JID, any phone-number-like run of 10 or more digits (optionally with a leading +), and any real profile name from ~/.config/credentials.ini (read the section names, never the values). Report each hit as critical"
         - "Write findings to {workspace}/validation/verify-findings.json as [{\"id\":\"V-001\",\"status\":\"pass\"|\"fail\",\"claim\":\"...\",\"severity\":\"critical\"|\"minor\"|\"info\",\"source\":\"<command run>\",\"fix\":\"...\"}], and record each command's actual exit code in the source field"

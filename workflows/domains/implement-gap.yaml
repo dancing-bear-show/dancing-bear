@@ -3,7 +3,8 @@
 # Data flow:
 #   load-sketch → survey-prior-art → design → critique-design (human gate)
 #     → implement-core / implement-cli / implement-tests   (parallel, disjoint files)
-#   → integration-review → fix-integration → verify → human-gate
+#   → integration-review → fix-integration → [dc-find-oversized → dc-decompose]
+#   → verify → human-gate
 #
 # Consumes: {sketches_file} from a domain-recommender run, selected by {gap_id}.
 #   That file has MORE THAN ONE top-level array ("sketches" and
@@ -54,8 +55,25 @@ trigger:
     gap_id: ""            # which sketch to implement, e.g. "mail-scan-receipts"
     manual_spec: ""       # fallback: free-text description when no sketches_file exists
     run_qlty: "true"      # set "false" to skip qlty in verify (CI-only environments)
+    # --- consumed by the decompose fragment (dc-*; fragments share this namespace) ---
+    decompose_base: "main"             # git ref the branch is measured against
+    decompose_source_threshold: "500"  # lines: src/ files created or grown past this are split
+    decompose_test_threshold: "700"    # lines: tests/ files created or grown past this are split
+  param_rules:
+    decompose_base: '[A-Za-z0-9][A-Za-z0-9._/-]*'
+    decompose_source_threshold: '[1-9][0-9]{2,4}'
+    decompose_test_threshold: '[1-9][0-9]{2,4}'
 
 workspace_dir: "{work_dir}/implement-gap"
+
+include:
+  # Decompose pass: split files this branch created or grew past the line
+  # thresholds, no re-export facades (preexisting monsters are only reported).
+  # Injects: dc-find-oversized -> dc-decompose
+  - path: workflows/shared/decompose.yaml
+    prefix: dc
+    depends_on: [fix-integration]
+    reads_from: [fix-integration, design, implement-core, implement-cli, implement-tests]
 
 stages:
 
@@ -776,8 +794,8 @@ stages:
 
   - name: verify
     kind: validate
-    depends_on: [fix-integration]
-    reads_from: [design, implement-core, implement-cli, implement-tests, fix-integration]
+    depends_on: [dc-decompose]
+    reads_from: [design, implement-core, implement-cli, implement-tests, fix-integration, dc-decompose]
     # NOTE: the contract lives in validation.criteria; description is a summary.
     description: >
       Run the repo's real verification commands against the implemented change.
@@ -801,7 +819,7 @@ stages:
         - "Each new or modified CLI responds to --help with exit code 0 — run `./bin/<cli> --help` for every CLI touched"
         - "Each new subcommand responds to --help with exit code 0 — run `./bin/<cli> <subcommand> --help`"
         - "Agentic-schema drift: RUN `./bin/<cli> --agentic --agentic-format json` for each CLI touched and record its exit code. Do not decide from reading the source whether the CLI 'supports' a schema — running it is the test. If it exits 0, the new subcommand MUST appear in the output or this is a critical finding (the schema has drifted from the real CLI). If it exits non-zero, record the exit code and the CLI name as evidence that the CLI has no agentic schema; a conclusion asserted without the command output does not satisfy this criterion"
-        - "`git status --porcelain` shows only files claimed by the three manifests, design.json shared_files, or the migrations' call-site lists. Ignore paths under out/ and the workflow's own workspace — those are run artifacts, not source changes. Compare against the pre-run state where known: an unexpected modified file under src/, bin/, or tests/ means a stage wrote outside its partition and is a critical finding"
+        - "`git status --porcelain` shows only files claimed by the three manifests, design.json shared_files, the migrations' call-site lists, or validation/decompose-files.json files_touched (files split out of oversized ones, plus the deleted originals). Ignore paths under out/ and the workflow's own workspace — those are run artifacts, not source changes. Compare against the pre-run state where known: an unexpected modified file under src/, bin/, or tests/ means a stage wrote outside its partition and is a critical finding"
         - "No credential, token, or absolute home-directory path appears in any new file. Grep the diff with one case-sensitive alternation covering all of: sk-, ghp_, gho_, AKIA, eyJ (JWT header), and the absolute home prefixes /Users/ AND /home/ — macOS uses the former and Linux CI runners the latter, so checking only one silently passes half the cases. Also flag any occurrence of the literal expanded value of $HOME. Report each hit as critical"
         - "Write findings to {workspace}/validation/verify-findings.json as [{\"id\":\"V-001\",\"status\":\"pass\"|\"fail\",\"claim\":\"...\",\"severity\":\"critical\"|\"minor\"|\"info\",\"source\":\"<command run>\",\"fix\":\"...\"}], and record each command's actual exit code in the source field"
       max_revisions: 2
@@ -816,7 +834,7 @@ stages:
   - name: human-gate
     kind: propose
     depends_on: [verify]
-    reads_from: [load-sketch, survey-prior-art, design, implement-core, implement-cli, implement-tests, fix-integration, verify]
+    reads_from: [load-sketch, survey-prior-art, design, implement-core, implement-cli, implement-tests, fix-integration, dc-decompose, verify]
     # raw gh named in a prohibition, not an invocation
     description: >
       Present the completed change for human review. Read every manifest, the

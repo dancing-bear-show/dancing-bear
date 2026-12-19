@@ -31,6 +31,9 @@
 #                       /           \
 #          [s-simplify]            register-agent   (.claude/agents + role rows)
 #               |                       |
+#          [dc-find-oversized          |
+#           -> dc-decompose]           |
+#               |                       |
 #     [cov-identify-gaps                |
 #      -> cov-expand-coverage-files     |
 #      -> cov-verify-coverage]          |    expand-coverage (>= 80% on src/forms)
@@ -84,6 +87,9 @@
 #                               security checks run as qlty + vulture + the
 #                               tests in verify-gates.
 #   expand-coverage      USED   source_root src/forms/, min_coverage 80.
+#   decompose            USED   after simplify, before coverage: splits files the
+#                               run created or grew past 600 (src) / 800 (tests)
+#                               lines. decompose_base defaults to pr_base's value.
 #   batch-fix-verify     USED   full suite once after all fixes. It trusts the
 #                               exit code, so verify-gates re-runs the suite and
 #                               confirms the "Ran N tests" line.
@@ -144,6 +150,10 @@ trigger:
     include_inject: "false"    # "true" also builds phase-2 coordinate injection
     parity_manifest: ""        # optional: path (outside the repo) to a JSON list of {fill, pdf} pairs
     pr_base: "feat/claims-reconcile"   # base branch of the stacked draft PR
+    # --- consumed by the decompose fragment (dc-*) ---
+    decompose_base: "feat/claims-reconcile"  # same value as pr_base: files are measured against the stack base
+    decompose_source_threshold: "500"  # lines: src/ files created or grown past this are split
+    decompose_test_threshold: "700"    # lines: tests/ files created or grown past this are split
     pr_title: "feat(forms): spec-driven PDF form fill and validate CLI"
     # --- consumed by the included fragments (they share this namespace) ---
     plan_file: "context/design/spec.md"        # plan-critic: workspace-relative design doc
@@ -165,6 +175,9 @@ trigger:
     run_qlty: 'true|false'
     include_inject: 'true|false'
     pr_base: '[A-Za-z0-9][A-Za-z0-9._/-]*'
+    decompose_base: '[A-Za-z0-9][A-Za-z0-9._/-]*'
+    decompose_source_threshold: '[1-9][0-9]{2,4}'
+    decompose_test_threshold: '[1-9][0-9]{2,4}'
     source_root: 'src/[A-Za-z0-9_/]*'
     test_path: 'tests/[A-Za-z0-9_/]*'
     test_cmd: 'make (test|cov)'
@@ -747,7 +760,7 @@ stages:
       - outputs/fix-integration-results.json
 
   # ===========================================================================
-  # simplify (s-simplify) and expand-coverage (cov-*) are fragments: see the
+  # simplify (s-simplify), decompose (dc-*) and expand-coverage (cov-*) are fragments: see the
   # include block at the end of this file.
   # ===========================================================================
 
@@ -1455,10 +1468,17 @@ include:
     prefix: s
     depends_on: [fix-integration]
     reads_from: [fix-integration]
+  # Decompose pass: split files this branch created or grew past the line
+  # thresholds, no re-export facades (preexisting monsters are only reported).
+  # Injects: dc-find-oversized -> dc-decompose
+  - path: workflows/shared/decompose.yaml
+    prefix: dc
+    depends_on: [s-simplify]
+    reads_from: [s-simplify, fix-integration]
   - path: workflows/shared/expand-coverage.yaml
     prefix: cov
-    depends_on: [s-simplify]
-    reads_from: [s-simplify]
+    depends_on: [dc-decompose]
+    reads_from: [s-simplify, dc-decompose]
   # sync-docs-on-land: documentation sync and freshness proof after registration.
   - path: workflows/shared/sync-docs-on-land.yaml
     prefix: docs

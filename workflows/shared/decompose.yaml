@@ -1,0 +1,179 @@
+# Shared workflow fragment — not runnable standalone.
+# Include via:
+#   include:
+#     - path: workflows/shared/decompose.yaml
+#       prefix: dc
+#       depends_on: [last-implementation-stage]
+#       reads_from: [last-implementation-stage]
+#
+# Stages injected: {prefix}-find-oversized -> {prefix}-decompose
+#
+# Caller must set trigger.params (fragments share the caller's param namespace;
+# include.params is NOT substituted, so every caller declares all three):
+#   decompose_base              — git ref the branch is measured against, e.g. "main"
+#   decompose_source_threshold  — line limit for files under src/, e.g. "500"
+#   decompose_test_threshold    — line limit for files under tests/, e.g. "700"
+#
+# Intent: keep implementation workflows from landing "monster files". Only files
+# the branch CREATED or GREW past their threshold are split; a file that was
+# already over the threshold at the base is reported, never split, so touching
+# an old monster does not balloon the PR.
+#
+# Output: {workspace}/analysis/oversized.json,
+#         {workspace}/validation/decompose-notes.md and
+#         {workspace}/validation/decompose-files.json (files_touched manifest)
+fragment: true
+name: decompose
+version: "1.0"
+description: >
+  Shared decompose fragment. Finds Python files under src/ and tests/ that the
+  branch created or grew to or past a line threshold, then splits them into
+  focused modules with every call site updated directly (no re-export facades).
+  The suite is run once after all splits.
+
+  Params: {decompose_base}, {decompose_source_threshold}, {decompose_test_threshold}.
+
+stages:
+
+  # ===========================================================================
+  # Find: changed .py files at/over threshold, classified against the base
+  # ===========================================================================
+
+  - name: find-oversized
+    kind: gather
+    executor: inline
+    depends_on: []      # overridden by include.depends_on
+    reads_from: []      # overridden by include.reads_from
+    description: >
+      Find files this branch created or grew past a size threshold. Run from
+      the repo root:
+
+        mkdir -p {workspace}/analysis
+        ./bin/py -I workflows/shared/scripts/oversized_files.py "{decompose_base}" "{decompose_source_threshold}" "{decompose_test_threshold}" > {workspace}/analysis/oversized.json
+
+      The script unions committed (BASE...HEAD), uncommitted and untracked
+      changes, keeps existing *.py under src/ and tests/, and classifies each
+      file at or over its threshold as new, crossed (grew past it) or
+      preexisting (already over it at the base). split_candidates holds new and
+      crossed; report_only holds preexisting.
+
+      A non-zero exit fails this stage (for example when the base ref does not
+      resolve) — never treat that as "nothing changed" and never write the
+      output by hand.
+    outputs:
+      - name: oversized
+        mode: generate
+        description: >
+          analysis/oversized.json from oversized_files.py: base, thresholds, split_candidates, report_only and checked count.
+    required: true
+    writes_to:
+      - analysis/oversized.json
+
+  # ===========================================================================
+  # Decompose: split each candidate, update call sites, verify once
+  # ===========================================================================
+
+  - name: decompose
+    kind: execute
+    depends_on: [find-oversized]
+    reads_from: [find-oversized]
+    description: >
+      Split every file in split_candidates of {workspace}/analysis/oversized.json
+      so each resulting file is under its threshold ({decompose_source_threshold}
+      lines for src/, {decompose_test_threshold} for tests/).
+
+      If {workspace}/outputs/concerns-final.md exists, read it first and keep
+      every edit consistent with the concerns in it that apply.
+
+      If split_candidates is empty: write {workspace}/validation/decompose-notes.md
+      saying "no oversized files created or grown by this branch" (list any
+      report_only paths) ending in a "Files touched" section with no entries, write
+      {"files_touched": []} to {workspace}/validation/decompose-files.json, and
+      stop. Do not run the suite.
+
+      Otherwise read .claude/skills/decompose/SKILL.md and apply its rules. For
+      each candidate pick the first strategy that fits:
+
+        extract-submodules — 3+ responsibility clusters in the top-level
+          symbols: move each cluster to a sibling module and repoint every
+          importer. Delete the original if nothing is left in it.
+        extract-package — extract-submodules would give 4+ siblings, or the
+          module already acts as a package boundary: turn it into a package
+          directory with one submodule per cluster. Its __init__.py only
+          declares the package; it is not a re-export surface.
+        split-tests-by-class — test file: each TestCase class to its own file;
+          shared setUp/fixtures to <domain>_tests/shared_fixtures.py (or
+          tests/fixtures.py if truly global). unittest only; no conftest.py.
+        extract-helpers — test file: large factories/fixtures/setUp helpers
+          that are not test methods go to <domain>_tests/helpers.py.
+        DEFER — only for a single monolithic function of 200+ lines that needs
+          complexity reduction first, tight coupling through shared mutable
+          state, or a generated artifact. Record the reason; do not split.
+
+      Hard rules:
+        - No re-export facades or shims. Update every importer to name the
+          module that now owns the symbol. Delete an emptied original.
+        - Never rename a symbol; only move it. A move plus a rename makes the
+          call-site update unverifiable by grep.
+        - Grep string references too, because they fail at runtime, not import
+          time: mock.patch / patch.object targets, assertLogs and
+          logging.getLogger names, YAML, markdown, .llm/, workflows/ and docs/.
+        - Never touch bin/* and never rename a public CLI-facing module.
+        - New siblings stay in the same domain directory as the original.
+        - Do not split into trivially small modules (under ~100 lines) unless
+          the pieces are genuinely independent.
+        - Files in report_only were already over their threshold at the base:
+          do NOT split them, only list them in the notes.
+        - Do not edit tests to make them pass (no weakened or deleted
+          assertions); a test edit is only a patch-target or import update.
+
+      After all splits, re-run
+        ./bin/py -I workflows/shared/scripts/oversized_files.py "{decompose_base}" "{decompose_source_threshold}" "{decompose_test_threshold}"
+      and confirm every non-deferred candidate no longer appears in
+      split_candidates.
+
+      Verify once after all splits, not after each one. LONG COMMAND (about 6
+      minutes): run with `run_in_background: true` and wait with the Monitor
+      tool (an until-loop on the exit-code file):
+        make test > {workspace}/validation/decompose-verify-N.log 2>&1; echo "$?" > {workspace}/validation/decompose-verify-N-exit.txt
+      Judge each run ONLY with the verdict script (EXIT is the number in the
+      exit-code file, a missing file meaning failure, never 0):
+        ./bin/py -I workflows/shared/scripts/suite_verdict.py {workspace}/validation/decompose-verify-N.log EXIT -
+      It prints JSON with green, reason, ran, failing, new and accounted. A run
+      is GREEN exactly when "green" is true. A log with no `Ran N tests` line
+      means the suite did not run: that is RED, never green, whatever the exit
+      code. Do not judge a run by eye or by grepping for FAIL/ERROR lines.
+
+      If the only failures are missing generated fixtures (FileNotFoundError
+      under a tests/*_fixtures/ directory), the fixtures are gitignored and the
+      workflow's verify stage has not built them yet: run that directory's
+      builder (for example `./bin/py tests/receipts_fixtures/build_fixtures.py`)
+      once and re-run; this is not a failed fix.
+
+      If RED, apply one minimal targeted fix (typically a missed importer or
+      patch target; never weaken an assertion), re-run once, and judge again.
+      If still RED, write the notes and manifest with "suite_green": false and
+      exit non-zero so the workflow marks this stage failed.
+
+      Write {workspace}/validation/decompose-notes.md with, per file: strategy,
+      new files and their line counts, files deferred with the reason, the
+      report_only list, and the suite verdict. End it with a "Files touched"
+      section listing, one per line, every repo-relative path you created,
+      edited or deleted (originals you removed included), with no ":line"
+      suffixes. Write the same paths as {"files_touched": ["..."]} to
+      {workspace}/validation/decompose-files.json. Downstream commit stages
+      build their claimed set from this manifest.
+    agent:
+      role: code-writer
+      model: sonnet
+      tools: [Read, Edit, Write, Bash, Grep, Glob]
+      access: read-write
+    outputs:
+      - name: decompose-notes
+        mode: generate
+        description: >
+          Split each new or grown oversized file, update every call site, verify the suite once, and write validation/decompose-notes.md and validation/decompose-files.json listing every file touched.
+    required: true
+    writes_to:
+      - validation/decompose-notes.md
+      - validation/decompose-files.json
