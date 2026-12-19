@@ -182,6 +182,20 @@ class TestStatusForArea(unittest.TestCase):
         self.assertEqual(status, "OK")
 
 
+class TestStatusForAreaEdges(unittest.TestCase):
+    def test_status_for_area_none_area_threshold_disables_sla(self):
+        self.assertEqual(_status_for_area("mail", 10_000.0, {"mail": None, "Root": 1}), "OK")
+
+    def test_status_for_area_none_root_threshold_disables_sla(self):
+        self.assertEqual(_status_for_area("unknown", 10_000.0, {"Root": None}), "OK")
+
+    def test_status_for_area_over_default_sla_is_stale(self):
+        self.assertEqual(_status_for_area("unknown", DEFAULT_SLA_DAYS + 1, {}), "STALE")
+
+    def test_status_for_area_area_override_beats_stricter_root(self):
+        self.assertEqual(_status_for_area("mail", 50.0, {"mail": 60, "Root": 10}), "OK")
+
+
 class TestFailOnStale(unittest.TestCase):
     def test_no_stale(self):
         stats = [
@@ -260,6 +274,13 @@ class TestFamiliarContent(unittest.TestCase):
         self.assertIn("resume", content)
         self.assertIn("desk", content)
         self.assertIn("maker", content)
+
+
+class TestFamiliarContentEdges(unittest.TestCase):
+    def test_familiar_content_compact_ignores_verbose(self):
+        compact = _familiar_content(verbose=False, compact=True)
+        self.assertEqual(_familiar_content(verbose=True, compact=True), compact)
+        self.assertNotIn("resume", compact)
 
 
 class TestBindEntrypoints(unittest.TestCase):
