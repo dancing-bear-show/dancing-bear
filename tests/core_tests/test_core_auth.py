@@ -79,7 +79,7 @@ class TestResolveOutlookCredentials(unittest.TestCase):
 class TestResolveGmailCredentialsEdges(unittest.TestCase):
     """Edge cases for resolve_gmail_credentials env fallbacks."""
 
-    def _resolve_with_defaults(self, env, credentials_path=None, token_path=None):
+    def _resolve_with_defaults(self, env):
         from mail import config_resolver as cr
 
         with (
@@ -89,7 +89,7 @@ class TestResolveGmailCredentialsEdges(unittest.TestCase):
                 return_value=(cr.DEFAULT_GMAIL_CREDENTIALS, cr.DEFAULT_GMAIL_TOKEN),
             ),
         ):
-            return resolve_gmail_credentials(None, credentials_path, token_path)
+            return resolve_gmail_credentials(None, None, None)
 
     def test_resolve_gmail_credentials_env_used_when_resolver_returns_defaults(self):
         env = {
