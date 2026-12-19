@@ -10,7 +10,8 @@ import pymupdf
 from forms.fillfile import FillFile
 from forms.inspect import list_fields
 from forms.writer import WriteOp, _raw, apply_ops, prepare_acroform
-from tests.forms_tests.fixtures import FormsCase, read_widgets, text_values, widget_xref
+from tests.forms_tests.fixtures_case import FormsCase
+from tests.forms_tests.fixtures_read import read_widgets, text_values, widget_xref
 
 
 def raw_da(doc, xref: int) -> str:

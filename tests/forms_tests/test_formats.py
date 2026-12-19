@@ -15,7 +15,7 @@ from forms.formats import (
     worst_case,
 )
 from forms.spec_model import FieldKind, FieldSpec, OptionSpec
-from tests.forms_tests.fixtures import sentinel
+from tests.forms_tests.fixtures_case import sentinel
 
 
 def field(kind: FieldKind, **kw) -> FieldSpec:

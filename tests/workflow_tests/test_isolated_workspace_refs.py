@@ -17,7 +17,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.workflow_tests.test_shipped_catalog import (
+from tests.workflow_tests.shipped_catalog_helpers import (
     REPO_ROOT,
     _catalog_files,
     _is_fragment,

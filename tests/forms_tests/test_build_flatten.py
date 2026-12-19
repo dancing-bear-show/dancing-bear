@@ -8,11 +8,8 @@ from pathlib import Path
 
 import pymupdf
 
-from tests.forms_tests.fixtures import (
-    FormsCase,
-    mutated_copy,
-    read_widgets,
-)
+from tests.forms_tests.fixtures_case import FormsCase
+from tests.forms_tests.fixtures_read import mutated_copy, read_widgets
 
 
 def region_samples(

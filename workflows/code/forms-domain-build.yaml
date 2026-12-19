@@ -348,7 +348,7 @@ stages:
              implement-tests owns: tests/forms_tests/** (all of it)
 
         G. Test and fixture plan (synthetic fixtures ONLY, generated in
-           tests/forms_tests/fixtures.py by PyMuPDF; the module also has a
+           tests/forms_tests/fixtures_*.py by PyMuPDF; fixtures_build also has a
            __main__ that writes them to --out-dir so the verify stage can run
            the CLI against them). No real forms, names, SSNs, contract
            numbers, clinic or employer names anywhere in the repo. Fixtures:
@@ -595,7 +595,7 @@ stages:
       test_no_value_leak}.py (merge or split sensibly; keep the teeth and
       no-leak modules by name).
 
-      fixtures.py builds, with PyMuPDF only (lazy import inside functions),
+      fixtures_*.py build, with PyMuPDF only (lazy import inside functions),
       these SYNTHETIC PDFs as bytes plus a matching form spec and fill file for
       each: flat-name form (names like 3.total_claimed.2, 4.DOB.year3);
       XFA-long-name form with short-name collisions across pages; a comb
@@ -1035,7 +1035,7 @@ stages:
       use in production. Use only synthetic data.
 
       Step 1 -- materialize the fixtures into a scratch directory under the
-      workspace: ./bin/py -m tests.forms_tests.fixtures --out-dir
+      workspace: ./bin/py -m tests.forms_tests.fixtures_build --out-dir
       {workspace}/trial/fx
       (the XFA-long-name form with cross-page short-name collisions is the
       subject; its blank PDF only, not its answer spec).
@@ -1080,7 +1080,7 @@ stages:
       targeted python; never a bare unittest invocation. Confirm a "Ran N tests"
       line for every unittest run (redirect 2>&1; unittest writes to stderr).
 
-      Step 1 -- materialize fixtures: ./bin/py -m tests.forms_tests.fixtures
+      Step 1 -- materialize fixtures: ./bin/py -m tests.forms_tests.fixtures_build
       --out-dir <scratch>/fx
 
       Step 2 -- for each fixture (flat-name, xfa-long-name, comb, radio,
@@ -1219,7 +1219,7 @@ stages:
       And the structural gates:
         ./bin/workflow lint workflows/code/forms-domain-build.yaml
         ./bin/workflow compile workflows/code/forms-domain-build.yaml
-        make test TESTS=tests.workflow_tests.test_shipped_catalog (Ran line)
+        make test TESTS="discover -s tests/workflow_tests -t . -p test_shipped_catalog_*.py" (Ran line)
 
       Fix real defects at the root cause, commit by name, re-run the failing
       gate; do not suppress. Write {workspace}/validation/verify-results.json:
