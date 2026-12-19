@@ -68,18 +68,17 @@ def build(path: pathlib.Path = OUT) -> None:
         page.insert_text((54, y), label, fontsize=7, fontname="helv")
         widget = pymupdf.Widget()
         widget.field_name = name
-        # The three suppressions below: PyMuPDF reads these inside
-        # add_widget(), so vulture sees write-only attributes. Scoped per line
-        # rather than through ignore_names, which applies to the whole
-        # repository — a name listed there is never reported again anywhere,
-        # so a genuinely dead field_type or rect in unrelated code would go
-        # unseen.
+        # The suppression below: PyMuPDF reads field_type inside add_widget(),
+        # so vulture sees a write-only attribute. Scoped per line rather than
+        # through ignore_names, which applies to the whole repository — a name
+        # listed there is never reported again anywhere, so a genuinely dead
+        # field_type in unrelated code would go unseen.
         widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT  # noqa
-        widget.rect = pymupdf.Rect(220, y - 9, 380, y + 5)  # noqa
+        widget.rect = pymupdf.Rect(220, y - 9, 380, y + 5)
         widget.field_value = ""
         # 9pt is the generic template default (core FALLBACK_FONT_SIZE), which
         # is what makes the migration's before/after comparison meaningful.
-        widget.text_fontsize = 9  # noqa
+        widget.text_fontsize = 9
         page.add_widget(widget)
         y += 26
 
