@@ -288,5 +288,29 @@ class TestArgumentGroup(unittest.TestCase):
         self.assertEqual(args.testarg, "test_default")
 
 
+class TestAddProfileArgsSadPaths(unittest.TestCase):
+    def _quiet_parser(self):
+        return argparse.ArgumentParser(exit_on_error=False)
+
+    def test_add_profile_args_conflicts_with_existing_short_flag(self):
+        parser = self._quiet_parser()
+        parser.add_argument("-p", "--port")
+        with self.assertRaisesRegex(argparse.ArgumentError, "conflicting option string: -p"):
+            add_profile_args(parser)
+
+
+class TestArgumentGroupSadPaths(unittest.TestCase):
+    def test_add_to_parser_duplicate_flag_across_entries_conflicts(self):
+        parser = argparse.ArgumentParser(exit_on_error=False)
+        group = ArgumentGroup(
+            [
+                (("--dup",), {"default": "a"}),
+                (("--dup",), {"default": "b"}),
+            ]
+        )
+        with self.assertRaisesRegex(argparse.ArgumentError, "conflicting option string: --dup"):
+            group.add_to_parser(parser)
+
+
 if __name__ == "__main__":
     unittest.main()

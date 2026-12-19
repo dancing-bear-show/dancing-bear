@@ -1127,5 +1127,30 @@ class TestReapResolveFallbackToUpdatedAt(unittest.TestCase, QueueRootIsolationMi
         self.assertIn("fallback_job", reaped)
 
 
+class TestUpdateWaitMetricsEdges(unittest.TestCase):
+    def test_update_wait_metrics_no_timestamps_returns_inputs_unchanged(self):
+        from worker.queue_metrics import _update_wait_metrics
+
+        now = datetime.now(UTC)
+        self.assertEqual(_update_wait_metrics(None, None, now, 7, 42), (7, 42))
+
+    def test_update_wait_metrics_smaller_wait_keeps_existing_oldest(self):
+        from worker.queue_metrics import _update_wait_metrics
+
+        now = datetime.now(UTC)
+        nb = now - timedelta(seconds=10)
+        self.assertEqual(_update_wait_metrics(nb, None, now, 500, None), (500, None))
+
+    def test_update_wait_metrics_future_not_before_wins_over_past_enqueued_at(self):
+        from worker.queue_metrics import _update_wait_metrics
+
+        now = datetime.now(UTC)
+        nb = now + timedelta(seconds=90)
+        enq = now - timedelta(seconds=1000)
+        oldest, next_in = _update_wait_metrics(nb, enq, now, 0, None)
+        self.assertEqual(oldest, 0)
+        self.assertEqual(next_in, 90)
+
+
 if __name__ == "__main__":
     unittest.main()

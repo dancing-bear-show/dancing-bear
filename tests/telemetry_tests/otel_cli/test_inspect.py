@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import unittest
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
@@ -164,6 +166,61 @@ class TestInspectMain(unittest.TestCase):
                 with patch("telemetry.otel.cli.inspect.emit_rows", return_value=0):
                     result = main(["--data-dir", td])
         self.assertEqual(result, 0)
+
+
+class TestInspectMainRejectsBadArgs(unittest.TestCase):
+    def _run_expecting_exit(self, argv):
+        stderr = io.StringIO()
+        with patch("telemetry.otel.cli.inspect.OTLPReader") as mock_reader:
+            with patch("telemetry.otel.cli.inspect.emit_rows") as mock_emit:
+                with contextlib.redirect_stderr(stderr):
+                    with self.assertRaises(SystemExit) as ctx:
+                        main(argv)
+        mock_reader.assert_not_called()
+        mock_emit.assert_not_called()
+        return ctx.exception.code, stderr.getvalue()
+
+    def test_main_rejects_unknown_type(self):
+        code, err = self._run_expecting_exit(["--type", "logs"])
+        self.assertEqual(code, 2)
+        self.assertIn("invalid choice: 'logs'", err)
+
+    def test_main_rejects_unknown_format(self):
+        code, err = self._run_expecting_exit(["--format", "xml"])
+        self.assertEqual(code, 2)
+        self.assertIn("invalid choice: 'xml'", err)
+
+    def test_main_rejects_non_integer_limit(self):
+        code, err = self._run_expecting_exit(["--limit", "many"])
+        self.assertEqual(code, 2)
+        self.assertIn("invalid int value: 'many'", err)
+
+
+class TestBuildTableRowsEdgeCases(unittest.TestCase):
+    def test_metrics_record_without_timestamp_shows_na(self):
+        record = _make_metric_record()
+        record.earliest_timestamp.return_value = None
+        rows, _ = _build_table_rows([record], "metrics")
+        self.assertEqual(rows[0]["Earliest"], "N/A")
+
+    def test_events_record_without_log_records_shows_na(self):
+        record = _make_event_record()
+        record.log_records = []
+        rows, _ = _build_table_rows([record], "events")
+        self.assertEqual(rows[0]["Events"], 0)
+        self.assertEqual(rows[0]["Earliest"], "N/A")
+
+    def test_spans_record_without_spans_shows_na(self):
+        record = _make_span_record()
+        record.spans = []
+        rows, _ = _build_table_rows([record], "spans")
+        self.assertEqual(rows[0]["Spans"], 0)
+        self.assertEqual(rows[0]["Earliest"], "N/A")
+
+    def test_no_records_yields_no_rows_but_keeps_headers(self):
+        rows, headers = _build_table_rows([], "metrics")
+        self.assertEqual(rows, [])
+        self.assertEqual(headers, ["Service", "Metrics", "Earliest"])
 
 
 if __name__ == "__main__":

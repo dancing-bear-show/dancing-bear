@@ -132,6 +132,37 @@ class TestMaskingWriterGetattr(unittest.TestCase):
         self.assertEqual(writer.name, "/dev/stdout")
 
 
+class TestMaskingWriterSadPaths(unittest.TestCase):
+    def test_write_incomplete_line_withheld(self):
+        buf = StringIO()
+        writer = MaskingWriter(buf)
+        writer.write("Authorization: Bearer secret-token")
+        self.assertEqual(buf.getvalue(), "")
+
+    def test_write_masks_secret_split_across_chunks(self):
+        buf = StringIO()
+        writer = MaskingWriter(buf)
+        writer.write("Authorization: Bearer sec")
+        writer.write("ret-token\n")
+        self.assertIn("***REDACTED***", buf.getvalue())
+        self.assertNotIn("secret-token", buf.getvalue())
+        self.assertNotIn("sec", buf.getvalue().replace("***REDACTED***", ""))
+
+    def test_writelines_masks_secret_split_across_items(self):
+        buf = StringIO()
+        writer = MaskingWriter(buf)
+        writer.writelines(["Authorization: Bearer sec", "ret-token\n"])
+        self.assertIn("***REDACTED***", buf.getvalue())
+        self.assertNotIn("secret-token", buf.getvalue())
+
+    def test_writelines_empty_iterable_writes_nothing(self):
+        buf = StringIO()
+        writer = MaskingWriter(buf)
+        writer.writelines([])
+        self.assertEqual(buf.getvalue(), "")
+        self.assertEqual(writer._buffer, "")
+
+
 class TestInstallOutputMasking(unittest.TestCase):
     def test_install_when_enabled(self):
         orig_stdout = sys.stdout

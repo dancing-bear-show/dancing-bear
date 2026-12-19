@@ -663,5 +663,24 @@ class TestSummaryKeepsBulletBoundaries(unittest.TestCase):
         self.assertIn("\n", summary)
 
 
+class TestParseH2EducationEdgeCases(unittest.TestCase):
+    """Inputs _parse_h2_education cannot extract a year from."""
+
+    def test_parse_h2_education_multiple_years_picks_last(self):
+        result = _parse_h2_education("BSc\t2014-2018")
+        self.assertEqual(result["year"], "2018")
+
+
+class TestParseH2ExperienceEdgeCases(unittest.TestCase):
+    """Inputs _parse_h2_experience cannot extract dates from."""
+
+    def test_parse_h2_experience_empty_text_returns_blank_role_with_last_company(self):
+        role, company = _parse_h2_experience("", "Acme")
+        self.assertEqual(role["title"], "")
+        self.assertEqual(role["company"], "Acme")
+        self.assertEqual(role["bullets"], [])
+        self.assertEqual(company, "Acme")
+
+
 if __name__ == "__main__":
     unittest.main()

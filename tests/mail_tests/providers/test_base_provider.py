@@ -6,6 +6,8 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from tests.fixtures import TempDirMixin
+
 # ---------------------------------------------------------------------------
 # Minimal concrete subclass used throughout the tests
 # ---------------------------------------------------------------------------
@@ -134,6 +136,17 @@ class TestCacheMixin(unittest.TestCase):
 
         mixin = CacheMixin(cache_dir=None)
         self.assertEqual(mixin._cfg_provider, "default")
+
+
+class TestCacheMixinSadPaths(TempDirMixin, unittest.TestCase):
+    """Edge and failure paths for CacheMixin."""
+
+    def test_cachemixin_empty_string_cache_dir_disables_cache(self):
+        from mail.providers.base import CacheMixin
+
+        mixin = CacheMixin(cache_dir="")
+        self.assertIsNone(mixin.cache)
+        self.assertEqual(mixin.cache_dir, "")
 
 
 # ---------------------------------------------------------------------------

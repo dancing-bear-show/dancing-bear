@@ -486,5 +486,55 @@ class TestRepositionTextboxTypeError(unittest.TestCase):
         self.generator._reposition_textbox(mock_slide, 1.0, 10.0)
 
 
+class TestShapeUtilsSadPaths(unittest.TestCase):
+    """Edge/guard paths for _set_slide_title and _remove_unused_placeholders."""
+
+    def setUp(self):
+        self.mixin = _Concrete()
+        self.mixin._style_run = MagicMock()
+
+    def test__set_slide_title_no_placeholder_with_text_frame_is_noop(self):
+        """A slide whose only shape is a non-placeholder gets no title or styling."""
+        from pptx.enum.dml import MSO_THEME_COLOR
+
+        textbox = _make_shape(is_placeholder=False, has_text_frame=True, text="orig")
+        slide = _make_slide(textbox)
+
+        self.mixin._set_slide_title(slide, "New", MSO_THEME_COLOR.ACCENT_1, subtitle="Sub")
+
+        self.assertEqual(textbox.text_frame.paragraphs[0].text, "orig")
+        textbox.text_frame.add_paragraph.assert_not_called()
+        self.mixin._style_run.assert_not_called()
+
+    def test__set_slide_title_placeholder_without_text_frame_is_noop(self):
+        """A placeholder lacking a text frame is not a valid title target."""
+        from pptx.enum.dml import MSO_THEME_COLOR
+
+        picture_ph = _make_shape(is_placeholder=True, placeholder_idx=0, has_text_frame=False)
+        slide = _make_slide(picture_ph)
+        self.mixin._position_title_shape = MagicMock()
+
+        self.mixin._set_slide_title(slide, "New", MSO_THEME_COLOR.ACCENT_1)
+
+        picture_ph.text_frame.paragraphs.__getitem__.assert_not_called()
+        self.mixin._position_title_shape.assert_not_called()
+        self.mixin._style_run.assert_not_called()
+
+    def test__set_slide_title_placeholder_with_text_frame_gets_title(self):
+        """Positive control: a placeholder with a text frame receives the title."""
+        from pptx.enum.dml import MSO_THEME_COLOR
+
+        title_ph = _make_shape(
+            is_placeholder=True, placeholder_idx=0, has_text_frame=True, text="orig"
+        )
+        slide = _make_slide(title_ph)
+        self.mixin._position_title_shape = MagicMock()
+
+        self.mixin._set_slide_title(slide, "New", MSO_THEME_COLOR.ACCENT_1)
+
+        self.assertEqual(title_ph.text_frame.paragraphs[0].text, "New")
+        self.mixin._position_title_shape.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
