@@ -17,12 +17,9 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from .shell_lex import MAX_DEPTH, ShellToken
-from .shell_parse import (
-    ShellScript,
-    SimpleCommand,
-    command_from_words,
-    parse_shell,
-)
+from .shell_model import ShellScript, SimpleCommand
+from .shell_parse import parse_shell
+from .shell_wrappers import command_from_words
 
 __all__ = ["refused_construct"]
 

@@ -27,18 +27,20 @@ from workflow.cli_dispatch_review import (
     _cmd_check_thread_ids,
     _cmd_thread_fingerprints,
 )
+from workflow.review_fix_results import aggregate_fix_results
 from workflow.review_ids import (
+    FixIndexResult,
+    body_fingerprint,
+    check_fix_index,
+    thread_fingerprints,
+)
+from workflow.review_thread_coherence import (
     ISSUE_ABSENT,
     ISSUE_BAD_DISCRIMINATOR,
     ISSUE_FETCH_HAS_NO_VALUE,
     ISSUE_MISMATCH,
     ISSUE_NO_RECORDED_VALUE,
-    FixIndexResult,
-    aggregate_fix_results,
-    body_fingerprint,
-    check_fix_index,
     check_thread_ids,
-    thread_fingerprints,
 )
 
 #: Cap on the wrapper subprocess: a hung wrapper must not hang the suite.

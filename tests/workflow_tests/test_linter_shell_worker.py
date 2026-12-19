@@ -13,7 +13,7 @@ from tests.workflow_tests.helpers.shell_lint import (
     _stage,
     _workflow,
 )
-from workflow.linter_shell import (
+from workflow.linter_shell_stage import (
     RULE_GUARD_REFUSED,
     RULE_PYTHON_NOT_ISOLATED,
     RULE_UNBOUND_VARIABLE,

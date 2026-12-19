@@ -35,7 +35,8 @@ from .dag import bfs_levels
 from .harness_outputs import describe, find_refused_outputs
 from .include import extract_include_entries, resolve_fragment_path
 from .linter_access import _check_agent_access, _check_stage_access
-from .linter_shell import RULE_UNVALIDATED_PARAM, ShellLintContext, check_shell_rules
+from .linter_shell import check_shell_rules
+from .linter_shell_stage import RULE_UNVALIDATED_PARAM, ShellLintContext
 from .linter_types import LintError, LintResult, LintWarning
 from .param_rules import ENGINE_BUILTIN_PARAMS
 from .placeholders import find_refs, in_backtick_span

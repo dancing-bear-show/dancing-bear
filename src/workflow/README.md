@@ -54,7 +54,7 @@ and name an entry, never its rejected value.
   ids. Each other id must exist in the fetch and match the discriminator triage
   recorded (`database_id`, or `fingerprint` as a fallback), so swapped ids
   halt. A coordinate-only difference halts unless `--repair` is given, which
-  rewrites triage.json and records `_id_repairs`. See `review_ids.py`.
+  rewrites triage.json and records `_id_repairs`. See `review_thread_coherence.py`.
 - `aggregate-fix-results` merges `fixes/<file_id>.json` into fix-results.json
   on `id`, never `thread_id`. A file counts only if its name is an expected
   `file_id` and its in-file `id` and `thread_id` equal that entry's; otherwise
@@ -154,13 +154,15 @@ Set `human_gate: true` on any stage to pause execution for human review after th
 - `models.py` — `StageKind`, `ResolvedStage`, `WorkflowManifest`, `WorkflowRun` dataclasses
 - `linter.py` — structural lint checks
 - `dag.py` — `bfs_levels`: level-by-level topological walk shared by the compiler and linter
-- `linter_shell.py` / `shell_text.py` / `shell_parse.py` — warnings (with `rule` ids) on shell embedded in stage prose: `shell-unvalidated-param`, `shell-unquoted-fan-out-key`, `shell-unbound-variable`, `python-not-isolated`, `validate-stage-writes-output`, `shell-guard-refused`
+- `linter_shell.py` / `linter_shell_stage.py` / `linter_shell_params.py` / `linter_shell_checks.py` — warnings (with `rule` ids) on shell embedded in stage prose: `shell-unvalidated-param`, `shell-unquoted-fan-out-key`, `shell-unbound-variable`, `python-not-isolated`, `validate-stage-writes-output`, `shell-guard-refused`
+- `shell_text.py` / `shell_classify.py` — find the shell inside stage prose and resolve its quoting
+- `shell_parse.py` / `shell_model.py` / `shell_wrappers.py` — parse shell text into `SimpleCommand`/`ShellScript` values, seeing through wrappers
 - `shell_lex.py` — the shell lexer `shell_parse` reads: tokens, heredoc bodies and delimiters, and the nesting bounds (`MAX_DEPTH`, `MAX_EXPANSION_NEST`)
 - `shell_guard.py` — Bash guard parity for `shell-guard-refused`: shell option parsing, stdin shells, `sh -c`/`eval` checks, `find -exec` bodies, and which commands write
 - `output_checks.py` — post-stage output validation
 - `json_read.py` — `read_json`: raises `JsonReadError` with a `kind` (missing/unreadable/invalid) so each caller words its own error
 - `param_guard.py` — `check-params`: validate params read as JSON data
-- `review_ids.py` — `check-fix-index`, `thread-fingerprints`, `check-thread-ids`, `aggregate-fix-results`
+- `review_ids.py` / `review_thread_coherence.py` / `review_fix_results.py` — `check-fix-index`, `thread-fingerprints`, `check-thread-ids`, `aggregate-fix-results`
 
 ## Tests
 

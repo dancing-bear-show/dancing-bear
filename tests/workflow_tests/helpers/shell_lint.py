@@ -17,7 +17,7 @@ from workflow.linter import (
     LintResult,
     lint_workflow,
 )
-from workflow.linter_shell import (
+from workflow.linter_shell_stage import (
     RULE_GUARD_REFUSED,
     RULE_PYTHON_NOT_ISOLATED,
     RULE_UNBOUND_VARIABLE,

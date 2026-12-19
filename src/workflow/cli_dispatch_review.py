@@ -113,7 +113,7 @@ def _cmd_check_thread_ids(args: argparse.Namespace) -> int:
     fetch's coordinates. Every other issue halts regardless, and nothing is
     written when anything halts.
     """
-    from workflow.review_ids import apply_relabels, check_thread_ids
+    from workflow.review_thread_coherence import apply_relabels, check_thread_ids
 
     try:
         result = check_thread_ids(args.threads, args.triage)
@@ -143,7 +143,7 @@ def _cmd_aggregate_fix_results(args: argparse.Namespace) -> int:
     fix-index gate. The summary names counts only.
     """
     from core.fileutil import atomic_write_json
-    from workflow.review_ids import aggregate_fix_results
+    from workflow.review_fix_results import aggregate_fix_results
 
     try:
         merged = aggregate_fix_results(args.index, args.fixes_dir)
