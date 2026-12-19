@@ -45,6 +45,7 @@ import re
 import shutil
 import subprocess  # nosec B404 - subprocess imported deliberately; individual call sites carry their own B603 review
 import sys
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -59,6 +60,11 @@ BASELINE_PATH = REPO_ROOT / "typecheck-baseline.json"
 # would leave new CLI-adjacent code ungated, which is the hole this gate exists
 # to close.
 CHECKED_ROOTS = ("src", "tests", "bin")
+
+# Cache for full-scope runs (ratchet, update-baseline). `changed` never shares
+# it: a partial-scope cache poisons a later full-scope run across import
+# cycles (e.g. worker.handlers <-> worker.qwen.handler), giving spurious errors.
+FULL_RUN_CACHE_DIR = REPO_ROOT / ".mypy_cache" / "ratchet-full"
 
 # The baseline is generated on Linux (the platform CI enforces on), but people
 # develop on macOS, and the same tree genuinely yields different counts —
@@ -103,10 +109,10 @@ def _mypy_cmd() -> list[str]:
     return [python, "-m", "mypy", "--ignore-missing-imports"]
 
 
-def _run_mypy(paths: list[str]) -> str:
-    """Run mypy over `paths` and return its combined output."""
+def _run_mypy(paths: list[str], *, cache_dir: Path) -> str:
+    """Run mypy over `paths` with its own `cache_dir`; return combined output."""
     proc = subprocess.run(  # nosec B603 - fixed argv, no shell; paths are repo-internal and validated by the caller
-        [*_mypy_cmd(), *paths],
+        [*_mypy_cmd(), "--cache-dir", str(cache_dir), *paths],
         capture_output=True,
         text=True,
         cwd=REPO_ROOT,
@@ -327,7 +333,8 @@ def cmd_changed(args: argparse.Namespace) -> int:
     baseline = _load_baseline()
     legacy = set(baseline.get("legacy_files", []))
 
-    output = _run_mypy(files)
+    with tempfile.TemporaryDirectory(prefix="mypy-changed-") as cache_dir:
+        output = _run_mypy(files, cache_dir=Path(cache_dir))
     total = _parse_total(output)  # Validates the run before we trust its errors.
     per_file = _errors_by_file(output)
 
@@ -431,7 +438,7 @@ def _report_regression_detail(
 def cmd_ratchet(args: argparse.Namespace) -> int:
     """Fail if the repo-wide error count grew against the committed baseline."""
     baseline = _load_baseline()
-    output = _run_mypy(list(CHECKED_ROOTS))
+    output = _run_mypy(list(CHECKED_ROOTS), cache_dir=FULL_RUN_CACHE_DIR)
     total = _parse_total(output)
     packages = _packages(_errors_by_file(output))
 
@@ -501,7 +508,7 @@ def _format_delta(delta: int) -> str:
 
 def cmd_update_baseline(args: argparse.Namespace) -> int:
     """Regenerate the baseline from the current tree."""
-    output = _run_mypy(list(CHECKED_ROOTS))
+    output = _run_mypy(list(CHECKED_ROOTS), cache_dir=FULL_RUN_CACHE_DIR)
     total = _parse_total(output)
     per_file = _errors_by_file(output)
     packages = _packages(per_file)
