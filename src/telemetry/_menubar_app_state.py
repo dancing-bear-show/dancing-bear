@@ -13,6 +13,21 @@ from core.date_utils import now_utc
 from telemetry._menubar_display import _window_since_impl
 from telemetry.models import SessionSummary
 
+# Shared with the sibling _menubar_app_* mixins, telemetry.menubar and tests.
+__all__ = [
+    "MenuRefreshData",
+    "_OTEL_WINDOWS",
+    "_STORAGE_WARN_DAYS",
+    "_VERSION",
+    "_WINDOWS",
+    "_app_version_cache",
+    "_build_version",
+    "_get_app_version",
+    "_month_since",
+    "_project_short",
+    "_window_since",
+]
+
 _STORAGE_WARN_DAYS = 30
 _VERSION = "v1.1.0"
 
