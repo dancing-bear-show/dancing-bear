@@ -63,7 +63,7 @@ def save_credential_value(config_path: Path, profile: str, key: str, value: str)
     failure mid-write cannot truncate the credentials file. The file keeps its
     permission bits; one created by a race with a delete gets 0600.
     """
-    import configparser  # noqa: PLC0415 - stdlib, only needed on the save path
+    import configparser  # stdlib, only needed on the save path
 
     parser = configparser.ConfigParser(interpolation=None)
     parser.read(config_path)

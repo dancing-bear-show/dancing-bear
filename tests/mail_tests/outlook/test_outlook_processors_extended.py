@@ -81,9 +81,9 @@ class TestOutlookRulesExportResult(unittest.TestCase):
         self.assertEqual(result.out_path, "")
 
     def test_custom_values(self):
-        result = OutlookRulesExportResult(count=5, out_path=test_path("rules.yaml"))  # noqa: S108 - test fixture path
+        result = OutlookRulesExportResult(count=5, out_path=test_path("rules.yaml"))
         self.assertEqual(result.count, 5)
-        self.assertEqual(result.out_path, test_path("rules.yaml"))  # noqa: S108 - test fixture path
+        self.assertEqual(result.out_path, test_path("rules.yaml"))
 
 
 class TestOutlookRulesSyncResult(unittest.TestCase):
@@ -321,7 +321,7 @@ class TestOutlookRulesExportProcessorSadPath(unittest.TestCase):
         mock_client = Mock()
         mock_client.list_filters.side_effect = Exception("Export list failed")
 
-        payload = OutlookRulesExportPayload(client=mock_client, out_path=test_path("rules.yaml"))  # noqa: S108 - test fixture path
+        payload = OutlookRulesExportPayload(client=mock_client, out_path=test_path("rules.yaml"))
         processor = OutlookRulesExportProcessor()
         result = processor.process(payload)
 

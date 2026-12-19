@@ -92,13 +92,13 @@ class CacheStatsTests(TestCase):
         """CacheStatsProducer prints stats."""
         result = ResultEnvelope(
             status="success",
-            payload=CacheStatsResult(path=test_path("cache"), files=10, size_bytes=1024),  # noqa: S108 - test fixture path
+            payload=CacheStatsResult(path=test_path("cache"), files=10, size_bytes=1024),
         )
         buf = io.StringIO()
         with redirect_stdout(buf):
             CacheStatsProducer().produce(result)
         output = buf.getvalue()
-        self.assertIn(test_path("cache"), output)  # noqa: S108 - test fixture path
+        self.assertIn(test_path("cache"), output)
         self.assertIn("files=10", output)
         self.assertIn("size=1024", output)
 
@@ -108,7 +108,7 @@ class CacheClearTests(TestCase):
 
     def test_cache_clear_consumer_returns_request(self):
         """CacheClearRequestConsumer returns the request."""
-        request = CacheClearRequest(cache_path=test_path("test"))  # noqa: S108 - test fixture path
+        request = CacheClearRequest(cache_path=test_path("test"))
         consumer = CacheClearRequestConsumer(request)
         self.assertEqual(request, consumer.consume())
 
@@ -141,7 +141,7 @@ class CacheClearTests(TestCase):
         """CacheClearProducer prints cleared message."""
         result = ResultEnvelope(
             status="success",
-            payload=CacheClearResult(path=test_path("cache"), cleared=True),  # noqa: S108 - test fixture path
+            payload=CacheClearResult(path=test_path("cache"), cleared=True),
         )
         buf = io.StringIO()
         with redirect_stdout(buf):
@@ -152,7 +152,7 @@ class CacheClearTests(TestCase):
         """CacheClearProducer prints not exist message."""
         result = ResultEnvelope(
             status="success",
-            payload=CacheClearResult(path=test_path("cache"), cleared=False),  # noqa: S108 - test fixture path
+            payload=CacheClearResult(path=test_path("cache"), cleared=False),
         )
         buf = io.StringIO()
         with redirect_stdout(buf):
@@ -165,7 +165,7 @@ class CachePruneTests(TestCase):
 
     def test_cache_prune_consumer_returns_request(self):
         """CachePruneRequestConsumer returns the request."""
-        request = CachePruneRequest(cache_path=test_path("test"), days=7)  # noqa: S108 - test fixture path
+        request = CachePruneRequest(cache_path=test_path("test"), days=7)
         consumer = CachePruneRequestConsumer(request)
         self.assertEqual(request, consumer.consume())
 
@@ -205,7 +205,7 @@ class CachePruneTests(TestCase):
         """CachePruneProducer prints prune results."""
         result = ResultEnvelope(
             status="success",
-            payload=CachePruneResult(path=test_path("cache"), removed=5, days=7),  # noqa: S108 - test fixture path
+            payload=CachePruneResult(path=test_path("cache"), removed=5, days=7),
         )
         buf = io.StringIO()
         with redirect_stdout(buf):
@@ -220,7 +220,7 @@ class ConfigInspectTests(TestCase):
 
     def test_config_inspect_consumer_returns_request(self):
         """ConfigInspectRequestConsumer returns the request."""
-        request = ConfigInspectRequest(path=test_path("test.ini"))  # noqa: S108 - test fixture path
+        request = ConfigInspectRequest(path=test_path("test.ini"))
         consumer = ConfigInspectRequestConsumer(request)
         self.assertEqual(request, consumer.consume())
 

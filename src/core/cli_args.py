@@ -23,7 +23,7 @@ class OutlookAuthConfig:
     client_id_help: str | None = "Azure app (client) ID; defaults from profile or env"
     tenant_help: str | None = "AAD tenant (default: consumers)"
     tenant_default: str | None = "consumers"
-    token_help: str | None = "Path to token cache JSON (optional)"  # noqa: S107 - help text, not a password
+    token_help: str | None = "Path to token cache JSON (optional)"
 
 
 @dataclass

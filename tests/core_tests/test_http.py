@@ -17,10 +17,10 @@ def _make_requests_stub(responses: list) -> types.ModuleType:
             super().__init__(*args, **kwargs)
             self.response = response
 
-    class _ConnectionError(Exception):  # noqa: N818 - fake exception matching requests interface
+    class _ConnectionError(Exception):
         """Stub for requests.exceptions.ConnectionError."""
 
-    class _Timeout(Exception):  # noqa: N818 - fake exception matching requests interface
+    class _Timeout(Exception):
         """Stub for requests.exceptions.Timeout."""
 
     # Build an _Exceptions namespace using a module to avoid S116 (class field casing)

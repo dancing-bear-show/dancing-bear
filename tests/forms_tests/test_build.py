@@ -173,7 +173,7 @@ class TestSuccessfulBuild(BuildCase):
 class TestRefusals(BuildCase):
     def assertRefused(
         self, fx: Fixture, result, before: list[str], code: str | None = None
-    ) -> None:  # noqa: N802
+    ) -> None:
         self.assertEqual(result.rc, 1, result.out)
         if code:
             self.assertIn(code, result.codes())
@@ -696,7 +696,7 @@ class TestWriteFailures(BuildCase):
 
         return mock.patch("os.replace", side_effect=fake)
 
-    def assertNoMismatchedPair(self, fx: Fixture) -> None:  # noqa: N802
+    def assertNoMismatchedPair(self, fx: Fixture) -> None:
         """Either no PDF, no sidecar, or a sidecar whose pdf_sha256 is the PDF's."""
         out, side = fx.out(), Path(f"{fx.out()}.forms.json")
         if out.exists() and side.exists():

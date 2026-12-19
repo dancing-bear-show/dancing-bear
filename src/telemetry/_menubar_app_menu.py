@@ -137,11 +137,11 @@ class MenuMixin(OtelSectionsMixin, InsightsMixin):  # pragma: no cover  # fmt: s
 
         self._btn_login_item.state = 1 if _li.is_enabled() else 0
 
-    def _on_cycle_window(self, _sender: object) -> None:  # noqa: ARG002
+    def _on_cycle_window(self, _sender: object) -> None:
         self._window_idx = (self._window_idx + 1) % len(_WINDOWS)
         self._refresh(None)
 
-    def _on_cycle_otel_window(self, _sender: object) -> None:  # noqa: ARG002
+    def _on_cycle_otel_window(self, _sender: object) -> None:
         self._otel_window_idx = (self._otel_window_idx + 1) % len(_OTEL_WINDOWS)
         self._refresh(None)
 

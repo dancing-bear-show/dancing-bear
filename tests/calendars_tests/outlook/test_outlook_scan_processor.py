@@ -32,10 +32,10 @@ class FakeScanService:
     messages: dict = field(default_factory=dict)
     raise_on_get: str | None = None  # message id that causes get_message to raise
 
-    def search_inbox_messages(self, query: str, *, days: int, top: int, pages: int) -> list[str]:  # noqa: ARG002
+    def search_inbox_messages(self, query: str, *, days: int, top: int, pages: int) -> list[str]:
         return list(self.message_ids)
 
-    def get_message(self, mid: str, *, select_body: bool = False) -> dict:  # noqa: ARG002
+    def get_message(self, mid: str, *, select_body: bool = False) -> dict:
         if mid == self.raise_on_get:
             raise RuntimeError(f"fetch failed for {mid}")
         return self.messages.get(mid, {})

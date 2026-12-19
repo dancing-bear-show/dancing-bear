@@ -73,7 +73,7 @@ class RefreshMixin:  # pragma: no cover  # fmt: skip
         self._poll_timer = _rumps.Timer(self._refresh, new_interval)
         self._poll_timer.start()
 
-    def _refresh(self, _sender: object) -> None:  # noqa: ARG002
+    def _refresh(self, _sender: object) -> None:
         if self._refresh_running:
             return
         self._refresh_running = True

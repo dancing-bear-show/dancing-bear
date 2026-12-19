@@ -19,7 +19,7 @@ from calendars.outlook_pipelines.verify import (
     OutlookVerifyRequest,
     OutlookVerifyRequestConsumer,
 )
-from tests.calendars_tests.fixtures import make_occurrence as _make_occurrence  # noqa: E402
+from tests.calendars_tests.fixtures import make_occurrence as _make_occurrence
 
 
 class CalendarPipelineTests(TestCase):

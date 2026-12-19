@@ -63,15 +63,15 @@ def __getattr__(name: str) -> object:
     }
 
     if name in _textual_exports:
-        from telemetry.tui import _widgets  # noqa: PLC0415
+        from telemetry.tui import _widgets
 
         return getattr(_widgets, name)
     if name in _stats_exports:
-        from telemetry.tui import _stats  # noqa: PLC0415
+        from telemetry.tui import _stats
 
         return getattr(_stats, name)
     if name in _app_exports:
-        from telemetry.tui import _app  # noqa: PLC0415
+        from telemetry.tui import _app
 
         return getattr(_app, name)
     raise AttributeError(f"module 'telemetry.tui' has no attribute {name!r}")

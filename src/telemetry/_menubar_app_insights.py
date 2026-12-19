@@ -21,7 +21,7 @@ class InsightsMixin:
         return parts[-1][:32] if parts else ""
 
     def _make_tip_click_handler(self, idx: int):
-        def _handler(_sender: object) -> None:  # noqa: ARG001
+        def _handler(_sender: object) -> None:
             # Late import avoids circular: _menubar_app imports this module.
             import rumps as _rumps
 

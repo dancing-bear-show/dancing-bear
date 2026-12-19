@@ -57,7 +57,7 @@ NUMERIC = "4817263.59"
 
 
 class LeakCase(FormsCase):
-    def assertNoLeak(self, label: str, text: str, sentinels: list[str]) -> None:  # noqa: N802
+    def assertNoLeak(self, label: str, text: str, sentinels: list[str]) -> None:
         self.assertEqual(leaked(text, sentinels), [], f"{label} leaked a fixture value")
 
     def check(self, label: str, result: CliResult, sentinels: list[str]) -> None:

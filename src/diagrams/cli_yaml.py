@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 def _load_yaml(content: str) -> dict | None:
     try:
-        import yaml  # noqa: PLC0415
+        import yaml
 
         return yaml.safe_load(content)
     except ImportError:
@@ -63,7 +63,7 @@ def _build_sequence_from_spec(spec: dict) -> str:
             actor=p_spec.get("actor", False),
         )
     for m_spec in spec.get("messages", []):
-        from .mermaid import MessageOptions  # noqa: PLC0415
+        from .mermaid import MessageOptions
 
         builder.message(
             src=m_spec["sender"],

@@ -251,7 +251,7 @@ class RunLabelsCommandsTests(unittest.TestCase):
         ):
             mock_processor_cls.return_value.process.return_value = envelope
             args = self._make_args(dry_run=True)
-            args._gmail_client = fake_client  # noqa: SLF001 - test seam, not the module under test's leak
+            args._gmail_client = fake_client
 
             with patch.object(MailContext, "get_gmail_client", return_value=fake_client):
                 result = commands_plan.run_labels_sync(args)
@@ -332,7 +332,7 @@ class RunLabelsCommandsTests(unittest.TestCase):
             {"id": "L2", "name": "Personal"},
         ]
         args = self._make_args()
-        args._gmail_client = client  # noqa: SLF001 - documented injection seam
+        args._gmail_client = client
 
         with capture_stdout() as buf:
             result = commands_plan.run_labels_list(args)
@@ -349,7 +349,7 @@ class RunLabelsCommandsTests(unittest.TestCase):
         client = MagicMock()
         client.list_labels.return_value = [{"id": "L3"}]
         args = self._make_args()
-        args._gmail_client = client  # noqa: SLF001 - documented injection seam
+        args._gmail_client = client
 
         with capture_stdout() as buf:
             result = commands_plan.run_labels_list(args)

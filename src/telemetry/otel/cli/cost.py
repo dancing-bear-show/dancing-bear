@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
     envelope = CostScanProcessor().process(RequestConsumer(request).consume())
     # Pass rendering context via diagnostics so the producer can render correctly
     if envelope.ok():
-        producer._produce_success(  # noqa: SLF001 - direct call to pass extra context
+        producer._produce_success(
             envelope.unwrap(),
             {"fmt": args.format, "breakdown": args.breakdown, "sort_key": args.sort},
         )

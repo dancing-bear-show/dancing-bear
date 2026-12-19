@@ -100,7 +100,7 @@ class _DetailModal(ModalScreen):
         self._content = content
 
     def compose(self) -> ComposeResult:  # pragma: no cover - needs a mounted app
-        from rich.panel import Panel  # noqa: PLC0415 - local import keeps Textual deps isolated
+        from rich.panel import Panel  # local import keeps Textual deps isolated
 
         with VerticalScroll(id="detail-scroll"):
             yield Static(
@@ -148,7 +148,7 @@ class HeaderPanel(Static):
     """Session summary header (not focusable)."""
 
     def update_summary(self, summary: SessionSummary) -> None:
-        from telemetry.tui._renderers import _render_header_text  # noqa: PLC0415
+        from telemetry.tui._renderers import _render_header_text
 
         self.update(_render_header_text(summary))
 

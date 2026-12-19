@@ -110,7 +110,7 @@ class TestCostScanProcessorHappyPath(unittest.TestCase):
         result = CostScanResult(metrics=metrics)
         writer, buf = _make_output_writer()
         producer = CostScanProducer(writer=writer)
-        producer._produce_success(result, {"fmt": "table", "breakdown": "none", "sort_key": "time"})  # noqa: SLF001
+        producer._produce_success(result, {"fmt": "table", "breakdown": "none", "sort_key": "time"})
 
         output = buf.getvalue()
         self.assertIn("0.03", output)
@@ -225,7 +225,7 @@ class TestTranscriptParseProcessorHappyPath(unittest.TestCase):
         producer = TranscriptParseProducer(writer=writer)
         stdout_buf = io.StringIO()
         with patch("sys.stdout", stdout_buf):
-            producer._produce_success(result, {"fmt": "table"})  # noqa: SLF001
+            producer._produce_success(result, {"fmt": "table"})
 
         output = stdout_buf.getvalue()
         self.assertIn("abc123", output)
@@ -253,7 +253,7 @@ class TestTranscriptParseProcessorHappyPath(unittest.TestCase):
         with patch("sys.stdout", buf):
             writer, _ = _make_output_writer()
             producer = TranscriptParseProducer(writer=writer)
-            producer._produce_success(result, {"fmt": "json"})  # noqa: SLF001
+            producer._produce_success(result, {"fmt": "json"})
 
         output = buf.getvalue()
         data = json.loads(output)
@@ -268,7 +268,7 @@ class TestTranscriptParseProcessorHappyPath(unittest.TestCase):
         result = TranscriptParseResult(results=[])
         writer, buf = _make_output_writer()
         producer = TranscriptParseProducer(writer=writer)
-        producer._produce_success(result, {"fmt": "table"})  # noqa: SLF001
+        producer._produce_success(result, {"fmt": "table"})
 
         self.assertIn("No sessions processed", buf.getvalue())
 

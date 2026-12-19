@@ -55,7 +55,7 @@ def _parse_env_int(key: str, default: int) -> int:
 
 def _make_session():
     """Lazy-import requests and return a new Session."""
-    import requests  # noqa: PLC0415 - intentional lazy import
+    import requests  # intentional lazy import
 
     return requests.Session()
 
@@ -120,7 +120,7 @@ class HttpClient:
             except ValueError:
                 pass
             # Try HTTP-date format (e.g. "Wed, 25 Jun 2026 15:00:00 GMT")
-            from email.utils import parsedate_to_datetime  # noqa: PLC0415 - stdlib lazy import
+            from email.utils import parsedate_to_datetime  # stdlib lazy import
 
             dt = parsedate_to_datetime(value)
             delta = (dt - datetime.now(UTC)).total_seconds()
@@ -230,7 +230,7 @@ class HttpClient:
         body: HttpRequestBody | None = None,
     ) -> Any:
         """Execute a single HTTP attempt; returns response or None to retry, raises on terminal error."""
-        import requests as _requests  # noqa: PLC0415 - intentional lazy import
+        import requests as _requests  # intentional lazy import
 
         b = body or HttpRequestBody()
         self._log_request(method, url, hdrs, attempt)

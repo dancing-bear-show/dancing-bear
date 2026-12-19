@@ -154,7 +154,7 @@ class TestOutlookRulesExportProducer(unittest.TestCase):
     def test_success(self):
         result = ResultEnvelope(
             status="success",
-            payload=OutlookRulesExportResult(count=5, out_path=test_path("rules.yaml")),  # noqa: S108 - test fixture path
+            payload=OutlookRulesExportResult(count=5, out_path=test_path("rules.yaml")),
         )
         producer = OutlookRulesExportProducer()
 
@@ -162,7 +162,7 @@ class TestOutlookRulesExportProducer(unittest.TestCase):
             producer.produce(result)
 
         self.assertIn("Exported 5 rules", buf.getvalue())
-        self.assertIn(test_path("rules.yaml"), buf.getvalue())  # noqa: S108 - test fixture path
+        self.assertIn(test_path("rules.yaml"), buf.getvalue())
 
     def test_error_cases(self):
         cases = [
@@ -656,7 +656,7 @@ class TestOutlookCategoriesExportProducer(unittest.TestCase):
     def test_success(self):
         result = ResultEnvelope(
             status="success",
-            payload=OutlookCategoriesExportResult(count=3, out_path=test_path("cats.yaml")),  # noqa: S108 - test fixture path
+            payload=OutlookCategoriesExportResult(count=3, out_path=test_path("cats.yaml")),
         )
         producer = OutlookCategoriesExportProducer()
 

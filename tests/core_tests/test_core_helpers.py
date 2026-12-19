@@ -170,12 +170,12 @@ class CoreAuthTests(unittest.TestCase):
                     "profile",
                     "cli_client",
                     "cli_tenant",
-                    test_path("token.json"),  # noqa: S108 - test fixture path
+                    test_path("token.json"),
                 )
 
         self.assertEqual(client, "cli_client")
         self.assertEqual(tenant, "cli_tenant")
-        self.assertEqual(token, test_path("token.json"))  # noqa: S108 - test fixture path
+        self.assertEqual(token, test_path("token.json"))
 
     def test_build_outlook_service_from_args_passes_values(self):
         from core import auth as core_auth
@@ -191,7 +191,7 @@ class CoreAuthTests(unittest.TestCase):
             def __init__(self, ctx):
                 self.ctx = ctx
 
-        args = SimpleNamespace(profile="profile", client_id="cli_id", tenant="cli_tenant", token="cli_token")  # noqa: S106  # nosec B106 - test fixture path  # fmt: skip
+        args = SimpleNamespace(profile="profile", client_id="cli_id", tenant="cli_tenant", token="cli_token")  # nosec B106 - test fixture path  # fmt: skip
         with patch(
             "core.auth.resolve_outlook_credentials", return_value=("cid", "ten", "tok")
         ) as mocked:
@@ -220,7 +220,7 @@ class CoreAuthTests(unittest.TestCase):
             def authenticate(self):
                 self.authed = True
 
-        args = SimpleNamespace(profile="profile", credentials="cred", token="tok", cache="cache")  # noqa: S106  # nosec B106 - test fixture path
+        args = SimpleNamespace(profile="profile", credentials="cred", token="tok", cache="cache")  # nosec B106 - test fixture path
         svc = core_auth.build_gmail_service_from_args(args, service_cls=DummyService)
         self.assertTrue(getattr(svc, "authed", False))
         self.assertEqual(DummyService.seen_args.profile, "profile")

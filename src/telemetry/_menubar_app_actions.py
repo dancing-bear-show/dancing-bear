@@ -54,7 +54,7 @@ class ActionsMixin:
         except Exception:  # nosec B110 - pbcopy failure is non-fatal; clipboard update is best-effort
             pass
 
-    def _on_configure(self, _sender: object) -> None:  # noqa: ARG002
+    def _on_configure(self, _sender: object) -> None:
         import rumps as _rumps
 
         from telemetry._menubar_config import _load_config
@@ -96,7 +96,7 @@ class ActionsMixin:
                 ),
             )
 
-    def _on_toggle_login_item(self, _sender: object) -> None:  # noqa: ARG002
+    def _on_toggle_login_item(self, _sender: object) -> None:
         import rumps as _rumps
 
         if not _login_item.is_bundle_mode():
@@ -134,7 +134,7 @@ class ActionsMixin:
             project_dir.rmdir()
         return deleted
 
-    def _on_clear(self, _sender: object) -> None:  # noqa: ARG002
+    def _on_clear(self, _sender: object) -> None:
         import rumps as _rumps
 
         response = _rumps.alert(

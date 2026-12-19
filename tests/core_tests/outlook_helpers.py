@@ -62,7 +62,7 @@ class FakeMailClient(OutlookMailMixin):
         h["ConsistencyLevel"] = "eventual"
         return h
 
-    def cfg_get_json(self, key, ttl=300):  # noqa: ARG002 - ttl unused in fake
+    def cfg_get_json(self, key, ttl=300):
         return self._cfg_cache.get(key)
 
     def cfg_put_json(self, key, data):

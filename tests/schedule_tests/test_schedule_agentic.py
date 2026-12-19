@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.agentic_builder_contract import AgenticBuilderContractMixin
-from tests.fixtures import make_path_mock as _make_path_mock  # noqa: E402
+from tests.fixtures import make_path_mock as _make_path_mock
 
 
 class TestScheduleAgenticContract(AgenticBuilderContractMixin, unittest.TestCase):

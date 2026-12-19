@@ -52,7 +52,7 @@ class AppleMusicClient:
         params: dict[str, object] | None = None,
         json_body: dict | None = None,
     ) -> dict:
-        import requests as _requests  # noqa: PLC0415 - intentional lazy import
+        import requests as _requests  # intentional lazy import
 
         path = self._make_path(path)
         try:

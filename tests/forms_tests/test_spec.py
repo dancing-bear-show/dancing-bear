@@ -123,7 +123,7 @@ class TestChoiceShorthand(unittest.TestCase):
 
 
 class TestSpecErrors(unittest.TestCase):
-    def assertSpecError(self, text: str, contains_path: str | None = None) -> SpecError:  # noqa: N802
+    def assertSpecError(self, text: str, contains_path: str | None = None) -> SpecError:
         with self.assertRaises(SpecError) as ctx:
             parse_spec(text)
         self.assertEqual(ctx.exception.code, "E_SPEC")

@@ -187,7 +187,7 @@ def _accumulate_loc_delta(
 def _accumulate_commit_count(
     value: float,
     attrs: dict[str, object],
-    counters: dict[str, object],  # noqa: ARG001
+    counters: dict[str, object],
 ) -> None:
     """Add a commit.count datapoint into counters['commits_today']."""
     counters["commits_today"] = _safe_int(counters["commits_today"], 0) + _safe_int(value, 0)

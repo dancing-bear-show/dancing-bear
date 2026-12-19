@@ -22,7 +22,7 @@ class OutlookServiceArgsConfig:
     profile_attr: str = "profile"
     client_id_attr: str = "client_id"
     tenant_attr: str = "tenant"
-    token_attr: str = "token"  # noqa: S107 - attribute name, not a secret
+    token_attr: str = "token"
 
 
 @dataclass
@@ -31,7 +31,7 @@ class GmailServiceArgsConfig:
 
     profile_attr: str = "profile"
     credentials_attr: str = "credentials"
-    token_attr: str = "token"  # noqa: S107 - attribute name, not a secret
+    token_attr: str = "token"
     cache_attr: str = "cache"
 
 

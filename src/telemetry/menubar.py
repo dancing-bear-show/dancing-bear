@@ -25,12 +25,12 @@ except ImportError:
 # Keep this import block here so the patched names live in this module's namespace.
 try:
     from AppKit import (
-        NSAttributedString,  # noqa: F401
-        NSColor,  # noqa: F401
-        NSFont,  # noqa: F401
-        NSFontAttributeName,  # noqa: F401
-        NSForegroundColorAttributeName,  # noqa: F401
-        NSMutableAttributedString,  # noqa: F401
+        NSAttributedString,
+        NSColor,
+        NSFont,
+        NSFontAttributeName,
+        NSForegroundColorAttributeName,
+        NSMutableAttributedString,
         NSPasteboard,  # noqa: F401
         NSPasteboardTypeString,  # noqa: F401
     )
@@ -41,7 +41,7 @@ except ImportError:
 
 from telemetry._menubar_app import (
     _HAS_RUMPS,  # noqa: F401
-    TelemetryMenubarApp,  # noqa: F401
+    TelemetryMenubarApp,
 )
 from telemetry._menubar_app_state import (
     _OTEL_WINDOWS,  # noqa: F401
@@ -84,10 +84,10 @@ from telemetry._menubar_config import (
     _parse_config_text,  # noqa: F401
 )
 from telemetry._menubar_config import (
-    _load_config as _load_config_impl,  # noqa: F401
+    _load_config as _load_config_impl,
 )
 from telemetry._menubar_config import (
-    _save_config as _save_config_impl,  # noqa: F401
+    _save_config as _save_config_impl,
 )
 from telemetry._menubar_display import (
     _BLOCK_CHARS,  # noqa: F401
@@ -99,8 +99,8 @@ from telemetry._menubar_display import (
     _window_since_impl,
 )
 from telemetry._menubar_renderers import (
-    _icon_substitutions,  # noqa: F401
-    _icon_token_stream,  # noqa: F401
+    _icon_substitutions,
+    _icon_token_stream,
     _render_icon_plain,  # noqa: F401
 )
 
@@ -194,7 +194,7 @@ def _acquire_instance_lock() -> None:
     """
     if not _HAS_FCNTL:
         return
-    global _instance_lock_fd  # noqa: PLW0603
+    global _instance_lock_fd
     _CLAUDE_DIR.mkdir(parents=True, exist_ok=True)
     fd = os.open(str(_LOCK_PATH), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:

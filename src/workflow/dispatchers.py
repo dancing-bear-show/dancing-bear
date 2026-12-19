@@ -87,7 +87,7 @@ def _run_cli_command(cmd: str, *, timeout: int = 300) -> dict[str, Any]:
             shell=True,
             capture_output=True,
             text=True,
-            timeout=timeout,  # noqa: S602
+            timeout=timeout,
         )
         return {
             "status": "ok" if proc.returncode == 0 else "error",

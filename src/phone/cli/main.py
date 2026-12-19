@@ -22,7 +22,7 @@ from core.cli_framework import CLIApp
 from core.pipeline import run_pipeline  # noqa: F401
 
 from ..helpers import (  # noqa: F401
-    load_layout,  # noqa: F401
+    load_layout,
     read_yaml,
     write_yaml,
 )
@@ -51,7 +51,7 @@ from .cmd_layout import (  # noqa: F401
 )
 
 # Import command implementations from split siblings
-from .cmd_merge import cmd_merge_folders, cmd_reorg  # noqa: F401
+from .cmd_merge import cmd_merge_folders, cmd_reorg
 from .cmd_profile import (  # noqa: F401
     _DEFAULT_DISPLAY_NAME,
     _DEFAULT_HS_IDENTIFIER,

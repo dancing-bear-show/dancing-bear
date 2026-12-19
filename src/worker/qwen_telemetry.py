@@ -273,7 +273,7 @@ def _post(url: str, body: dict[str, object], timeout: float) -> None:
     import urllib.request
 
     data = json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(  # noqa: S310 - url is the resolved local/configured OTLP endpoint, not user input
+    req = urllib.request.Request(
         url, data=data, headers={"Content-Type": "application/json"}, method="POST"
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310 - fixed configured OTLP endpoint, not user-controlled

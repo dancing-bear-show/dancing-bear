@@ -25,11 +25,11 @@ def _make_host() -> InsightsMixin:
         _insights_tip_rows: list
         _insights_tip_hints: list
 
-        def _copy_to_clipboard(self, text: str) -> None:  # noqa: ARG002
-            pass
+        def _copy_to_clipboard(self, text: str) -> None:
+            pass  # stub: host-class hook, unused here
 
-        def _notify(self, title: str, msg: str) -> None:  # noqa: ARG002
-            pass
+        def _notify(self, title: str, msg: str) -> None:
+            pass  # stub: host-class hook, unused here
 
     host = _Host()
     host._hdr_insights = NS(title="SENTINEL")
