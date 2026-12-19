@@ -13,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
+from .report import ACCEPTABLE_WARNINGS
 from .spec_builders import _build_field, _build_inject, _build_rule, _build_table, _enum, _ignore
 from .spec_model import (
     FORM_ID_RE,
@@ -24,7 +25,6 @@ from .spec_model import (
     TableSpec,
     spec_error,
 )
-from .report import ACCEPTABLE_WARNINGS
 from .spec_readers import (
     _as_list,
     _as_mapping,
