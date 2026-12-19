@@ -661,6 +661,24 @@ def make_fill(name: str, **overrides: Any) -> str:
     return dump_fill(fill_data(name, **overrides))
 
 
+def _pin_image_name(doc: Any, page: Any) -> None:
+    """Rename the page's image resource to a fixed name.
+
+    PyMuPDF names each inserted image ``fzImg-<per-process base>-<global
+    counter>``, so two otherwise identical pages get different content streams.
+    The fixture promises identical streams across tags, so pin the name.
+    """
+    name = page.get_images()[0][7]
+    fixed = "fzImgFixed"
+    for contents in page.get_contents():
+        doc.update_stream(
+            contents, doc.xref_stream(contents).replace(name.encode(), fixed.encode())
+        )
+    kind, value = doc.xref_get_key(page.xref, "Resources")
+    holder = int(value.split()[0]) if kind == "xref" else page.xref
+    doc.update_object(holder, doc.xref_object(holder).replace(name, fixed))
+
+
 def make_attachment(path: str | Path, pages: int = 1, tag: str = "a", image: bool = False) -> Path:
     """Write a PDF attachment. ``image=True`` makes image-only pages.
 
@@ -680,6 +698,7 @@ def make_attachment(path: str | Path, pages: int = 1, tag: str = "a", image: boo
             samples = (digest * 24)[: 16 * 16 * 3]
             pix = pymupdf.Pixmap(pymupdf.csRGB, 16, 16, samples, False)
             page.insert_image(pymupdf.Rect(20, 20, 180, 180), pixmap=pix)
+            _pin_image_name(doc, page)
         else:
             page.insert_text((24, 60), f"attachment {tag} page {number}", fontsize=11)
     doc.save(str(out))
