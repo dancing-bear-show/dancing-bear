@@ -33,7 +33,7 @@ class PreflightCase(FormsCase):
     def codes(self, report: Report, level: str | None = None) -> list[str]:
         return [f.code for f in report.findings if level is None or f.level == level]
 
-    def assertClean(self, report: Report) -> None:  # noqa: N802
+    def assertClean(self, report: Report) -> None:
         self.assertEqual([f.code for f in report.errors(strict=True)], [])
 
 

@@ -1161,7 +1161,7 @@ class TestResumeCLIExportPdf(unittest.TestCase):
         if not shutil.which("soffice"):
             self.skipTest("soffice not installed — happy-path test skipped")
         try:
-            from docx import Document  # noqa: F401
+            from docx import Document
         except Exception:
             self.skipTest("python-docx not installed")
 

@@ -100,7 +100,7 @@ def _cmd_list(args: argparse.Namespace) -> int:
                 "Run 'make venv' and use the repo .venv interpreter.",
                 ExitCode.ERROR,
             ) from exc
-        except Exception:  # noqa: BLE001 # nosec B110 - per-file parse resilience: skip malformed YAML and continue listing
+        except Exception:  # nosec B110 - per-file parse resilience: skip malformed YAML and continue listing
             rows.append(
                 {
                     "file": rel,

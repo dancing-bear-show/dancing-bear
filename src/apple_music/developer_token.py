@@ -60,8 +60,8 @@ def _load_private_key(key_path: str | Path):
         )
     try:
         # Lazy import: cryptography is an optional/transitive dep in this repo.
-        from cryptography.hazmat.primitives.asymmetric import ec  # noqa: PLC0415
-        from cryptography.hazmat.primitives.serialization import (  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives.serialization import (
             load_pem_private_key,
         )
     except ImportError as exc:  # pragma: no cover - environment-dependent
@@ -88,7 +88,7 @@ def _load_private_key(key_path: str | Path):
 
 def _ecdsa_der_to_raw(signature: bytes) -> bytes:
     """Convert a DER-encoded ECDSA signature to the raw r||s form JWS requires."""
-    from cryptography.hazmat.primitives.asymmetric.utils import (  # noqa: PLC0415
+    from cryptography.hazmat.primitives.asymmetric.utils import (
         decode_dss_signature,
     )
 
@@ -142,8 +142,8 @@ def mint_developer_token(
         for part in (header, payload)
     ).encode("ascii")
 
-    from cryptography.hazmat.primitives import hashes  # noqa: PLC0415
-    from cryptography.hazmat.primitives.asymmetric import ec  # noqa: PLC0415
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
 
     der_signature = key.sign(signing_input, ec.ECDSA(hashes.SHA256()))
     return f"{signing_input.decode('ascii')}.{_b64url_encode(_ecdsa_der_to_raw(der_signature))}"
