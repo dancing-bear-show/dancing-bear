@@ -144,6 +144,15 @@ slides = "slides.__main__:main"
 # Ruff config lives in ruff.toml, not here: qlty's format driver never sees
 # pyproject.toml (see the header of ruff.toml).
 
+[tool.mypy]
+# Single source of truth for flags that must hold for CI, the Makefile gates
+# (bin/mypy_ratchet.py runs mypy with cwd at the repo root) and ad-hoc/IDE runs.
+# A stale `# type: ignore` fails the typecheck gates. An ignore needed on only
+# one platform (CI is Linux; rumps is darwin-only) must be written
+# `# type: ignore[code, unused-ignore]`, not handled by dropping this flag.
+# ignore_missing_imports stays on the command line, unchanged.
+warn_unused_ignores = true
+
 [tool.vulture]
 # Scan src/ wholesale rather than enumerating packages. An enumerated list
 # silently skips any newly added package: slides, sheets, maker, and qlty all
