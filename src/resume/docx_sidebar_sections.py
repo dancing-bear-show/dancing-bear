@@ -32,7 +32,6 @@ from .docx_styles import _apply_paragraph_shading, _parse_hex_color, _tight_para
 from .render_config import CenteredHeaderLineStyle, config_flag
 from .schema_items import PriorityItem
 
-
 # Fallback usable width: US Letter (8.5") minus the default 0.5" margins.
 # Only used when the real section geometry cannot be read; page size and
 # margins (page.margins_in) are both configurable, so prefer the measured

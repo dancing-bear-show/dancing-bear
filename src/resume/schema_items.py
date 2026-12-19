@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
-from .schema_base import _Item, _as_items
+from .schema_base import _as_items, _Item
 
 __all__ = [
     "PriorityItem",
