@@ -1,6 +1,7 @@
 """List Python files the branch created or grew past a line-count threshold.
 
-Usage: oversized_files.py BASE_REF SOURCE_THRESHOLD TEST_THRESHOLD > OUT.json
+Usage: oversized_files.py BASE_REF SOURCE_THRESHOLD TEST_THRESHOLD
+           [BRANCH_JSON_OR_DASH] > OUT.json
 
 Run from the repo root. The changed set is the union of committed changes
 (``git diff BASE...HEAD``), uncommitted edits and untracked files; only existing
@@ -15,10 +16,18 @@ Every path at or over its threshold is classified against BASE_REF:
 
 ``new`` and ``crossed`` go to ``split_candidates``; ``preexisting`` goes to
 ``report_only`` (splitting a monster the branch merely touched would balloon the
-change). An unresolvable BASE_REF is an error, never "nothing changed".
+change). An unresolvable base is an error, never "nothing changed".
 
-Prints ``{"base", "source_threshold", "test_threshold", "split_candidates",
-"report_only", "checked"}``; both lists are sorted by path and hold
+The optional 4th argument names a ``branch.json`` (a run's recorded baseline).
+When it is a path to an existing file whose string ``baseline_head`` is
+non-empty, that ref is the base (``"base_source": "branch.json"``); with ``-``,
+a missing file, or a missing/empty key, BASE_REF is used (``"param"``). A file
+that exists but is not a JSON object, or whose ``baseline_head`` is not a
+non-empty string of the right type or does not resolve, is an error; there is
+no silent fallback.
+
+Prints ``{"base", "base_source", "source_threshold", "test_threshold",
+"split_candidates", "report_only", "checked"}``; both lists are sorted by path and hold
 ``{"path", "kind", "lines", "base_lines", "status"}``.
 
 Stdlib only so it runs under ``./bin/py -I`` with no repo imports.
@@ -104,7 +113,35 @@ def classify(lines: int, base_lines: int | None, threshold: int) -> str | None:
     return "crossed" if base_lines < threshold else "preexisting"
 
 
-def scan(base: str, source_threshold: int, test_threshold: int) -> dict:
+def choose_base(base_ref: str, branch_json: str) -> tuple[str, str]:
+    """Pick the base: branch.json ``baseline_head`` when recorded, else BASE_REF.
+
+    Returns ``(ref, source)`` with source ``"branch.json"`` or ``"param"``.
+    Raises GitError for a file that exists but cannot be used.
+    """
+    path = Path(branch_json)
+    if branch_json == "-" or not path.is_file():
+        return base_ref, "param"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise GitError(f"{branch_json} is not valid JSON ({exc})") from exc
+    if not isinstance(data, dict):
+        raise GitError(f"{branch_json} is not a JSON object")
+    head = data.get("baseline_head")
+    if head is None or head == "":
+        return base_ref, "param"
+    if not isinstance(head, str):
+        raise GitError(f"{branch_json}: baseline_head must be a string")
+    return head, "branch.json"
+
+
+def scan(
+    base: str,
+    source_threshold: int,
+    test_threshold: int,
+    base_source: str = "param",
+) -> dict:
     """Examine the changed set and build the report."""
     resolve_base(base)
     candidates: list[Finding] = []
@@ -125,6 +162,7 @@ def scan(base: str, source_threshold: int, test_threshold: int) -> dict:
         (report_only if status == "preexisting" else candidates).append(finding)
     return {
         "base": base,
+        "base_source": base_source,
         "source_threshold": source_threshold,
         "test_threshold": test_threshold,
         "split_candidates": [asdict(f) for f in candidates],
@@ -134,13 +172,16 @@ def scan(base: str, source_threshold: int, test_threshold: int) -> dict:
 
 
 def main(argv: list[str]) -> int:
-    """CLI entry: BASE_REF SOURCE_THRESHOLD TEST_THRESHOLD; JSON on stdout."""
-    usage = "usage: oversized_files.py BASE_REF SOURCE_THRESHOLD TEST_THRESHOLD\n"
-    if len(argv) != 3 or not (argv[1].isdigit() and argv[2].isdigit()):
+    """CLI entry: BASE_REF SOURCE_THRESHOLD TEST_THRESHOLD [BRANCH_JSON]; JSON on stdout."""
+    usage = (
+        "usage: oversized_files.py BASE_REF SOURCE_THRESHOLD TEST_THRESHOLD [BRANCH_JSON_OR_DASH]\n"
+    )
+    if len(argv) not in (3, 4) or not (argv[1].isdigit() and argv[2].isdigit()):
         sys.stderr.write(usage)
         return 2
     try:
-        report = scan(argv[0], int(argv[1]), int(argv[2]))
+        base, base_source = choose_base(argv[0], argv[3] if len(argv) == 4 else "-")
+        report = scan(base, int(argv[1]), int(argv[2]), base_source)
     except GitError as exc:
         sys.stderr.write(f"oversized_files.py: {exc}\n")
         return 1

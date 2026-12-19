@@ -55,6 +55,9 @@ description: >
          |                            created or grew past 500/700 lines; runs after clear-markers
          |                            because that stage rewrites scaffold-spec paths and would
          |                            miss markers in split-out files)
+         |
+    verify-decompose (inline -- lint + typecheck the files dc-decompose touched)
+         |
     human-gate
 
   Wave 2 cost estimate: ~$0.003 per file at Haiku rates.
@@ -1089,12 +1092,94 @@ stages:
     writes_to:
       - outputs/marker-summary.json
 
+  # -- Verify decompose output ---------------------------------------------------
+  # run-tests and verify-corrections key off scaffold-spec.json paths, so files
+  # dc-decompose creates are checked only by its own `make test`. Lint and
+  # type-check exactly the paths it reports touching.
+
+  - name: verify-decompose
+    kind: gather
+    executor: inline
+    depends_on: [dc-decompose]
+    reads_from: [dc-decompose]
+    description: |
+      Lint and type-check the files dc-decompose touched. Reads files_touched
+      from {workspace}/validation/decompose-files.json, keeps existing .py paths
+      (deleted originals are skipped), runs the same lint (qlty check) and
+      per-file type check (mypy, as `make typecheck` does) used by run-tests,
+      and writes {workspace}/validation/decompose-verify.json. An empty
+      files_touched writes a skipped result and passes. A failing tool fails
+      this stage; there is no auto-fix here, human-gate reports it. Run from the
+      repo root (strip the common 8-space indent from the body):
+
+        python3 -I -S - "{workspace}" <<'PYEOF'
+        import json, os, subprocess, sys
+
+        workspace = sys.argv[1]
+        if not workspace:
+            sys.exit("FAIL: empty workspace argv; refusing to operate against filesystem root")
+
+        with open(os.path.join(workspace, "validation", "decompose-files.json"), encoding="utf-8") as fh:
+            touched = json.load(fh).get("files_touched", [])
+        if not isinstance(touched, list) or not all(isinstance(p, str) for p in touched):
+            sys.exit("FAIL: files_touched must be a list of strings")
+        for p in touched:
+            if os.path.isabs(p) or ".." in p.split("/") or p.startswith("-"):
+                sys.exit("FAIL: unsafe path in files_touched: " + p)
+
+        files = sorted(p for p in set(touched) if p.endswith(".py") and os.path.isfile(p))
+        skipped = sorted(p for p in set(touched) if p not in files)
+
+        env = dict(os.environ, PYTHONPATH=os.path.join(os.getcwd(), "src"))
+
+        def text(value):
+            if value is None:
+                return ""
+            return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value
+
+        def run(cmd, timeout_s=900):
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s, env=env, check=False)
+                return dict(exit_code=proc.returncode, output=(proc.stdout + proc.stderr)[-20000:])
+            except subprocess.TimeoutExpired as exc:
+                partial = (text(exc.stdout) + text(exc.stderr))[-20000:]
+                return dict(exit_code=124, output="TIMEOUT after %ds\n%s" % (timeout_s, partial))
+
+        if files:
+            lint = run([os.path.expanduser("~/.qlty/bin/qlty"), "check"] + files)
+            typecheck = run(["./bin/py", "-m", "mypy", "--ignore-missing-imports"] + files)
+            results = dict(
+                skipped=False, checked=files, not_checked=skipped,
+                lint=dict(passed=lint["exit_code"] == 0, **lint),
+                typecheck=dict(passed=typecheck["exit_code"] == 0, **typecheck),
+            )
+            failed = [n for n in ("lint", "typecheck") if not results[n]["passed"]]
+        else:
+            results = dict(skipped=True, checked=[], not_checked=skipped, reason="no existing .py files in files_touched")
+            failed = []
+
+        with open(os.path.join(workspace, "validation", "decompose-verify.json"), "w", encoding="utf-8") as fh:
+            json.dump(results, fh, indent=2)
+        if failed:
+            print("DECOMPOSE VERIFY FAILED: " + ", ".join(failed))
+            sys.exit(1)
+        print("Decompose verify passed." if files else "Decompose verify skipped: nothing to check.")
+        PYEOF
+    agent:
+      role: code-writer
+      model: sonnet
+      tools: [Read, Bash]
+      access: read-write
+    required: true
+    writes_to:
+      - validation/decompose-verify.json
+
   # -- Human gate ----------------------------------------------------------------
 
   - name: human-gate
     kind: propose
-    depends_on: [dc-decompose]
-    reads_from: [plan-scaffold, resolve-signatures, tighten, run-tests, code-validate, verify-corrections, clear-markers, dc-decompose]
+    depends_on: [verify-decompose]
+    reads_from: [plan-scaffold, resolve-signatures, tighten, run-tests, code-validate, verify-corrections, clear-markers, dc-decompose, verify-decompose]
     human_gate: true
     description: >
       Present a summary for human review before any PR is opened:
@@ -1114,7 +1199,10 @@ stages:
          sonnet_review_open -- these are stubs or complexity regions that need
          attention before the code is production-ready. Files split out by
          dc-decompose are not in scaffold-spec.json; read
-         validation/decompose-notes.md for them and for any file left oversized.
+         validation/decompose-notes.md for them and for any file left oversized,
+         and report validation/decompose-verify.json (lint and typecheck of the
+         files dc-decompose touched: per-tool pass/fail, checked paths, or
+         "skipped").
 
       Format as a concise markdown report. Do not open a PR -- wait for
       human approval before proceeding.
