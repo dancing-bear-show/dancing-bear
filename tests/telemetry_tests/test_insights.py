@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import itertools
 import os
+import shlex
 import subprocess  # nosec B404 - fixed argv, no shell
 import sys
 import unittest
 from datetime import timedelta
 from pathlib import Path
+from unittest import mock
 
 from telemetry.classify import ClassifyEngine
 from telemetry.insights import (
@@ -413,6 +415,84 @@ class TestWorkflowName(unittest.TestCase):
         ):
             with self.subTest(command=command):
                 self.assertIsNone(self._bash_label(command))
+
+    def test_line_continuation_is_joined_before_tokenising(self):
+        for command in (
+            "./bin/workflow run \\\n  workflows/foo.yaml --params a=b",
+            "./bin/workflow \\\n run workflows/foo.yaml",
+            "./bin/workflow run workflows/foo.yaml \\\r\n  --params a=b",
+            "cd /r && \\\n./bin/workflow run workflows/foo.yaml",
+            "bash -c './bin/workflow run \\\nworkflows/foo.yaml'",
+            "./bin/workflow run \\\n  \"it's.yaml",
+        ):
+            with self.subTest(command=command):
+                expected = None if "it's" in command else "foo"
+                self.assertEqual(self._bash_label(command), expected)
+
+    def test_newline_is_whitespace_in_skill_args(self):
+        for args, expected in (
+            ("--workflow\nfoo", "foo"),
+            ("--execute\nworkflows/foo.yaml", "foo"),
+            ("\nworkflows/foo.yaml\n--execute", "foo"),
+            ("--workflow=foo\n--execute", "foo"),
+        ):
+            with self.subTest(args=args):
+                self.assertEqual(self._skill_label(args), expected)
+
+    def test_heredoc_terminator_is_any_shell_word(self):
+        data = "cat <<{opener}\n./bin/workflow run a.yaml\n{closer}\n"
+        for opener, closer in (
+            ("'COMMIT-MSG'", "COMMIT-MSG"),
+            ("\\EOF", "EOF"),
+            ("'END MSG'", "END MSG"),
+            ('"a.b"', "a.b"),
+            ("-'X-1'", "X-1"),
+            ("EOF2", "EOF2"),
+        ):
+            with self.subTest(opener=opener):
+                self.assertIsNone(self._bash_label(data.format(opener=opener, closer=closer)))
+        self.assertIsNone(self._bash_label("cat <<-'EOF'\n\t./bin/workflow run a.yaml\n\tEOF\n"))
+
+    def test_heredoc_body_closes_only_on_exact_terminator(self):
+        text = "cat <<'END MSG'\nEND\n END MSG\n./bin/workflow run a.yaml\nEND MSG\n./bin/workflow run b.yaml"
+        self.assertEqual(self._bash_label(text), "b")
+        self.assertIsNone(self._bash_label("cat <<EOF\r\n./bin/workflow run a.yaml\r\nEOF\r\n"))
+
+    def test_shell_fed_heredoc_with_hyphenated_terminator_is_parsed(self):
+        for command in (
+            "bash <<'RUN-IT'\n./bin/workflow run workflows/a.yaml\nRUN-IT",
+            "bash <<\\RUN.IT\n./bin/workflow run workflows/a.yaml\nRUN.IT\n",
+            "sh <<'A B'\n./bin/workflow run workflows/a.yaml\nA B\n",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self._bash_label(command), "a")
+
+    def test_arithmetic_shift_is_not_a_heredoc(self):
+        self.assertEqual(self._bash_label("echo $((1<<2))\n./bin/workflow run a.yaml"), "a")
+
+    def test_deeply_nested_shell_fed_heredocs_are_capped(self):
+        def nest(levels: int) -> str:
+            text = "./bin/workflow run workflows/a.yaml"
+            for k in range(levels):
+                text = f"bash <<E{k}\n{text}\nE{k}"
+            return text
+
+        self.assertEqual(self._bash_label(nest(8)), "a")
+        self.assertIsNone(self._bash_label(nest(20)))
+        self.assertIsNone(self._bash_label(nest(600)))
+
+    def test_deeply_nested_bash_c_is_capped(self):
+        def nest(levels: int) -> str:
+            text = "./bin/workflow run workflows/a.yaml"
+            for _ in range(levels):
+                text = "bash -c " + shlex.quote(text)
+            return text
+
+        self.assertEqual(self._bash_label(nest(8)), "a")
+        self.assertIsNone(self._bash_label(nest(12)))
+        # Real quoting grows exponentially; an endless chain proves the cap itself.
+        with mock.patch("telemetry.insights._shell_script", return_value="bash -c x"):
+            self.assertIsNone(self._bash_label("bash -c x"))
 
     def test_skill_workflow_value_that_is_a_flag_resets_label(self):
         for args in ("--workflow --execute", "--workflow=--execute", "--workflow $WF"):

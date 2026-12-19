@@ -6,7 +6,7 @@ lists from ``TranscriptProvider.get_billed_sessions`` and format the rows.
 
 import re
 import shlex
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -48,7 +48,13 @@ _SHELL_SCRIPT_FLAGS = frozenset({"-c", "-lc", "-ic"})
 # args are judged by `_skill_workflow` alone.
 _SKILL_CALL = re.compile(r"--workflow\b")
 # Bash only: a heredoc opener (`<<EOF`, `<<-'EOF'`), not a here-string (`<<<`).
-_HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_]\w*)\1")
+# The terminator is any shell word (quoted, backslash-escaped, ``COMMIT-MSG``, ``'END MSG'``).
+_HEREDOC = re.compile(
+    r"""(?<!<)<<(?!<)(-?)[ \t]*(?!\d)((?:\\.|'[^']*'|"[^"]*"|[^\s;&|()<>'"\\])+)"""
+)
+_CONTINUATION = re.compile(r"\\\r?\n")
+# Nesting cap for shell-fed heredocs and `bash -c`; deeper text is treated as no run.
+_MAX_SHELL_DEPTH = 8
 # Bash text that cannot be tokenised is split into segments at these characters.
 _SEGMENT_BREAKS = re.compile(r"[\n;&|()]+")
 _YAML_SUFFIXES = (".yaml", ".yml")
@@ -102,14 +108,16 @@ class CompareRow:
 # ----------------------------------------------------------------------
 
 
-def _split_words(text: str) -> list[str] | None:
+def _split_words(text: str, newlines: bool = True) -> list[str] | None:
     """Return shell-style tokens of *text*, or None when it cannot be tokenised.
 
-    Shell operators (``;``, ``&&``, ``|`` ...) and unquoted newlines come back
-    as their own tokens.
+    Shell operators (``;``, ``&&``, ``|`` ...) come back as their own tokens, and
+    so do unquoted newlines unless *newlines* is False (then they are whitespace).
+    Backslash-newline continuations are joined first.
     """
-    lexer = shlex.shlex(text, posix=True, punctuation_chars="();<>|&\n")
-    lexer.whitespace = " \t\r"
+    text = _CONTINUATION.sub(" ", text)
+    lexer = shlex.shlex(text, posix=True, punctuation_chars="();<>|&" + "\n" * newlines)
+    lexer.whitespace = " \t\r" + "\n" * (not newlines)
     lexer.whitespace_split = True
     try:
         return list(lexer)
@@ -242,34 +250,39 @@ def _shell_script(cmd: list[str]) -> str | None:
     return None
 
 
-def _command_workflow(cmd: list[str]) -> _WorkflowRun | None:
-    """Return the run when one simple command is ``[wrappers] workflow [flags] run [X]``."""
+def _command_workflow(cmd: list[str], depth: int = 0) -> _WorkflowRun | None:
+    """Return the run when one simple command is ``[wrappers] workflow [flags] run [X]``.
+
+    The script of ``bash -c`` is read as Bash text, one nesting level deeper.
+    """
     cmd = _command_words(cmd)
     if not cmd:
         return None
     script = _shell_script(cmd)
     if script is not None:
-        return _bash_workflow(_split_words(script) or [])
+        return _bash_text_workflow(script, depth + 1)
     if Path(cmd[0]).name != _WORKFLOW_PROGRAM:
         return None
     rest = _skip_options(cmd[1:], _GLOBAL_VALUE_FLAGS)
     return _WorkflowRun(_run_target(rest[1:])) if rest[:1] == ["run"] else None
 
 
-def _prefer_resolved(runs: list[_WorkflowRun]) -> _WorkflowRun | None:
-    """Return the first run with a resolved target, else the first run, else None."""
+def _prefer_resolved(candidates: Iterable[_WorkflowRun | None]) -> _WorkflowRun | None:
+    """Return the first run with a resolved target, else the first run, else None.
+
+    ``None`` candidates (no run found) are skipped.
+    """
+    runs = [r for r in candidates if r]
     return next((r for r in runs if r.target), runs[0] if runs else None)
 
 
-def _bash_workflow(tokens: list[str]) -> _WorkflowRun | None:
+def _bash_workflow(tokens: list[str], depth: int = 0) -> _WorkflowRun | None:
     """Return the run of a ``<path>/workflow run X`` command in *tokens*, preferring a resolved one.
 
     Only a command word counts: ``echo workflow run foo`` is no run.
     Wrappers (sudo, env, nohup, timeout, time, nice, uv run, bash -c) are skipped.
     """
-    return _prefer_resolved(
-        [r for cmd in _simple_commands(tokens) if (r := _command_workflow(cmd))]
-    )
+    return _prefer_resolved(_command_workflow(cmd, depth) for cmd in _simple_commands(tokens))
 
 
 def _feeds_shell(head: str) -> bool:
@@ -283,31 +296,31 @@ def _split_heredocs(text: str) -> tuple[str, list[str]]:
     """Return *text* without heredoc bodies, and the bodies read by a shell as commands.
 
     A body fed to anything but a shell (``cat <<EOF``) is data and is dropped.
+    The terminator is unquoted and matched exactly (``\\r`` tolerated); ``<<-``
+    also allows leading tabs.
     """
     kept: list[str] = []
-    bodies: list[str] = []
+    fed: list[list[str]] = []
     body: list[str] = []
-    terminator: str | None = None
-    shell_fed = False
+    closing: re.Pattern[str] | None = None
     for line in text.split("\n"):
-        if terminator is None:
+        if closing is None:
             kept.append(line)
             opener = _HEREDOC.search(line)
             if opener:
-                terminator, body = opener.group(2), []
-                shell_fed = _feeds_shell(line[: opener.start()])
-        elif line.strip() == terminator:
-            terminator = None
-            if shell_fed:
-                bodies.append("\n".join(body))
+                word = "".join(shlex.split(opener.group(2)))
+                closing = re.compile(opener.group(1).replace("-", "\t*") + re.escape(word) + "\r?")
+                body = []
+                if _feeds_shell(line[: opener.start()]):
+                    fed.append(body)
+        elif closing.fullmatch(line):
+            closing = None
         else:
             body.append(line)
-    if terminator is not None and shell_fed:
-        bodies.append("\n".join(body))
-    return "\n".join(kept), bodies
+    return "\n".join(kept), ["\n".join(lines) for lines in fed]
 
 
-def _untokenisable_workflow(text: str) -> _WorkflowRun | None:
+def _untokenisable_workflow(text: str, depth: int = 0) -> _WorkflowRun | None:
     """Judge Bash *text* that shlex rejects, segment by segment.
 
     Each segment (split at newlines and shell separators) is parsed as a command:
@@ -316,24 +329,33 @@ def _untokenisable_workflow(text: str) -> _WorkflowRun | None:
     ``echo don't workflow run x`` is no run. The target is unknown (None): the
     text as a whole could not be read.
     """
-    for segment in _SEGMENT_BREAKS.split(text):
-        if _bash_workflow(_split_words(segment) or segment.split()):
-            return _WorkflowRun(None)
-    return None
+    segments = _SEGMENT_BREAKS.split(text)
+    found = any(_bash_workflow(_split_words(seg) or seg.split(), depth) for seg in segments)
+    return _WorkflowRun(None) if found else None
 
 
-def _bash_text_workflow(text: str) -> _WorkflowRun | None:
-    """Return the run a Bash command text invokes, including shell-fed heredoc bodies."""
-    script, bodies = _split_heredocs(text)
+def _bash_text_workflow(text: str, depth: int = 0) -> _WorkflowRun | None:
+    """Return the run a Bash command text invokes, including shell-fed heredoc bodies.
+
+    Backslash-newline continuations are joined before anything else. Nesting past
+    ``_MAX_SHELL_DEPTH`` is not followed.
+    """
+    if depth > _MAX_SHELL_DEPTH:
+        return None
+    script, bodies = _split_heredocs(_CONTINUATION.sub(" ", text))
     tokens = _split_words(script)
-    own = _bash_workflow(tokens) if tokens is not None else _untokenisable_workflow(script)
-    runs = [own, *(_bash_text_workflow(body) for body in bodies)]
-    return _prefer_resolved([r for r in runs if r])
+    own = (
+        _bash_workflow(tokens, depth)
+        if tokens is not None
+        else _untokenisable_workflow(script, depth)
+    )
+    runs = [own, *(_bash_text_workflow(body, depth + 1) for body in bodies)]
+    return _prefer_resolved(runs)
 
 
 def _skill_text_workflow(text: str) -> _WorkflowRun | None:
     """Return the run Skill args invoke; untokenisable args fall back to ``_SKILL_CALL``."""
-    tokens = _split_words(text)
+    tokens = _split_words(text, newlines=False)
     if tokens is None:
         return _WorkflowRun(None) if _SKILL_CALL.search(text) else None
     return _skill_workflow(tokens)
