@@ -504,10 +504,10 @@ stages:
   # ===========================================================================
   # G4: Mechanical validation. Trust the tree, not the agents' summaries.
   # ===========================================================================
-  # kind is `execute`, not `validate`, deliberately: the engine builds a
-  # validate-stage prompt from validation.criteria alone and never reads a
-  # validate stage's description (src/workflow/dispatch.py::_validate), which
-  # would silently drop the whole procedure below.
+  # kind is `execute`, not `validate`, deliberately: a validate-stage prompt
+  # appends a generic findings-array block and claim-extraction instructions
+  # (src/workflow/dispatch.py::_validate) that would compete with the whole
+  # procedure below (`validate-kind-custom-output-contract`).
   - name: validate-fixes
     kind: execute
     depends_on: [fix-file]

@@ -518,9 +518,9 @@ stages:
   # ===========================================================================
 
   - name: verify-candidates
-    kind: execute        # NOT kind: validate — that discards stage.description
-                         # at runtime, which would strip the {bucket} context and
-                         # the output target from every fan-out agent's prompt.
+    kind: execute        # NOT kind: validate — the generic findings-array block
+                         # would conflict with the per-bucket output file this
+                         # stage must write (`validate-kind-custom-output-contract`).
                          # Same reason workflows/shared/code-review-swarm.yaml
                          # uses kind: execute for its validate-concerns fan-out.
     agent:
@@ -758,9 +758,10 @@ stages:
     description: >
       Present the deletion plan and require explicit approval before anything is
       removed. NOTE: kind:validate prompts are built by dispatch.py's _validate(),
-      which never reads stage.description — so every instruction that must reach
-      the agent lives in validation.criteria below, phrased as an action rather
-      than an assertion. This text is orientation for human readers only.
+      which renders this description under ## Task but is driven by
+      validation.criteria — so every instruction lives in validation.criteria
+      below, phrased as an action rather than an assertion. This text is a
+      summary.
     human_gate: true
     depends_on: [report]
     reads_from: [report, cross-check]

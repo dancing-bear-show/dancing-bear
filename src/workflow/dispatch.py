@@ -292,6 +292,19 @@ def _section(heading: str, items: list[str]) -> list[str]:
     return [f"## {heading}"] + [f"- {i}" for i in items] + [""]
 
 
+def _task_section(stage: ResolvedStage, ws: str) -> list[str]:
+    """Task heading, the stage description, and any fan-out block.
+
+    Shared by every kind so no stage loses its description (its contract).
+    """
+    return [
+        "## Task",
+        _resolve_ws(stage.spec.description, ws),
+        "",
+        *_fan_out_section(stage),
+    ]
+
+
 def _header(
     stage: ResolvedStage, workflow_name: str, ws: str, verb: str = "executing"
 ) -> list[str]:
@@ -321,10 +334,7 @@ def _header(
         "- `./bin/calendar-assistant events list -- --format json`",
         "- `./bin/schedule-assistant plan -- --format yaml`",
         "",
-        "## Task",
-        _resolve_ws(stage.spec.description, ws),
-        "",
-        *_fan_out_section(stage),
+        *_task_section(stage, ws),
     ]
 
 
@@ -395,6 +405,15 @@ def _domain_rules_section(spec: ValidationSpec, ws: str) -> list[str]:
     return _section("Domain Rules", rules)
 
 
+# Stage descriptions often define their own output schema (e.g. a top-level
+# object with critical/minor/passed buckets).  The generic findings array
+# below must not override it, so say which one wins.
+_FINDINGS_FORMAT_PRECEDENCE: tuple[str, ...] = (
+    "Default format. If the Task section above defines its own output schema, "
+    "follow the Task schema exactly and ignore this array format.",
+)
+
+
 def _validate_output_lines(stage: ResolvedStage, ws: str, wp: list[str]) -> list[str]:
     """Return the Output section lines for a validate stage."""
     if wp:
@@ -421,6 +440,11 @@ def _validate(stage: ResolvedStage, wf: str, ws: str) -> str:
         f"## Strategy: {strategy}",
         "",
     ]
+    if stage.spec.description.strip():
+        lines += _task_section(stage, ws)
+    else:
+        # The per-item result path still needs explaining without a Task.
+        lines += _fan_out_section(stage)
     if spec and spec.criteria:
         lines += _section("Criteria", [_resolve_ws(c, ws) for c in spec.criteria])
     if spec and spec.domain_rules:
@@ -433,9 +457,10 @@ def _validate(stage: ResolvedStage, wf: str, ws: str) -> str:
         "1. Extract every verifiable claim from the target outputs",
         "2. For each claim, check it against the source data or run the verification command",
         "3. Classify each finding as PASS, FAIL, or WARN",
-        "4. Return findings as a JSON array",
+        "4. Return findings as a JSON array (unless the Task section defines its own schema)",
         "",
         "## Findings Format",
+        *_FINDINGS_FORMAT_PRECEDENCE,
         f"```json\n{_FINDINGS_EXAMPLE}\n```",
         "",
     ]
@@ -464,7 +489,7 @@ def build_agent_prompt(
     - gather: CLI commands to run, output files to write
     - propose: Prior data to summarize, proposal format
     - execute: Template/guide content OR generation instructions
-    - validate: Criteria, domain rules, target data, findings format
+    - validate: Task description, criteria, domain rules, target data, findings format
     - publish: CLI commands for publishing
     """
     ws = _ws(workspace_dir)

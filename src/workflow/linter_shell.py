@@ -40,8 +40,9 @@ never the surrounding prose -- and emit warnings with stable rule ids:
     A ``kind: validate`` stage's description instructs writing a file (any
     write-shaped verb -- ``Write``, ``Save``, ``Create``, ``Emit``, ``Output``,
     ``Produce`` -- naming a ``{workspace}``-rooted path with any extension).
-    The validate prompt is built from ``validation:`` alone and appends a
-    findings-array format, so the instruction never reaches the agent.
+    The validate prompt renders the description under ``## Task`` but appends a
+    findings-array format that competes with the instruction (see
+    ``validate-kind-custom-output-contract``).
 ``shell-guard-refused``
     An unquoted-delimiter heredoc (``<<EOF``, not ``<<'EOF'``), whose body the
     Bash guard hook cannot inspect because ``$(...)`` and backticks in it expand
@@ -803,7 +804,7 @@ def _validate_writes_output(stage: StageSpec) -> list[LintWarning]:
         _warn(
             stage.name,
             RULE_VALIDATE_WRITES_OUTPUT,
-            f"kind: validate drops the description, so `{_snippet(m.group(0))}` never "
-            f"reaches the agent; use kind: execute",
+            f"kind: validate appends a findings-array block that competes with "
+            f"`{_snippet(m.group(0))}`; use kind: execute",
         )
     ]

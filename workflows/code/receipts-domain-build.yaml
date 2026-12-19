@@ -459,11 +459,10 @@ stages:
   # S1: Critique interfaces -- adversarial review before any code is written
   # ===========================================================================
 
-  # kind: gather, NOT validate.  _validate() in src/workflow/dispatch.py builds
-  # its prompt from validation.criteria and domain_rules only -- it never reads
-  # stage.description -- so a validate stage would silently discard every
-  # instruction below, including the nine evaluation axes and the approve/fix/
-  # abort decision prompt.  The criteria block is retained as the pass/fail
+  # kind: gather, NOT validate.  _validate() in src/workflow/dispatch.py appends
+  # a generic findings-array block and claim-extraction instructions, which
+  # would compete with the nine evaluation axes and the approve/fix/abort
+  # decision prompt below (`validate-kind-custom-output-contract`).  The criteria block is retained as the pass/fail
   # contract; the description carries the method.
 
   - name: critique-interfaces

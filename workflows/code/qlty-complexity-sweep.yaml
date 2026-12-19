@@ -2582,12 +2582,11 @@ stages:
   # ===========================================================================
 
   # kind is `propose`, not `validate`, deliberately. This stage presents
-  # results and collects a decision; it verifies nothing. More importantly,
-  # dispatch._validate() builds its prompt from validation.criteria and never
-  # reads stage.spec.description, so as a validate stage with zero criteria
-  # this one would dispatch an agent with no instructions at all. `propose`
-  # routes through _action() -> _header(), which passes the description
-  # through as the ## Task section.
+  # results and collects a decision; it verifies nothing. As a validate stage
+  # its description would still render under ## Task, but dispatch._validate()
+  # would wrap it in claim-extraction instructions and a generic
+  # findings-array block that do not fit a decision prompt. `propose` routes
+  # through _action() -> _header(), which renders the description alone.
   - name: human-gate
     kind: propose
     human_gate: true

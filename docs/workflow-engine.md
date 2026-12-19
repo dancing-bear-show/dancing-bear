@@ -351,35 +351,30 @@ plus a per-stage result JSON under `stages/`.
 Two traps `./bin/workflow lint` **cannot** catch. Lint validates structure, and
 both are structurally valid.
 
-### 1. `kind: validate` discards `description`
+### 1. `kind: validate` and `description`
 
-`_validate()` in `src/workflow/dispatch.py:365` builds the agent prompt from
-`validation.strategy`, `validation.criteria`, and `validation.domain_rules`
-only. It never reads `stage.spec.description`.
+`_validate()` in `src/workflow/dispatch.py` emits `stage.spec.description` under
+a `## Task` heading (via the shared `_task_section()`, the same one `_header()`
+uses), followed by the criteria, domain rules, and target data. Before this was
+fixed the description was silently dropped and a stage like `scan-reuse` rendered
+as a bare criteria list.
 
-A validate stage whose contract lives in its `description` ships an agent prompt
-with no contract in it, and still lints clean.
+The generic block (`## Findings Format`, a JSON array of F-001-style findings)
+is still appended. When the description defines its own output schema (for
+example a top-level `{critical, minor, passed}` object or `all_green` boolean),
+the prompt says the Task schema takes precedence. That is an instruction to the
+agent, not enforcement: a stage that must write one exact object is more
+reliable as `kind: execute`, which carries no generic findings block.
 
 ```yaml
-# broken — the description is silently dropped
 - name: check-output
   kind: validate
-  description: Confirm every row has a non-null id.
-  validation:
-    strategy: unit
-
-# correct — the contract lives in criteria
-- name: check-output
-  kind: validate
+  description: Confirm every row has a non-null id.   # rendered under ## Task
   validation:
     strategy: unit
     criteria:
       - Every row has a non-null id
 ```
-
-Other kinds route through `_header()`, which emits `description` under a
-`## Task` heading. `_validate()` never calls `_header()`. If the instruction does
-not fit as criteria, use `kind: execute`.
 
 ### 2. Brace handling in stage descriptions
 

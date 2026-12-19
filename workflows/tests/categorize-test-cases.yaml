@@ -230,9 +230,10 @@ stages:
   # 4. Validate the matrix mechanically BEFORE the human gate (B3/B5).
   # ===========================================================================
   # NOTE: kind is `execute`, not `validate`, on purpose. The workflow engine
-  # (src/workflow/dispatch.py::_validate) builds a validate-stage prompt ONLY
-  # from validation.criteria and reads_from data - it never reads a validate
-  # stage's `description`, so the command below must live in an execute stage.
+  # (src/workflow/dispatch.py::_validate) appends a generic findings-array
+  # block to every validate-stage prompt, which would compete with the
+  # command procedure below, so it must live in an execute stage
+  # (`validate-kind-custom-output-contract`).
   - name: validate-matrix
     kind: execute
     executor: inline
