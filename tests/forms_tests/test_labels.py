@@ -8,13 +8,9 @@ import pymupdf
 
 from forms.inspect import FieldInfo, list_fields
 from forms.labels import label_for, nearby_words, resolve_labels
-from tests.forms_tests.fixtures import (
-    FormsCase,
-    build_ambiguous_label_pdf,
-    read_widgets,
-    run_forms,
-    widget_near_word,
-)
+from tests.forms_tests.fixtures_case import FormsCase, run_forms
+from tests.forms_tests.fixtures_pdf import build_ambiguous_label_pdf
+from tests.forms_tests.fixtures_read import read_widgets, widget_near_word
 
 
 def infos_named(path, *names: str) -> list[FieldInfo]:

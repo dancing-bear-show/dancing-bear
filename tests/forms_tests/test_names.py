@@ -7,7 +7,8 @@ import unittest
 from forms.inspect import list_fields
 from forms.names import expand, expand_pattern, match_name, resolve
 from forms.spec import parse_spec
-from tests.forms_tests.fixtures import FormsCase, make_spec, mini
+from tests.forms_tests.fixtures_build import make_spec
+from tests.forms_tests.fixtures_case import FormsCase, mini
 
 
 class TestExpandPattern(unittest.TestCase):

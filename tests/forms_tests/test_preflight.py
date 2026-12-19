@@ -8,16 +8,9 @@ import unittest
 from forms.preflight import preflight, text_width
 from forms.report import Report
 from forms.spec import parse_spec
-from tests.forms_tests.fixtures import (
-    Fixture,
-    FormsCase,
-    cap_text_maxlen,
-    rewrite_template,
-    run_forms,
-    swap,
-    template_sha256,
-    write_fixture,
-)
+from tests.forms_tests.fixtures_build import Fixture, template_sha256, write_fixture
+from tests.forms_tests.fixtures_case import FormsCase, run_forms, swap
+from tests.forms_tests.fixtures_read import cap_text_maxlen, rewrite_template
 
 FAKE_SHA = "a" * 64
 
@@ -287,7 +280,7 @@ class TestLabels(PreflightCase):
 
     def test_one_label_nearest_two_widgets_is_ambiguous(self):
         fx = self.fixture("option")
-        from tests.forms_tests.fixtures import build_ambiguous_label_pdf
+        from tests.forms_tests.fixtures_pdf import build_ambiguous_label_pdf
 
         pdf = fx.root / "maybe.pdf"
         build_ambiguous_label_pdf(pdf)

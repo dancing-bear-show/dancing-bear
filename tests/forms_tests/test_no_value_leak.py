@@ -19,20 +19,16 @@ from forms.readback import validate_post
 from forms.report import MESSAGES, Report
 from forms.rules import validate_pre
 from forms.spec import load_spec
-from tests.forms_tests.fixtures import (
+from tests.forms_tests.fixtures_build import Fixture, dump_fill, fill_data, make_attachment
+from tests.forms_tests.fixtures_case import (
     CliResult,
-    Fixture,
     FormsCase,
-    dump_fill,
-    fill_data,
     leaked,
-    make_attachment,
-    mutated_copy,
     patch_used,
     run_forms,
     sentinel,
-    widget_xref,
 )
+from tests.forms_tests.fixtures_read import mutated_copy, widget_xref
 
 TEXT_SENTINELS = {
     "member_name": sentinel(1),

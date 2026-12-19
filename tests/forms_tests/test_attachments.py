@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 from forms.attachments import page_hash
-from tests.forms_tests.fixtures import FormsCase, make_attachment
+from tests.forms_tests.fixtures_build import make_attachment
+from tests.forms_tests.fixtures_case import FormsCase
 
 
 class AttachmentCase(FormsCase):
