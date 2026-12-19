@@ -43,14 +43,27 @@ stages:
         mkdir -p {workspace}/analysis
         mkdir -p {workspace}/reports
 
-      Step 2 — run coverage baseline (best-effort; failures are non-fatal):
-        ./bin/py -m coverage run -m unittest discover -q 2>/dev/null || true
-        coverage report --format=json -o {workspace}/analysis/coverage.json 2>/dev/null || true
+      Step 2 — run coverage baseline (best-effort: a failure is non-fatal, but
+        it is never silent):
+        Install coverage first; the target is a no-op when it is present. Its
+        pip install ends in `|| true`, so confirm it rather than trusting exit 0:
+          make cov-deps
+          ./bin/py -m coverage --version
+        If either fails, coverage is unavailable: write the stub below with
+        "note" set to "coverage unavailable: " plus the first error line, and
+        skip to Step 3.
+        Otherwise erase stale data, so the report can only describe this run:
+          ./bin/py -m coverage erase
+          ./bin/py -m coverage run -m unittest discover -q
+        A non-zero exit here usually means failing tests; the data is still
+        this run's. Then:
+          ./bin/py -m coverage report --format=json -o {workspace}/analysis/coverage.json
 
-        If coverage.json is not produced (coverage.py not installed or no
-        .coverage file), write an empty coverage.json stub:
-          { "files": {}, "totals": {} }
+        If that report fails, write an empty coverage.json stub with the reason:
+          { "files": {}, "totals": {}, "note": "coverage report failed: <first error line>" }
         and continue — domain-scan agents will note files as "coverage unknown".
+        Record the note in this stage's result data as "coverage_note" so the
+        gap is visible; consolidate quotes it in the report.
 
       Step 3 — collect git log for context:
         git log --oneline -20 > {workspace}/analysis/git-log.txt
@@ -224,7 +237,11 @@ stages:
           - Functions missing sad-path only (count)
           - Functions missing both (count)
           - Overall weighted-average coverage (sum of covered_lines / sum of total_lines
-            if available; else average of per-file coverage_pct values)
+            if available; else average of per-file coverage_pct values, skipping
+            nulls)
+        Also read {workspace}/analysis/coverage.json. If it has a "note", the
+        baseline is a stub: report overall coverage as "unknown" with that note
+        quoted, never as an average of null values or as 0%.
 
       Step 2 — write {workspace}/reports/coverage-report.md:
 
@@ -234,7 +251,7 @@ stages:
         ## Executive Summary
         - Domains analysed: N
         - Source files analysed: N
-        - Overall coverage: X%
+        - Overall coverage: X% (or "unknown: <note>" when coverage.json is a stub)
         - Files in HIGH priority tier: N (< 50% or has missing_both gaps)
         - Files in MEDIUM priority tier: N
         - Files in LOW priority tier: N

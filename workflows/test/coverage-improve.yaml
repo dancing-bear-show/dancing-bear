@@ -65,12 +65,24 @@ stages:
         mkdir -p {workspace}/coverage
         mkdir -p {workspace}/validation
 
-      Step 3 — snapshot current coverage baseline:
-        coverage run -m unittest discover -q 2>/dev/null || true
-        coverage report --format=json -o {workspace}/validation/coverage-before.json 2>/dev/null || true
+      Step 3 — snapshot current coverage baseline (best-effort: a failure is
+        non-fatal, but it is never silent):
+        Install coverage first; its pip install ends in `|| true`, so confirm it:
+          make cov-deps
+          ./bin/py -m coverage --version
+        If either fails, write the stub below with "note" set to
+        "coverage unavailable: " plus the first error line, and skip to Step 4.
+        Otherwise erase stale data, so the snapshot describes only this run:
+          ./bin/py -m coverage erase
+          ./bin/py -m coverage run -m unittest discover -q
+        A non-zero exit here usually means failing tests; the data is still
+        this run's. Then:
+          ./bin/py -m coverage report --format=json -o {workspace}/validation/coverage-before.json
 
-        If coverage.py fails, write a stub:
-          { "files": {}, "totals": {}, "note": "coverage baseline unavailable" }
+        If that report fails, write a stub with the reason:
+          { "files": {}, "totals": {}, "note": "coverage report failed: <first error line>" }
+        Record the note in this stage's result data as "coverage_note" so the
+        gap is visible.
 
       Step 4 — build domain work list from Phase 1 report:
         Read coverage-report.json[].domains.
@@ -308,13 +320,21 @@ stages:
           Up to 3 global fix cycles. If still failing, record the blocker in
           validation-results.md and continue.
 
-      Step 2 — coverage after:
-        coverage run -m unittest discover -q 2>/dev/null || true
-        coverage report --format=json -o {workspace}/validation/coverage-after.json 2>/dev/null || true
+      Step 2 — coverage after (same rules as the baseline in init):
+          make cov-deps
+          ./bin/py -m coverage --version
+          ./bin/py -m coverage erase
+          ./bin/py -m coverage run -m unittest discover -q
+          ./bin/py -m coverage report --format=json -o {workspace}/validation/coverage-after.json
+        If coverage is unavailable or the report fails, write
+        coverage-after.json as a stub whose "note" quotes the first error
+        line, and say in validation-results.md that the delta is unknown.
+        Never compare a stub against a real report as if it were a delta.
 
       Step 3 — compute delta:
         Read {workspace}/validation/coverage-before.json and coverage-after.json.
-        For each file that appears in either report:
+        If either has a "note" (a stub), skip the delta and report it as unknown.
+        Otherwise, for each file that appears in either report:
           delta_pct = after_coverage - before_coverage
         List files where delta_pct > 0 (improved), = 0 (unchanged), < 0 (regressed).
 
