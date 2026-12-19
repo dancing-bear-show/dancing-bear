@@ -23,6 +23,9 @@ FIXTURE = (Path(__file__).parent / "data" / "claude_review_pr516.md").read_text(
 BOLD_FIXTURE = (Path(__file__).parent / "data" / "claude_review_pr531_bold_numbered.md").read_text(
     encoding="utf-8"
 )
+SYNTHETIC_FIXTURE = (
+    Path(__file__).parent / "data" / "claude_review_bold_numbered_synthetic.md"
+).read_text(encoding="utf-8")
 REPO_FILES = [
     "src/phone/layout_merge.py",
     "src/phone/layout_restore.py",
@@ -301,6 +304,61 @@ class TestSplitFindingsNoFindings(unittest.TestCase):
         (finding,) = split_findings(body)
         self.assertEqual(finding.title, "Blocking: race in X")
         self.assertIn("src/a.py:1", finding.body)
+
+
+class TestBoldNumberedWithSubBullets(unittest.TestCase):
+    """Suggestions with an inner "- " list, then nits, then a "Looks good" list."""
+
+    def setUp(self) -> None:
+        self.findings = split_findings(SYNTHETIC_FIXTURE)
+
+    def test_finding_count_excludes_sub_bullets_and_looks_good(self) -> None:
+        # 3 bold-numbered suggestions + 2 nit bullets; the 2 sub-bullets inside
+        # suggestion 1 and the 2 "Looks good" bullets are not findings.
+        self.assertEqual(len(self.findings), 5)
+
+    def test_titles_and_severities(self) -> None:
+        self.assertEqual(
+            [(f.title, f.severity) for f in self.findings],
+            [
+                (
+                    "`round.yaml` rejects a repeated invoice even when it belongs to "
+                    "different people",
+                    "Medium",
+                ),
+                ("`import --move` can delete files outside `--intake`", "Medium"),
+                ("The third suggestion has no line citation", "Medium"),
+                ("`swap_in` isn't atomic across files", "Low"),
+                ("No lock on the round folder", "Low"),
+            ],
+        )
+
+    def test_sub_bullets_stay_in_the_item_body(self) -> None:
+        body = self.findings[0].body
+        self.assertIn("- one visit, one invoice, split into a row per person;", body)
+        self.assertIn("- two providers that both number invoices from `1`.", body)
+        self.assertIn("(provider, invoice, person)", body)
+        self.assertNotIn("Fix this", body)  # deep link is stripped
+
+    def test_looks_good_bullets_are_not_findings(self) -> None:
+        text = "\n".join(f.title + f.body for f in self.findings)
+        self.assertNotIn("Manifest entries", text)
+        self.assertNotIn("normalised", text)
+
+    def test_path_and_line_come_from_the_first_citation(self) -> None:
+        files = ["src/pkg/swap.py", "src/pkg/round.py"]
+        body = "**Claude finished a task in 1m 2s**\n\n---\n" + SYNTHETIC_FIXTURE
+        _, records = _parse(_review(body), repo_files=files)
+        rows = list(records.values())
+        self.assertEqual(len(rows), 5)
+        self.assertEqual((rows[0]["path"], rows[0]["line"]), ("src/pkg/round.py", 88))
+        # Two citations in item 2: the first wins.
+        self.assertEqual((rows[1]["path"], rows[1]["line"]), ("src/pkg/legacy.py", 149))
+        # No `path:line` citation: nothing is guessed.
+        self.assertEqual((rows[2]["path"], rows[2]["line"]), (None, None))
+        # Bare filename in a nit resolves to the unique tracked file.
+        self.assertEqual((rows[3]["path"], rows[3]["line"]), ("src/pkg/swap.py", 117))
+        self.assertEqual((rows[4]["path"], rows[4]["line"]), (None, None))
 
 
 class TestBoldNumberedItems(unittest.TestCase):
