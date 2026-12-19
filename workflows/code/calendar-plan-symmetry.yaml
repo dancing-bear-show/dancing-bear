@@ -830,10 +830,9 @@ stages:
       # criteria text, not by this list.
       access: read-write
       tools: [Read, Grep, Glob, Bash, Write]
-    # NOTE: kind: validate builds its prompt from validation.criteria and
-    # domain_rules ONLY — dispatch.py's _validate() never reads
-    # stage.description. Every actionable instruction must live in criteria
-    # below, or it is silently dropped at dispatch.
+    # NOTE: the contract for this stage lives in validation.criteria and
+    # domain_rules; description is rendered under ## Task as a summary only.
+    # Keep every actionable instruction in criteria below.
     validation:
       strategy: unit
       criteria:
@@ -877,9 +876,8 @@ stages:
     description: >
       Classify every test added by this change as happy-path or sad-path and
       fail on any design-named failure mode that has no sad-path test.
-      (kind: validate — see the criteria below; description is not dispatched.)
-    # kind: validate builds its prompt from validation.criteria ONLY —
-    # dispatch.py's _validate() never reads stage.description.
+      (kind: validate — the contract lives in the criteria below.)
+    # The contract lives in validation.criteria; description is a summary.
     validation:
       strategy: unit
       criteria:
@@ -960,9 +958,9 @@ stages:
       Write findings to {workspace}/outputs/review.json with key "findings"
       (list of {severity, file, line, issue, suggestion}) using severities
       blocking / suggestion / nice-to-have, plus "verdict" (ship / fix-first).
-    # NOTE: as with verify-lint-and-agentic, kind: validate drops
-    # stage.description at dispatch — the criteria below are what the agent
-    # actually receives.
+    # NOTE: as with verify-lint-and-agentic, the contract lives in the criteria
+    # below; kind: validate renders description under `## Task` but appends a
+    # findings-array block.
     validation:
       strategy: unit
       criteria:

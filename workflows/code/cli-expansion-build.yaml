@@ -2139,7 +2139,7 @@ stages:
     kind: validate
     depends_on: [re-review-fixes]
     reads_from: [prepare-branch, load-feature-spec, design, implement-core, implement-cli, implement-tests, integration-review, fix-integration, s-simplify, green-suite, cov-verify-coverage, cov-coverage-gate, checkpoint-commit, review-consolidate, review-fact-check-findings, fix-review-findings, fix-verify-fixes, commit-review-fixes, re-review-fixes]
-    # NOTE: kind:validate discards `description`; the contract lives in criteria.
+    # NOTE: the contract lives in validation.criteria; description is a summary.
     # max_revisions is 0 on purpose: with revisions the engine spawns correction
     # agents that edit src/ AFTER the last commit, which this stage's own git-state
     # criterion then flags, looping until halt. A failing verify must halt and

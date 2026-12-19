@@ -272,13 +272,13 @@ stages:
   # ===========================================================================
   # 4. Validate: touched suites green, additions-only, genuine sad tests.
   # ===========================================================================
-  # kind is `execute`, not `validate`, on purpose: the engine builds a
-  # validate-stage prompt from validation.criteria only and never reads the
-  # stage `description` (src/workflow/dispatch.py::_validate, SKILL.md Step 4).
-  # This stage's whole Step 1-4 procedure — the failure-assertion-token check,
-  # the additions-only git-diff enforcement, the per-file fix cycles, and the
-  # code-writer read-write role — must live in an execute stage or it is
-  # silently dropped. strategy:unit would also try to fan out "one per unit"
+  # kind is `execute`, not `validate`, on purpose: a validate-stage prompt
+  # appends a generic findings-array block (src/workflow/dispatch.py::_validate,
+  # SKILL.md Step 4). This stage's whole Step 1-4 procedure — the
+  # failure-assertion-token check, the additions-only git-diff enforcement,
+  # the per-file fix cycles, and the code-writer read-write role — is a long
+  # protocol that belongs in an execute stage
+  # (`validate-kind-custom-output-contract`). strategy:unit would also try to fan out "one per unit"
   # over an outputs list this stage does not have.
   - name: validate-sad-tests
     kind: execute

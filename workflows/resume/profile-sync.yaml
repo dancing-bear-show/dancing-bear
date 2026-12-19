@@ -595,24 +595,19 @@ stages:
   # kind: execute — DELIBERATE. Do NOT change this to kind: validate.
   #
   # This stage reads like a validate stage, so switching it looks like a
-  # correction. It is not. src/workflow/dispatch.py `_validate()` builds its
-  # prompt from scratch and never calls `_header()`, and `stage.spec.description`
-  # is only added inside `_header()`. A kind: validate stage's prompt is built
-  # from `validation.criteria` and `validation.domain_rules` ONLY, plus a generic
-  # "extract every verifiable claim, classify PASS/FAIL/WARN" instruction.
+  # correction. It is not. A kind: validate stage appends a generic "return
+  # findings as a JSON array" block and "extract every verifiable claim,
+  # classify PASS/FAIL/WARN" instructions after the `## Task` description. This
+  # stage's contract is a 3,500-character prescriptive protocol (four character
+  # ceilings, the provenance rule, and the About first-person exception) with
+  # its own output shape, and it would compete with that generic block. Without
+  # the About exception the stage flags every correctly written first-person
+  # About paragraph, rejecting the guide's own recommended phrasing.
   #
-  # Measured on this exact stage: as kind: validate, a 3,583-character
-  # description produced an 1,182-character prompt containing none of the four
-  # character ceilings, none of the provenance rule, and — most damaging — not
-  # the About first-person exception. Without that exception the stage flags
-  # every correctly written first-person About paragraph, rejecting the guide's
-  # own recommended phrasing. The failure is silent: no lint error, no runtime
-  # warning, just a generically weaker check.
-  #
-  # Tracked as `validate-kind-description-ignored` (major) in
-  # concerns/workflow-fanout.md. If this must become kind: validate, the COMPLETE
-  # contract below has to move into a `validation:` block with `strategy:` and
-  # `criteria:` first — a lossy summary defeats the stage.
+  # See `validate-kind-custom-output-contract` in concerns/workflow-fanout.md.
+  # If this must become kind: validate, the COMPLETE contract below has to move
+  # into a `validation:` block with `strategy:` and `criteria:` first — a lossy
+  # summary defeats the stage.
   # ==========================================================================
   - name: check-copy
     kind: execute

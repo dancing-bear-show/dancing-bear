@@ -395,10 +395,9 @@ stages:
     kind: validate
     depends_on: [update-docs]
     reads_from: [detect-surface-changes, approve-doc-plan, update-docs]
-    # NOTE: kind:validate discards `description` at dispatch — the parser still
-    # requires the key, but the agent never sees it. The entire contract for
-    # this stage lives in validation.criteria below. Do not add contract detail
-    # here expecting it to be honoured; it will be silently dropped.
+    # NOTE: kind:validate renders `description` under `## Task`, but the contract
+    # for this stage lives in validation.criteria below. Keep contract detail
+    # there; a long protocol here competes with the generic findings-array block.
     description: >
       Verify the documentation updates are accurate, additive, approved, and
       that no generated file was hand-edited. See validation.criteria — this

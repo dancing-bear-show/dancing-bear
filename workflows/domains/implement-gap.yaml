@@ -659,9 +659,8 @@ stages:
     kind: validate
     depends_on: [implement-core, implement-cli, implement-tests]
     reads_from: [design, implement-core, implement-cli, implement-tests]
-    # NOTE: kind:validate discards `description` at dispatch — the parser still
-    # requires the key, but the agent never sees it. The whole contract lives in
-    # validation.criteria below.
+    # NOTE: kind:validate renders `description` under `## Task`, but the contract
+    # for this stage lives in validation.criteria below; description is a summary.
     description: >
       Check signature consistency and reuse compliance across the three
       parallel implementation stages. See validation.criteria — this stage is
@@ -779,7 +778,7 @@ stages:
     kind: validate
     depends_on: [fix-integration]
     reads_from: [design, implement-core, implement-cli, implement-tests, fix-integration]
-    # NOTE: kind:validate discards `description`; the contract lives in criteria.
+    # NOTE: the contract lives in validation.criteria; description is a summary.
     description: >
       Run the repo's real verification commands against the implemented change.
       See validation.criteria — this stage is dispatched from those criteria.

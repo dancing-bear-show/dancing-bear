@@ -304,9 +304,10 @@ stages:
   # Stage 3: Verify all targets meet the threshold
   # ===========================================================================
 
-  # kind: execute, NOT validate: a validate stage drops its description and is
-  # told to write a JSON findings ARRAY, which contradicts the object this
-  # stage must write. The whole contract is in this description.
+  # kind: execute, NOT validate: a validate stage is told to write a JSON
+  # findings ARRAY, which conflicts with the object this stage must write
+  # (`validate-kind-custom-output-contract`). The whole contract is in this
+  # description.
   - name: verify-coverage
     kind: execute
     depends_on: [expand-coverage-files]

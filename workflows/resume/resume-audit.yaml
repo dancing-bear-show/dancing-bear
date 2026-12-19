@@ -843,13 +843,14 @@ stages:
   # Stage 5: fact-check-findings — kill false positives before the human sees them
   # ==========================================================================
   # kind is execute, NOT validate, despite this being a verification stage.
-  # src/workflow/dispatch.py `_validate()` builds its prompt from scratch and
-  # never calls `_header()`, so `description` is dropped for kind: validate.
-  # This stage's contract — the typed `dropped` reason taxonomy, the verbatim
+  # src/workflow/dispatch.py `_validate()` appends a generic findings-array
+  # block and "classify PASS/FAIL/WARN" instructions after the Task. This
+  # stage's contract — the typed `dropped` reason taxonomy, the verbatim
   # bullet_text match rule, and the drop-rather-than-trust disposition — lives
-  # entirely in the description below and would be replaced by the generic
-  # "classify PASS/FAIL/WARN" prompt. The `dropped` array would then never be
-  # produced, silently removing this workflow's calibration record.
+  # entirely in the description below and writes its own output shape, which
+  # would compete with that block. The `dropped` array could then go
+  # unproduced, silently removing this workflow's calibration record. See
+  # `validate-kind-custom-output-contract`.
   # Do not change this to kind: validate without moving the full contract into
   # a `validation:` block with strategy and criteria.
   - name: fact-check-findings
