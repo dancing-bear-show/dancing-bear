@@ -14,7 +14,7 @@ import pymupdf
 
 from core.cli_errors import UsageError
 from core.fileutil import file_sha256
-from forms.build import BuildResult
+from forms.build import BuildResult, check
 from forms.build import build as build_api
 from forms.fillfile import load_fill
 from forms.report import MESSAGES, Report
@@ -217,6 +217,25 @@ class TestRefusals(BuildCase):
         loose = self.build(fx)
         self.assertEqual(loose.rc, 0, loose.out)
         self.assertTrue(fx.out().exists())
+
+    def test_check_runs_the_fit_gate_and_writes_nothing(self):
+        fx = self.fixture("flat", member_name="W" * 60)
+        text = fx.spec.read_text(encoding="utf-8").replace(
+            "required: true, max_len: 30", "required: true"
+        )
+        fx.spec.write_text(text, encoding="utf-8")
+        before = listing(fx.root)
+        report = check(load_spec(fx.spec), load_fill(fx.fill), strict=False)
+        self.assertEqual([f.field for f in report.errors()], ["member_name"])
+        self.assertEqual([f.code for f in report.errors()], ["E_TRUNCATED"])
+        self.assertEqual(listing(fx.root), before)
+
+    def test_check_is_clean_for_a_good_fill_and_stops_at_pre_errors(self):
+        fx = self.fixture("flat")
+        self.assertEqual(check(load_spec(fx.spec), load_fill(fx.fill)).errors(), [])
+        os.remove(fx.attachments[0])
+        codes = [f.code for f in check(load_spec(fx.spec), load_fill(fx.fill)).errors()]
+        self.assertEqual(codes, ["E_ATTACHMENT_MISSING"])
 
     def test_pre_write_fit_gate_refuses_a_value_too_wide_for_its_box(self):
         fx = self.fixture("flat", member_name="W" * 60)
