@@ -11,7 +11,7 @@ from pathlib import Path
 from core.fileutil import SymlinkDestinationError
 from forms.attachments import AttachmentRecord
 from forms.sidecar import SIDECAR_VERSION, Sidecar, read_sidecar, write_sidecar
-from tests.forms_tests.fixtures import FormsCase
+from tests.forms_tests.fixtures_case import FormsCase
 
 
 def make_sidecar() -> Sidecar:

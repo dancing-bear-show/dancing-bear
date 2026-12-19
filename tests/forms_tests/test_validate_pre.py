@@ -12,15 +12,8 @@ from forms.fillfile import load_fill
 from forms.report import Report
 from forms.rules import validate_pre
 from forms.spec import load_spec
-from tests.forms_tests.fixtures import (
-    Fixture,
-    FormsCase,
-    dump_fill,
-    fill_data,
-    make_attachment,
-    run_forms,
-    sentinel,
-)
+from tests.forms_tests.fixtures_build import Fixture, dump_fill, fill_data, make_attachment
+from tests.forms_tests.fixtures_case import FormsCase, run_forms, sentinel
 
 
 class PreCase(FormsCase):
