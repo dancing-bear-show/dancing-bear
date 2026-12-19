@@ -17,6 +17,7 @@ reverted.
 
 from __future__ import annotations
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -189,6 +190,25 @@ class TestLocalParamValidation(unittest.TestCase):
         self.assertIn("local", str(ctx.exception))
         self.assertNotIn(hostile, str(ctx.exception))
 
+    def test_open_pr_test_path_accepts_test_dirs(self) -> None:
+        for ok in ("", "tests", "tests/mail_tests", "tests/mail_tests/", "tests/a-b/c_d/"):
+            with self.subTest(value=ok):
+                _compile_open_pr(test_path=ok)
+
+    def test_open_pr_test_path_rejects_unsafe_values(self) -> None:
+        for bad in ("../x", "tests/../x", "tests/x y", "src/", "tests;id"):
+            with self.subTest(value=bad):
+                with self.assertRaises(WorkflowCompileError) as ctx:
+                    _compile_open_pr(test_path=bad)
+                self.assertIn("test_path", str(ctx.exception))
+
+    def test_open_pr_min_coverage_is_numeric(self) -> None:
+        _compile_open_pr(min_coverage="80")
+        for bad in ("eighty", "80;id", "1000"):
+            with self.subTest(value=bad):
+                with self.assertRaises(WorkflowCompileError):
+                    _compile_open_pr(min_coverage=bad)
+
     def test_open_pr_local_param_is_true_by_default(self) -> None:
         """open-pr.yaml declares local='true' so the swarm always runs in local mode."""
         defn = parse_workflow(str(_OPEN_PR))
@@ -297,6 +317,28 @@ class TestOpenPrRecordSweepStage(unittest.TestCase):
         """record-sweep must read from swarm-fact-check-findings (contract check)."""
         stage = self.stages["record-sweep"]
         self.assertIn("swarm-fact-check-findings", stage.spec.reads_from)
+
+    def test_both_consolidating_stages_demand_guides_read(self) -> None:
+        """sweep-record write refuses a consolidated.json without guides_read, so the
+        stages that write it (small and large path) must tell the agent to record it."""
+        for name in ("swarm-review-consolidated", "swarm-consolidate", "swarm-fact-check-findings"):
+            with self.subTest(stage=name), tempfile.TemporaryDirectory() as tmp:
+                prompt = build_agent_prompt(self.stages[name], "open-pr", tmp)
+                self.assertIn("guides_read", prompt)
+
+    def test_scan_validate_installs_its_tools_and_uses_py_coverage(self) -> None:
+        """A fresh worktree has no mypy or coverage; the stage must install them via make."""
+        with tempfile.TemporaryDirectory() as tmp:
+            prompt = build_agent_prompt(self.stages["scan-validate"], "open-pr", tmp)
+        self.assertIn("make typecheck-changed", prompt)
+        self.assertIn("make cov-deps", prompt)
+        self.assertNotIn("./bin/py -m mypy", prompt)
+        # A bare command anywhere on a line (e.g. after a "- case:" marker), but
+        # not "-m coverage ..." and not prose quoting it in backticks.
+        bare_cmd = re.compile(r"(?<!-m )(?<![`\w-])coverage (?:run|report)\b")
+        bare = [ln for ln in prompt.splitlines() if bare_cmd.search(ln)]
+        self.assertIn("./bin/py -m coverage --version", prompt)
+        self.assertEqual(bare, [])
 
     def test_swarm_fact_check_findings_writes_consolidated_json(self) -> None:
         """swarm-fact-check-findings must declare consolidated.json in writes_to so

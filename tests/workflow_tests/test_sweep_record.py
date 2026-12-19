@@ -13,7 +13,7 @@ from pathlib import Path
 
 from workflow import sweep_record
 from workflow.cli import main
-from workflow.concern_select import select_guides
+from workflow.concern_select import guide_concern_ids, select_guides
 
 _GIT_ENV = {
     **{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
@@ -61,6 +61,11 @@ def _make_repo(root: Path) -> tuple[Path, str]:
 CHANGED = ["src/workflow/sweep_record.py", "workflows/code/open-pr.yaml"]
 
 
+def _report(guides: list[str], findings: list[object] | None = None) -> dict[str, object]:
+    """A consolidated.json whose reviewer attests it read every guide in the index."""
+    return {"guides_read": list(guides), "findings": findings or []}
+
+
 def _make_workspace(
     root: Path,
     guides: list[str],
@@ -90,7 +95,7 @@ def _make_workspace(
     }
     (ws / "outputs" / "concern-sweep-index.json").write_text(json.dumps(index))
     if review:
-        (ws / "outputs" / review).write_text(json.dumps({"findings": []}))
+        (ws / "outputs" / review).write_text(json.dumps(_report(guides)))
     return ws
 
 
@@ -102,6 +107,11 @@ def _run(cwd: Path, *argv: str) -> tuple[int, str, str]:
 
 
 GUIDES = select_guides(CHANGED)
+
+
+def select_guides_ids(guides: list[str]) -> set[str]:
+    """Concern ids the given guides define, via the same parser the gate uses."""
+    return set().union(*(guide_concern_ids(g) for g in guides))
 
 
 class SweepRecordTests(unittest.TestCase):
@@ -277,6 +287,65 @@ class SweepRecordTests(unittest.TestCase):
                 self.assertIn("no findings list", err)
         self.assertFalse(self._record_file(self.head).exists())
 
+    def _write_report(self, ws: Path, doc: object) -> None:
+        (ws / "outputs" / "consolidated.json").write_text(json.dumps(doc))
+
+    def _write_refused(self, ws: Path) -> str:
+        code, _, err = _run(self.repo, "write", "--head", self.head, "--workspace", str(ws))
+        self.assertEqual(code, 2, err)
+        self.assertFalse(self._record_file(self.head).exists())
+        return err
+
+    def test_write_refuses_a_report_without_guides_read(self) -> None:
+        ws = _make_workspace(self.root, GUIDES, merge_base=self.merge_base)
+        docs: tuple[dict[str, object], ...] = (
+            {"findings": []},
+            {"guides_read": "all", "findings": []},
+        )
+        for doc in docs:
+            with self.subTest(doc=doc):
+                self._write_report(ws, doc)
+                self.assertIn("guides_read", self._write_refused(ws))
+
+    def test_write_refuses_partial_guides_read_and_names_the_missing_guide(self) -> None:
+        ws = _make_workspace(self.root, GUIDES, merge_base=self.merge_base)
+        self._write_report(ws, _report(GUIDES[:-1]))
+        err = self._write_refused(ws)
+        self.assertIn(GUIDES[-1], err)
+        self.assertNotIn(GUIDES[0], err)
+
+    def test_write_records_when_guides_read_covers_the_index(self) -> None:
+        ws = _make_workspace(self.root, GUIDES, merge_base=self.merge_base)
+        # Extra guides read beyond the index are harmless; only coverage is required.
+        self._write_report(ws, _report([*GUIDES, "docs.md"]))
+        code, _, err = _run(self.repo, "write", "--head", self.head, "--workspace", str(ws))
+        self.assertEqual(code, 0, err)
+        self.assertTrue(self._record_file(self.head).exists())
+
+    def test_write_refuses_a_finding_whose_concern_id_no_guide_defines(self) -> None:
+        ws = _make_workspace(self.root, GUIDES, merge_base=self.merge_base)
+        known = {"concern_id": "silent-failure"}
+        invented = {"concern_id": "totally-invented-id"}
+        self.assertIn("silent-failure", select_guides_ids(GUIDES))
+        self._write_report(
+            ws, _report(GUIDES, [known, invented, {"file": "x"}, {"concern_id": []}])
+        )
+        err = self._write_refused(ws)
+        self.assertIn("1, 2, 3", err)
+        self.assertNotIn("totally-invented-id", err)
+
+    def test_write_records_findings_whose_concern_ids_are_defined(self) -> None:
+        ws = _make_workspace(self.root, GUIDES, merge_base=self.merge_base)
+        self._write_report(ws, _report(GUIDES, [{"concern_id": "silent-failure"}]))
+        code, _, err = _run(self.repo, "write", "--head", self.head, "--workspace", str(ws))
+        self.assertEqual(code, 0, err)
+
+    def test_write_refuses_a_concern_id_defined_only_in_an_unswept_guide(self) -> None:
+        self.assertNotIn("writing-guide-violation", select_guides_ids(GUIDES))
+        ws = _make_workspace(self.root, GUIDES, merge_base=self.merge_base)
+        self._write_report(ws, _report(GUIDES, [{"concern_id": "writing-guide-violation"}]))
+        self.assertIn("(finding indexes): 0", self._write_refused(ws))
+
     def test_write_refuses_a_missing_or_unparseable_index(self) -> None:
         ws = _make_workspace(self.root, GUIDES, merge_base=self.merge_base)
         index = ws / "outputs" / "concern-sweep-index.json"
@@ -354,7 +423,7 @@ def _make_workspace_with_context(
         "items": [{"index": str(i), "data": {"guide": g}} for i, g in enumerate(guides)],
     }
     (ws / "outputs" / "concern-sweep-index.json").write_text(json.dumps(index))
-    (ws / "outputs" / "consolidated.json").write_text(json.dumps({"findings": []}))
+    (ws / "outputs" / "consolidated.json").write_text(json.dumps(_report(guides)))
     return ws
 
 

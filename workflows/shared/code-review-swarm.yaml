@@ -357,7 +357,9 @@ stages:
 
       Step 2 — read all guide files:
         For each guide in the index, read concerns/{guide} (e.g. concerns/correctness.md).
-        Read ALL selected guides before proceeding — do not skip any.
+        Read ALL selected guides before proceeding — do not skip any. Keep a
+        list of every guide filename you actually Read; Step 8 records it, and
+        sweep-record refuses the run when it is missing or incomplete.
 
       Step 3 — read PR diff context:
         Read {workspace}/outputs/changed-files.txt.
@@ -393,7 +395,8 @@ stages:
           - Config constant value disagreements across files
           - Public method additions without matching test coverage in the diff
         Add any cross-file findings to the finding list with file = the primary
-        affected file.
+        affected file. Give each a concern_id defined in one of the guides you
+        read (the closest match); sweep-record refuses ids no read guide defines.
 
       Step 7 — deduplicate and sort:
         Deduplicate by (file, concern_id, line). Keep the entry with more detail.
@@ -402,15 +405,21 @@ stages:
       Step 8 — write outputs:
         mkdir -p {workspace}/outputs/findings
 
-        Write {workspace}/outputs/consolidated.json:
+        Write {workspace}/outputs/consolidated.json. The top-level "guides_read"
+        field is MANDATORY: list every guide filename (e.g. "correctness.md")
+        you Read in Step 2, one entry per guide in the index. sweep-record
+        write refuses a consolidated.json without it, or one that omits any
+        guide in concern-sweep-index.json. List only guides you actually
+        opened; do not copy the index without reading:
           {
             "pr_number": "{pr_number}",
+            "guides_read": ["<guide filename>", ...],
             "total_findings": N,
             "by_severity": {"critical": N, "major": N, "minor": N},
             "findings": [
               {
                 "file": "...",
-                "concern_id": "...",
+                "concern_id": "<an id from a guide you read>",
                 "severity": "critical|major|minor",
                 "verdict": "confirmed|needs-context",
                 "line": 42,
@@ -792,7 +801,7 @@ stages:
         [
           {
             "file": "...",        # primary file where the issue manifests
-            "concern_id": "...",
+            "concern_id": "...",  # closest id defined in a concerns/*.md guide
             "severity": "critical|major|minor",
             "verdict": "confirmed|not-present|needs-context",
             "line": 42,
@@ -856,9 +865,15 @@ stages:
         Within each severity group, sort by file path then line number.
 
       Step 4 — write consolidated report:
+        First derive guides_read: Glob {workspace}/outputs/concern-sweep/*.json,
+        Read each file, and collect its top-level "guide" string. De-duplicate,
+        keep first-seen order. One file exists per guide the sweep covered.
+        The "guides_read" field is MANDATORY: sweep-record write refuses a
+        consolidated.json without it.
         {workspace}/outputs/consolidated.json:
           {
             "pr_number": "...",
+            "guides_read": ["<guide filename>", ...],
             "total_findings": N,
             "by_severity": {"critical": N, "major": N, "minor": N},
             "findings": [
@@ -948,7 +963,9 @@ stages:
       evidence quote in outputs/consolidated.json.
 
       After applying corrections, write the updated file back in place so
-      the human-gate stage reads an accurate report.
+      the human-gate stage reads an accurate report. Preserve every other
+      top-level field, especially "guides_read": sweep-record write refuses a
+      consolidated.json without it.
     agent:
       role: fact-checker
       model: sonnet

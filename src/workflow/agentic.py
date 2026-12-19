@@ -111,7 +111,8 @@ def build_agentic_capsule() -> str:
         "  - sweep-record: record at <git common dir>/dancing-bear/concern-sweeps/<sha>.json, "
         "shared by all worktrees; write needs --head == HEAD == outputs/pr-context.json commit_id, "
         "outputs/concern-sweep-index.json covering every guide select-concerns picks for "
-        "outputs/changed-files.txt, and outputs/consolidated.json with a findings list; "
+        "outputs/changed-files.txt, and outputs/consolidated.json with a findings list, "
+        "a guides_read list covering the index, and finding concern_ids defined in those guides; "
         "exit 2 refused; check "
         "exits 0 found (prints mode), 1 none, 2 bad sha; the PR-create hook requires one"
     )

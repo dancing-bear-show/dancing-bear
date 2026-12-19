@@ -40,7 +40,7 @@ Skill(skill="workflow", args="--workflow workflows/code/open-pr.yaml --params pr
 |-------|---------|-------------|
 | pr_title | "" | Required: conventional-commit title e.g. "feat(mail): add label sync" |
 | test_cmd | "" | Test suite command e.g. `./bin/py -m unittest discover -s tests/mail_tests/ -t . -q` |
-| source_root | "" | Source root for mypy + qlty scoping e.g. "src/mail/" |
+| source_root | "" | Source root for qlty scoping e.g. "src/mail/" (mypy runs on changed files) |
 | test_path | "" | Test directory path e.g. "tests/mail_tests/" |
 | min_coverage | "80" | Minimum coverage threshold (percent) |
 | auth_domains | "github,qlty" | Comma-separated services for pre-flight auth check |
