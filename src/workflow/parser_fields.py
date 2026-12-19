@@ -276,6 +276,11 @@ def _parse_fan_out(data: dict[str, Any], source: str, stage_name: str) -> FanOut
             raise WorkflowParseError(
                 f"{source}: stage '{stage_name}' fan_out missing required key '{key}'"
             )
+    if "output_schema" in data:
+        raise WorkflowParseError(
+            f"{source}: stage '{stage_name}' fan_out key 'output_schema' is not supported "
+            "(it was never enforced); remove it"
+        )
     mode = str(data.get("mode", FanOutMode.AGENT))
     if mode not in FanOutMode.ALL:
         raise WorkflowParseError(
@@ -288,7 +293,6 @@ def _parse_fan_out(data: dict[str, Any], source: str, stage_name: str) -> FanOut
         key=str(data["key"]),
         mode=mode,
         script=str(data.get("script") or ""),
-        output_schema=str(data.get("output_schema") or ""),
     )
 
 
