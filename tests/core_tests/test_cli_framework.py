@@ -723,5 +723,117 @@ class TestCommandGroupRegister(unittest.TestCase):
         self.assertEqual(self._flags(app, "g.two"), [("--b",)])
 
 
+class TestCLIAppSadPaths(unittest.TestCase):
+    """Failure modes reachable through CLIApp.run."""
+
+    def _run(self, app, argv):
+        """Run app, returning (exit_code, stderr_text)."""
+        err = io.StringIO()
+        with patch("sys.stderr", err), patch("sys.stdout", new_callable=io.StringIO):
+            code = app.run(argv)
+        return code, err.getvalue()
+
+    def test_command_typed_errors_map_to_exit_codes_and_hint(self):
+        cases = (
+            (ConfigError, ExitCode.CONFIG_ERROR),
+            (AuthError, ExitCode.AUTH_ERROR),
+            (NetworkError, ExitCode.NETWORK_ERROR),
+            (NotFoundError, ExitCode.NOT_FOUND),
+            (UsageError, ExitCode.USAGE),
+        )
+        for exc_cls, expected in cases:
+            with self.subTest(error=exc_cls.__name__):
+                app = CLIApp("test", "Test", add_common_args=False)
+
+                @app.command("boom", help="Raises")
+                def cmd_boom(args, _cls=exc_cls):
+                    raise _cls("bad thing", hint="try again")
+
+                code, err = self._run(app, ["boom"])
+                self.assertEqual(code, expected)
+                self.assertIn("Error: bad thing", err)
+                self.assertIn("Hint: try again", err)
+
+    def test_command_unexpected_exception_returns_generic_error(self):
+        app = CLIApp("test", "Test", add_common_args=False)
+
+        @app.command("boom", help="Raises")
+        def cmd_boom(args):
+            raise ValueError("unexpected")
+
+        code, err = self._run(app, ["boom"])
+        self.assertEqual(code, ExitCode.ERROR)
+        self.assertIn("Error: unexpected", err)
+
+    def test_command_keyboard_interrupt_returns_interrupted(self):
+        app = CLIApp("test", "Test", add_common_args=False)
+
+        @app.command("boom", help="Interrupted")
+        def cmd_boom(args):
+            raise KeyboardInterrupt
+
+        code, err = self._run(app, ["boom"])
+        self.assertEqual(code, ExitCode.INTERRUPTED)
+        self.assertIn("Interrupted.", err)
+
+    def test_unknown_command_exits_with_usage_code(self):
+        app = CLIApp("test", "Test", add_common_args=False)
+
+        @app.command("known", help="Known")
+        def cmd_known(args):
+            return 0
+
+        with self.assertRaises(SystemExit) as ctx:
+            self._run(app, ["nope"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_argument_missing_required_positional_exits_with_usage_code(self):
+        app = CLIApp("test", "Test", add_common_args=False)
+
+        @app.command("echo", help="Echo")
+        @app.argument("message", help="Message")
+        def cmd_echo(args):
+            return 0
+
+        with self.assertRaises(SystemExit) as ctx:
+            self._run(app, ["echo"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_group_command_error_maps_to_exit_code(self):
+        app = CLIApp("test", "Test", add_common_args=False)
+        grp = app.group("outlook", help="Outlook")
+
+        @grp.command("add", help="Add")
+        def cmd_add(args):
+            raise NotFoundError("no such item")
+
+        code, err = self._run(app, ["outlook", "add"])
+        self.assertEqual(code, ExitCode.NOT_FOUND)
+        self.assertIn("Error: no such item", err)
+
+    def test_group_unknown_subcommand_exits_with_usage_code(self):
+        app = CLIApp("test", "Test", add_common_args=False)
+        grp = app.group("outlook", help="Outlook")
+
+        @grp.command("add", help="Add")
+        def cmd_add(args):
+            return 0
+
+        with self.assertRaises(SystemExit) as ctx:
+            self._run(app, ["outlook", "nope"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_quick_cli_invalid_output_choice_exits_with_usage_code(self):
+        app = quick_cli("quick", "Quick")
+
+        @app.command("noop", help="Noop")
+        def cmd_noop(args):
+            return 0
+
+        with self.assertRaises(SystemExit) as ctx:
+            self._run(app, ["--output", "xml", "noop"])
+        self.assertEqual(ctx.exception.code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

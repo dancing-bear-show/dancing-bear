@@ -235,5 +235,93 @@ class TestHighLevelMethods(unittest.TestCase):
         fake_session.request.assert_called_once()
 
 
+class TestClientSadPaths(unittest.TestCase):
+    def _client(self, responses: list[FakeResponse]) -> tuple[AppleMusicClient, FakeSession]:
+        session = FakeSession(responses)
+        return AppleMusicClient("dev", "user", session=session), session
+
+    def test_request_invalid_json_raises_apple_music_error(self):
+        fake_session = unittest.mock.MagicMock()
+        fake_resp = unittest.mock.MagicMock()
+        fake_resp.status_code = 200
+        fake_resp.content = b"<html>oops</html>"
+        fake_resp.text = "<html>oops</html>"
+        fake_resp.headers = {}
+        fake_resp.json.side_effect = ValueError("bad json")
+        fake_session.request.return_value = fake_resp
+        client = AppleMusicClient("dev", "user", session=fake_session)
+        with self.assertRaisesRegex(AppleMusicCLIError, "Invalid JSON from Apple Music"):
+            client._request("GET", "me/storefront")
+
+    def test_request_http_error_without_response_reports_unknown_status(self):
+        from requests.exceptions import HTTPError
+
+        fake_session = unittest.mock.MagicMock()
+        fake_session.request.side_effect = HTTPError("boom")
+        client = AppleMusicClient("dev", "user", session=fake_session)
+        with self.assertRaisesRegex(AppleMusicCLIError, r"^\? from Apple Music: $"):
+            client._request("GET", "me/storefront")
+
+    def test_post_http_error_raises_apple_music_error(self):
+        client, _ = self._client([FakeResponse({"errors": ["bad"]}, 400)])
+        with self.assertRaisesRegex(AppleMusicCLIError, "^400 from Apple Music"):
+            client._post("me/library/playlists", {"attributes": {}})
+
+    def test_create_playlist_http_error_raises_apple_music_error(self):
+        client, _ = self._client([FakeResponse({"errors": ["nope"]}, 400)])
+        with self.assertRaisesRegex(AppleMusicCLIError, "^400 from Apple Music"):
+            client.create_playlist("Name", [])
+
+    def test_delete_playlist_not_found_raises_apple_music_error(self):
+        client, _ = self._client([FakeResponse({"errors": ["missing"]}, 404)])
+        with self.assertRaisesRegex(AppleMusicCLIError, "^404 from Apple Music"):
+            client.delete_playlist("missing-id")
+
+    def test_ping_unauthorized_raises_apple_music_error(self):
+        client, _ = self._client([FakeResponse({"errors": ["auth"]}, 401)])
+        with self.assertRaisesRegex(AppleMusicCLIError, "^401 from Apple Music"):
+            client.ping()
+
+    def test_search_songs_http_error_raises_apple_music_error(self):
+        client, _ = self._client([FakeResponse({"errors": ["bad"]}, 400)])
+        with self.assertRaisesRegex(AppleMusicCLIError, "^400 from Apple Music"):
+            client.search_songs("term", "us")
+
+    def test_search_songs_missing_results_returns_empty_list(self):
+        client, _ = self._client([FakeResponse({})])
+        self.assertEqual(client.search_songs("term", "us"), [])
+
+    def test_list_playlist_tracks_not_found_raises_apple_music_error(self):
+        client, _ = self._client([FakeResponse({"errors": ["missing"]}, 404)])
+        with self.assertRaisesRegex(AppleMusicCLIError, "^404 from Apple Music"):
+            client.list_playlist_tracks("bad-id")
+
+    def test_list_library_playlists_http_error_raises_apple_music_error(self):
+        client, _ = self._client([FakeResponse({"errors": ["auth"]}, 403)])
+        with self.assertRaisesRegex(AppleMusicCLIError, "^403 from Apple Music"):
+            client.list_library_playlists()
+
+    def test_list_library_playlists_empty_page_returns_empty_list(self):
+        client, _ = self._client([FakeResponse({"data": []})])
+        self.assertEqual(client.list_library_playlists(), [])
+
+    def test_paginate_error_on_second_page_raises_after_first_page_items(self):
+        client, session = self._client(
+            [
+                FakeResponse({"data": [{"id": "1"}], "next": "/v1/me/library/playlists?offset=1"}),
+                FakeResponse({"errors": ["gone"]}, 404),
+            ]
+        )
+        gen = client._paginate("me/library/playlists")
+        self.assertEqual(next(gen), {"id": "1"})
+        with self.assertRaisesRegex(AppleMusicCLIError, "^404 from Apple Music"):
+            next(gen)
+        self.assertEqual(len(session.calls), 2)
+
+    def test_paginate_missing_data_key_yields_nothing(self):
+        client, _ = self._client([FakeResponse({"next": None})])
+        self.assertEqual(list(client._paginate("me/library/playlists")), [])
+
+
 if __name__ == "__main__":
     unittest.main()

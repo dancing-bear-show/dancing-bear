@@ -936,5 +936,151 @@ class TestCLIIcsDraftCommand(unittest.TestCase):
             parser.parse_args(["outlook", "ics-draft"])
 
 
+class TestIcsDraftProcessSadPaths(unittest.TestCase):
+    """process() converts failures into error envelopes instead of raising."""
+
+    _EVENT = {"subject": "X", "start": "2026-05-01T09:00:00", "end": "2026-05-01T10:00:00"}
+
+    def _request(self, dry_run=False, gmail_client=None) -> IcsDraftRequest:
+        return IcsDraftRequest(
+            config_path=Path("plan.yaml"),
+            recipient="a@b.com",
+            subject="S",
+            dry_run=dry_run,
+            gmail_client=gmail_client,
+        )
+
+    def test_process_config_without_events_returns_error_envelope(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            written = write_yaml({"other": []}, dir=tmp, filename="plan.yaml")
+            req = self._request(dry_run=True)
+            req.config_path = Path(written)
+            env = IcsDraftProcessor().process(req)
+
+        self.assertFalse(env.ok())
+        self.assertEqual(env.diagnostics["message"], "Config must contain events: [] list")
+
+    def test_process_non_dry_run_without_client_returns_error_envelope(self):
+        proc = IcsDraftProcessor()
+        with patch.object(proc, "_load_events", return_value=[self._EVENT]):
+            env = proc.process(self._request(dry_run=False, gmail_client=None))
+
+        self.assertFalse(env.ok())
+        self.assertEqual(env.diagnostics["message"], "gmail_client is required when dry_run=False")
+
+    def test_process_draft_creation_failure_returns_error_envelope(self):
+        gmail = _fake_gmail_client()
+        gmail.create_draft_raw.side_effect = RuntimeError("quota exceeded")
+        proc = IcsDraftProcessor()
+        with patch.object(proc, "_load_events", return_value=[self._EVENT]):
+            env = proc.process(self._request(gmail_client=gmail))
+
+        self.assertFalse(env.ok())
+        self.assertEqual(env.diagnostics["message"], "quota exceeded")
+        gmail.create_draft_raw.assert_called_once()
+
+    def test_process_skips_non_dict_events(self):
+        proc = IcsDraftProcessor()
+        with (
+            patch.object(proc, "_load_events", return_value=["junk", 42, self._EVENT]),
+            redirect_stdout(io.StringIO()),
+        ):
+            env = proc.process(self._request(dry_run=True))
+
+        self.assertTrue(env.ok(), env.diagnostics)
+        self.assertEqual(env.payload.event_count, 1)
+        self.assertEqual(env.payload.ics_payload.count("BEGIN:VEVENT"), 1)
+
+    def test_process_empty_events_list_yields_zero_events(self):
+        proc = IcsDraftProcessor()
+        with patch.object(proc, "_load_events", return_value=[]), redirect_stdout(io.StringIO()):
+            env = proc.process(self._request(dry_run=True))
+
+        self.assertTrue(env.ok(), env.diagnostics)
+        self.assertEqual(env.payload.event_count, 0)
+        self.assertNotIn("BEGIN:VEVENT", env.payload.ics_payload)
+
+
+class TestRunOutlookIcsDraftSadPaths(unittest.TestCase):
+    """run_outlook_ics_draft returns non-zero on client or config failures."""
+
+    def _args(self, config="plan.yaml", dry_run=False):
+        import argparse
+
+        return argparse.Namespace(
+            config=config,
+            recipient="a@b.com",
+            subject="S",
+            dry_run=dry_run,
+            profile=None,
+            credentials=None,
+            token=None,
+            cache=None,
+        )
+
+    def test_credential_resolution_failure_returns_one_without_running_pipeline(self):
+        from calendars.outlook import commands
+
+        buf = io.StringIO()
+        with (
+            patch("core.auth.resolve_gmail_credentials", side_effect=RuntimeError("no profile")),
+            patch.object(commands, "run_pipeline") as pipeline,
+            redirect_stdout(buf),
+        ):
+            rc = commands.run_outlook_ics_draft(self._args())
+
+        self.assertEqual(rc, 1)
+        self.assertIn("Failed to build Gmail client: no profile", buf.getvalue())
+        pipeline.assert_not_called()
+
+    def test_authentication_failure_returns_one_without_running_pipeline(self):
+        from calendars.outlook import commands
+
+        fake_client = MagicMock()
+        fake_client.authenticate.side_effect = RuntimeError("token expired")
+        buf = io.StringIO()
+        with (
+            patch("mail.gmail_api.GmailClient", return_value=fake_client),
+            patch("core.auth.resolve_gmail_credentials", return_value=("c.json", "t.json")),
+            patch.object(commands, "run_pipeline") as pipeline,
+            redirect_stdout(buf),
+        ):
+            rc = commands.run_outlook_ics_draft(self._args())
+
+        self.assertEqual(rc, 1)
+        self.assertIn("token expired", buf.getvalue())
+        pipeline.assert_not_called()
+
+    def test_invalid_plan_config_returns_nonzero_exit(self):
+        from calendars.outlook import commands
+
+        with tempfile.TemporaryDirectory() as tmp:
+            written = write_yaml({"other": []}, dir=tmp, filename="plan.yaml")
+            with redirect_stdout(io.StringIO()), patch("sys.stderr", new=io.StringIO()):
+                rc = commands.run_outlook_ics_draft(self._args(config=written, dry_run=True))
+
+        self.assertEqual(rc, 2)
+
+
+class TestBuildVeventEdgeCases(unittest.TestCase):
+    """_build_vevent degrades predictably on sparse or unsupported input."""
+
+    def test_missing_subject_falls_back_to_untitled(self):
+        lines = _build_vevent({"start": "2026-09-15T10:00:00", "end": "2026-09-15T11:00:00"})
+        self.assertIn("SUMMARY:Untitled", lines)
+
+    def test_special_characters_in_subject_and_location_are_escaped(self):
+        lines = _build_vevent(
+            {
+                "subject": "A, B; C\\D\nE",
+                "location": "Room 1, Floor 2",
+                "start": "2026-09-15T10:00:00",
+                "end": "2026-09-15T11:00:00",
+            }
+        )
+        self.assertIn("SUMMARY:A\\, B\\; C\\\\D\\nE", lines)
+        self.assertIn("LOCATION:Room 1\\, Floor 2", lines)
+
+
 if __name__ == "__main__":
     unittest.main()
