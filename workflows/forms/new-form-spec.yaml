@@ -9,9 +9,9 @@ description: >
 trigger:
   source: manual
   params:
-    template: /path/to/blank.pdf
-    spec_out: /path/to/spec.yaml
-    form_id: unset
+    template: ""          # blank AcroForm PDF (required)
+    spec_out: ""          # where to install the spec (required)
+    form_id: ""           # spec id, [a-z0-9_-]+ (required)
   param_rules:
     template: '[A-Za-z0-9._/+@%=,:~-]+'
     spec_out: '[A-Za-z0-9._/+@%=,:~-]+'
@@ -22,9 +22,6 @@ stages:
   - name: inspect-template
     kind: gather
     description: >
-      First, if {template} is the unset default /path/to/blank.pdf, or {spec_out}
-      is /path/to/spec.yaml, or {form_id} is unset, write "params not set" to
-      both output files and stop.
       Inspect the blank template and capture the widget list and a starter spec.
       Run these commands in order.
 

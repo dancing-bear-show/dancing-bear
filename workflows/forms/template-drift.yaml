@@ -9,8 +9,8 @@ description: >
 trigger:
   source: manual
   params:
-    spec: /path/to/spec.yaml
-    new_template: /path/to/new.pdf
+    spec: ""              # existing forms spec (required)
+    new_template: ""      # new template revision PDF (required)
   param_rules:
     spec: '[A-Za-z0-9._/+@%=,:~-]+'
     new_template: '[A-Za-z0-9._/+@%=,:~-]+'
@@ -20,9 +20,6 @@ stages:
   - name: preflight-new-revision
     kind: gather
     description: >
-      First, if {spec} is the unset default /path/to/spec.yaml or {new_template}
-      is /path/to/new.pdf, write the word error and "params not set" to the exit
-      file and stop.
       Preflight the spec against the new template revision without touching the
       live spec.
 
