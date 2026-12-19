@@ -20,8 +20,11 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from workflow import concern_select
 from workflow.concern_select import (
+    SelectionRulesNotFoundError,
     UnknownTaskTypeError,
     all_concern_guides,
     reachable_guides,
@@ -641,6 +644,67 @@ class TestInnerDoubleStarMatchesZeroDirectories(unittest.TestCase):
     def test_yaml_outside_workflows_does_not_get_collateral_damage(self) -> None:
         guides = select_guides(paths=["config/filters.yaml"])
         self.assertNotIn("collateral-damage.md", guides)
+
+
+# ---------------------------------------------------------------------------
+# select_guides_with_reasons / reachable_guides: failure modes
+# ---------------------------------------------------------------------------
+
+
+class TestSelectGuidesWithReasonsFailures(unittest.TestCase):
+    def test_select_guides_with_reasons_unknown_task_type_raises(self) -> None:
+        with self.assertRaises(UnknownTaskTypeError):
+            select_guides_with_reasons(paths=["src/a.py"], task_type="features")
+
+    def test_select_guides_with_reasons_valid_task_type_is_not_rejected(self) -> None:
+        """Positive control: a defined task type yields a task_type reason."""
+        result = select_guides_with_reasons(task_type="feature")
+        reasons = [r for rs in result.values() for r in rs]
+        self.assertIn("task_type:feature", reasons)
+
+    def test_select_guides_with_reasons_unknown_extension_only_always(self) -> None:
+        result = select_guides_with_reasons(paths=["data/blob.zzz"])
+        self.assertEqual(result, {"patterns.md": ["always"]})
+
+    def test_select_guides_with_reasons_known_extension_adds_more_than_always(self) -> None:
+        """Positive control for the unknown-extension case above."""
+        result = select_guides_with_reasons(paths=["data/blob.py"])
+        self.assertIn("correctness.md", result)
+
+
+class TestRulesFileFailures(unittest.TestCase):
+    def setUp(self) -> None:
+        concern_select._load_rules.cache_clear()
+        self.addCleanup(concern_select._load_rules.cache_clear)
+
+    def test_reachable_guides_missing_rules_file_raises(self) -> None:
+        missing = Path(tempfile.gettempdir()) / "no-such-checkout" / "selection.yaml"
+        with (
+            mock.patch.object(concern_select, "_SELECTION_YAML", missing),
+            self.assertRaises(SelectionRulesNotFoundError),
+        ):
+            reachable_guides()
+
+    def test_reachable_guides_non_mapping_rules_file_raises(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "selection.yaml"
+            bad.write_text("- just\n- a list\n", encoding="utf-8")
+            with (
+                mock.patch.object(concern_select, "_SELECTION_YAML", bad),
+                self.assertRaisesRegex(ValueError, "must be a mapping, got list"),
+            ):
+                reachable_guides()
+
+    def test_reachable_guides_empty_mapping_returns_empty_set(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp) / "selection.yaml"
+            empty.write_text("{}\n", encoding="utf-8")
+            with mock.patch.object(concern_select, "_SELECTION_YAML", empty):
+                self.assertEqual(reachable_guides(), set())
+
+    def test_reachable_guides_real_rules_file_is_nonempty(self) -> None:
+        """Positive control: the real rules file yields guides."""
+        self.assertIn("patterns.md", reachable_guides())
 
 
 if __name__ == "__main__":
