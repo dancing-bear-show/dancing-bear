@@ -308,6 +308,10 @@ Always pass `-t .` with `-s tests/<pkg>` (the repo requires it anyway:
     failing on any error in a file that was clean at baseline
   - `make typecheck-ratchet` — repo-wide, failing only if a package's error
     count grew
+- `[tool.mypy] warn_unused_ignores = true` in `pyproject.toml` makes a stale
+  `# type: ignore` fail both gates (and IDE/ad-hoc `mypy`). For an ignore needed
+  on one platform only, write `# type: ignore[code, unused-ignore]`; don't drop
+  the flag.
 - CI runs both in a dedicated `typecheck` job. It needs `fetch-depth: 0`; a
   shallow clone has no merge-base, and the changed-files diff would come back
   empty — a pass that checked nothing. The script hard-fails on an unresolvable
