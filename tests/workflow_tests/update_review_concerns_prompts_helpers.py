@@ -10,6 +10,21 @@ from workflow.dispatch import build_agent_prompt
 from workflow.models import WorkflowDefinition, WorkflowManifest
 from workflow.parser import parse_workflow
 
+__all__ = [
+    "_PLACEHOLDER_RE",
+    "_PROMPT_FILE",
+    "_REREVIEW_ONLY",
+    "_ROOT",
+    "_STEPS",
+    "_TOPIC_STAGES",
+    "_WORKFLOW",
+    "_compile",
+    "_jq_lines",
+    "_procedure",
+    "_prompts",
+    "_running",
+]
+
 _ROOT = Path(__file__).resolve().parents[2]
 _WORKFLOW = _ROOT / "workflows/code/update-review-concerns.yaml"
 _PROMPT_FILE = _ROOT / "workflows/code/prompts/classify-rereview.md"
