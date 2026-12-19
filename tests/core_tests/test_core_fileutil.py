@@ -364,5 +364,80 @@ class TestAtomicBytesAndCopy(unittest.TestCase):
         self.assertEqual(file_sha256(f), hashlib.sha256(data).hexdigest())
 
 
+class TestAtomicWriteBytesFailures(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def test_replace_failure_removes_temp_and_keeps_old_content(self) -> None:
+        p = self.dir / "f.bin"
+        p.write_bytes(b"old")
+        with unittest.mock.patch("core.fileutil.os.replace", side_effect=OSError("boom")):
+            with self.assertRaises(OSError):
+                atomic_write_bytes(p, b"new")
+        self.assertEqual(p.read_bytes(), b"old")
+        self.assertEqual([q.name for q in self.dir.iterdir()], ["f.bin"])
+
+    def test_fsync_failure_removes_temp_and_leaves_target_absent(self) -> None:
+        p = self.dir / "f.bin"
+        with unittest.mock.patch("core.fileutil.os.fsync", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                atomic_write_bytes(p, b"data", fsync=True)
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_refuse_symlink_raises_and_leaves_target_untouched(self) -> None:
+        real = self.dir / "real.bin"
+        real.write_bytes(b"untouched")
+        link = self.dir / "link.bin"
+        link.symlink_to(real)
+        with self.assertRaises(SymlinkDestinationError):
+            atomic_write_bytes(link, b"nope", refuse_symlink=True)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(real.read_bytes(), b"untouched")
+
+    def test_symlink_without_refuse_is_replaced_not_written_through(self) -> None:
+        real = self.dir / "real.bin"
+        real.write_bytes(b"untouched")
+        link = self.dir / "link.bin"
+        link.symlink_to(real)
+        atomic_write_bytes(link, b"new")
+        self.assertFalse(link.is_symlink())
+        self.assertEqual(link.read_bytes(), b"new")
+        self.assertEqual(real.read_bytes(), b"untouched")
+
+    def test_directory_destination_raises_is_a_directory(self) -> None:
+        target = self.dir / "adir"
+        target.mkdir()
+        with self.assertRaises(IsADirectoryError):
+            atomic_write_bytes(target, b"x")
+        self.assertEqual([q.name for q in self.dir.iterdir()], ["adir"])
+
+    def test_empty_data_writes_empty_file(self) -> None:
+        p = self.dir / "empty.bin"
+        atomic_write_bytes(p, b"")
+        self.assertEqual(p.read_bytes(), b"")
+
+
+class TestFileSha256Edges(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def test_missing_file_raises_file_not_found(self) -> None:
+        with self.assertRaises(FileNotFoundError):
+            file_sha256(self.dir / "absent")
+
+    def test_directory_raises_is_a_directory(self) -> None:
+        with self.assertRaises(IsADirectoryError):
+            file_sha256(self.dir)
+
+    def test_empty_file_hashes_to_empty_digest(self) -> None:
+        f = self.dir / "empty"
+        f.write_bytes(b"")
+        self.assertEqual(file_sha256(f), hashlib.sha256(b"").hexdigest())
+
+
 if __name__ == "__main__":
     unittest.main()
