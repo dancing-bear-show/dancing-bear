@@ -663,5 +663,46 @@ class TestSummaryKeepsBulletBoundaries(unittest.TestCase):
         self.assertIn("\n", summary)
 
 
+class TestParseH2EducationEdgeCases(unittest.TestCase):
+    """Inputs _parse_h2_education cannot extract a year from."""
+
+    def test_parse_h2_education_short_digit_run_yields_empty_year(self):
+        result = _parse_h2_education("BSc\t'18")
+        self.assertEqual(result["degree"], "BSc")
+        self.assertEqual(result["year"], "")
+
+    def test_parse_h2_education_year_in_first_part_only_is_ignored(self):
+        result = _parse_h2_education("Class of 2015 Honours\tMagna Cum Laude")
+        self.assertEqual(result["degree"], "Class of 2015 Honours")
+        self.assertEqual(result["year"], "")
+
+    def test_parse_h2_education_multiple_years_picks_last(self):
+        result = _parse_h2_education("BSc\t2014-2018")
+        self.assertEqual(result["year"], "2018")
+
+
+class TestParseH2ExperienceEdgeCases(unittest.TestCase):
+    """Inputs _parse_h2_experience cannot extract dates from."""
+
+    def test_parse_h2_experience_second_part_without_dash_leaves_dates_empty(self):
+        role, company = _parse_h2_experience("Engineer\t2020", "Acme")
+        self.assertEqual(role["title"], "Engineer")
+        self.assertEqual(role["start"], "")
+        self.assertEqual(role["end"], "")
+        self.assertEqual(company, "Acme")
+
+    def test_parse_h2_experience_three_part_date_range_leaves_dates_empty(self):
+        role, _ = _parse_h2_experience("Engineer\t2020-2021-2022", "Acme")
+        self.assertEqual(role["start"], "")
+        self.assertEqual(role["end"], "")
+
+    def test_parse_h2_experience_empty_text_returns_blank_role_with_last_company(self):
+        role, company = _parse_h2_experience("", "Acme")
+        self.assertEqual(role["title"], "")
+        self.assertEqual(role["company"], "Acme")
+        self.assertEqual(role["bullets"], [])
+        self.assertEqual(company, "Acme")
+
+
 if __name__ == "__main__":
     unittest.main()
