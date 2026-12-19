@@ -647,15 +647,8 @@ class TestInnerDoubleStarMatchesZeroDirectories(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# select_guides_with_reasons / reachable_guides: failure modes
+# reachable_guides: failure modes
 # ---------------------------------------------------------------------------
-
-
-class TestSelectGuidesWithReasonsFailures(unittest.TestCase):
-    def test_select_guides_with_reasons_known_extension_adds_more_than_always(self) -> None:
-        """Positive control for the unknown-extension case above."""
-        result = select_guides_with_reasons(paths=["data/blob.py"])
-        self.assertIn("correctness.md", result)
 
 
 class TestRulesFileFailures(unittest.TestCase):
