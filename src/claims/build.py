@@ -450,5 +450,8 @@ def build_round(
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     plan.archive = str(archive) if archive else None
-    plan.exported = _export(ctx, plan)
+    try:
+        plan.exported = _export(ctx, plan)
+    except OSError as exc:
+        plan.warnings.append(f"built; export failed: {exc}")
     return plan

@@ -112,7 +112,9 @@ def _inside(child: Path, parent: Path) -> bool:
     return child == parent or parent in child.parents
 
 
-def _receipt_file(path: Path, where: str, value: Any, rnd: Round, warnings: list[str]) -> Path:
+def _receipt_file(
+    path: Path, where: str, value: Any, rnd: Round, warnings: list[str], check_files: bool = True
+) -> Path:
     raw = Path(os.path.expanduser(_text(path, where, value)))
     root = rnd.dir.resolve()
     if raw.is_absolute():
@@ -123,6 +125,8 @@ def _receipt_file(path: Path, where: str, value: Any, rnd: Round, warnings: list
         target = (rnd.dir / raw).resolve()
         if not _inside(target, root):
             raise _fail(path, where, "relative path resolves outside the round folder")
+    if not check_files:
+        return target
     if not target.is_file():
         raise _fail(path, where, "file not found")
     if raw.is_absolute() and not _inside(target, root):
@@ -131,7 +135,13 @@ def _receipt_file(path: Path, where: str, value: Any, rnd: Round, warnings: list
 
 
 def _receipt(
-    path: Path, i: int, raw: Any, rnd: Round, cfg: ClaimsConfig, warnings: list[str]
+    path: Path,
+    i: int,
+    raw: Any,
+    rnd: Round,
+    cfg: ClaimsConfig,
+    warnings: list[str],
+    check_files: bool = True,
 ) -> RoundReceipt:
     where = f"receipts[{i}]"
     if not isinstance(raw, dict):
@@ -147,20 +157,23 @@ def _receipt(
         provider=_text(path, f"{where}.provider", raw.get("provider")),
         invoice=_text(path, f"{where}.invoice", raw.get("invoice"), required=False),
         amount=parse_amount(path, f"{where}.amount", raw.get("amount")),
-        file=_receipt_file(path, f"{where}.file", raw.get("file"), rnd, warnings),
+        file=_receipt_file(path, f"{where}.file", raw.get("file"), rnd, warnings, check_files),
     )
 
 
 def _check_invoices(path: Path, receipts: list[RoundReceipt]) -> None:
-    seen: dict[str, int] = {}
+    seen: dict[tuple[str, str, str], int] = {}
     for r in receipts:
         if not r.invoice:
             continue
-        if r.invoice in seen:
+        key = (r.provider, r.invoice, r.person)
+        if key in seen:
             raise _fail(
-                path, f"receipts[{r.index}].invoice", f"duplicate of receipts[{seen[r.invoice]}]"
+                path,
+                f"receipts[{r.index}].invoice",
+                f"duplicate of receipts[{seen[key]}] (same provider, invoice and person)",
             )
-        seen[r.invoice] = r.index
+        seen[key] = r.index
 
 
 def _round_number(path: Path, value: Any, rnd: Round) -> int:
@@ -172,8 +185,13 @@ def _round_number(path: Path, value: Any, rnd: Round) -> int:
     return rnd.number
 
 
-def parse_round_file(raw: Any, path: Path, rnd: Round, cfg: ClaimsConfig) -> RoundFile:
-    """Validate a round.yaml document read with BaseLoader (all scalars are str)."""
+def parse_round_file(
+    raw: Any, path: Path, rnd: Round, cfg: ClaimsConfig, check_files: bool = True
+) -> RoundFile:
+    """Validate a round.yaml document read with BaseLoader (all scalars are str).
+
+    check_files=False skips the receipt-file existence check and its warning (reconcile).
+    """
     if not isinstance(raw, dict):
         raise _fail(path, TOP, "expected a mapping")
     unknown = sorted(str(k) for k in raw if k not in _TOP_KEYS)
@@ -186,7 +204,9 @@ def parse_round_file(raw: Any, path: Path, rnd: Round, cfg: ClaimsConfig) -> Rou
     if not isinstance(receipts_raw, list):
         raise _fail(path, "receipts", "expected a list")
     warnings: list[str] = []
-    receipts = [_receipt(path, i, r, rnd, cfg, warnings) for i, r in enumerate(receipts_raw)]
+    receipts = [
+        _receipt(path, i, r, rnd, cfg, warnings, check_files) for i, r in enumerate(receipts_raw)
+    ]
     _check_invoices(path, receipts)
     return RoundFile(
         path=path,
@@ -211,7 +231,7 @@ def read_round_text(text: str, path: Path) -> Any:
         loader.dispose()
 
 
-def load_round_file(rnd: Round, cfg: ClaimsConfig) -> RoundFile:
+def load_round_file(rnd: Round, cfg: ClaimsConfig, check_files: bool = True) -> RoundFile:
     path = round_file_path(rnd)
     if not path.is_file():
         raise ConfigError(
@@ -222,7 +242,7 @@ def load_round_file(rnd: Round, cfg: ClaimsConfig) -> RoundFile:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise ConfigError(f"{path}: unreadable: {type(exc).__name__}") from exc
-    return parse_round_file(read_round_text(text, path), path, rnd, cfg)
+    return parse_round_file(read_round_text(text, path), path, rnd, cfg, check_files)
 
 
 # ------------------------------------------------------------------ grouping

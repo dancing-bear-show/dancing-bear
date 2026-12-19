@@ -132,7 +132,7 @@ claim_form:
     claim: "claim_{year}_{form}.pdf"
     packet: "COMPLETE_claim_{form}.pdf"
     summary: "claims_{year}-{round}.xlsx"
-  export: {dir: null, prefix: "s{round}_"}   # optional copy of PDFs + summary
+  export: {dir: null, prefix: "s{round}_"}   # optional copy of PDFs + summary; overwrites same-named files
 
 # Receipts are reported MISSING once a round is received, or this many days
 # after it was mailed.

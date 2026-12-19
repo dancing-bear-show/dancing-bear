@@ -108,6 +108,10 @@ def swap_in(
     """Archive and remove the previous outputs, move the new ones in, write the manifest.
 
     Returns the archive path, or None when no previous output was present.
+
+    Not atomic across files: a crash after the first removal leaves a partial set
+    (recover from the archive), so the round folder is unchanged only on failures
+    before the swap starts.
     """
     present = [n for n in previous if os.path.lexists(round_dir / n)]
     regular = [n for n in present if (round_dir / n).is_file() and not (round_dir / n).is_symlink()]

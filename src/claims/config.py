@@ -559,15 +559,34 @@ def _parse_claim_form(path: Path, raw: Any, people: dict[str, Person]) -> ClaimF
         raise _fail(
             path, "claim_form.form", "spec id must be lowercase letters, digits, '_' or '-'"
         )
+    values = _str_mapping(path, "claim_form.values", raw.get("values"))
+    amount = _name(path, raw, "amount", "amount")
+    total = _name(path, raw, "total", "total")
+    signed = _name(path, raw, "signed", "signed")
+    # The build computes these fields, so a configured value would never apply.
+    for field_name in (total, signed):
+        if field_name in values:
+            raise _fail(
+                path,
+                f"claim_form.values.{field_name}",
+                "set by the build (total/signed field); remove it",
+            )
+    for key, person in people.items():
+        if amount in person.form_row:
+            raise _fail(
+                path,
+                f"people.{key}.form_row.{amount}",
+                "set by the build (claim_form.amount column); remove it",
+            )
     return ClaimForm(
         form=form or None,
         spec=_resolve(path.parent, _str(path, "claim_form.spec", spec)) if spec else None,
-        values=_str_mapping(path, "claim_form.values", raw.get("values")),
+        values=values,
         forms=parse_forms(path, "claim_form.forms", raw.get("forms"), people),
         table=_name(path, raw, "table", "claimants"),
-        amount=_name(path, raw, "amount", "amount"),
-        total=_name(path, raw, "total", "total"),
-        signed=_name(path, raw, "signed", "signed"),
+        amount=amount,
+        total=total,
+        signed=signed,
         files=_parse_files(path, raw.get("files")),
         export=_parse_export(path, raw.get("export"), path.parent),
     )

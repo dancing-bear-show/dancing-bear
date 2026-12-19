@@ -404,6 +404,17 @@ class TestSpecDiscoveryAndExport(BuildCase):
         self.assertEqual((export / f"s1_{CLAIM}").read_bytes(), (self.dir / CLAIM).read_bytes())
         self.assertEqual(mode(export / f"s1_{CLAIM}"), 0o600)
 
+    def test_export_failure_warns_and_keeps_the_build(self) -> None:
+        self._standard_round()
+        (self.env.root / "export").write_text("not a directory")
+        env_var = {"DANCING_BEAR_FORMS_DIR": str(self.env.root / "forms")}
+        with mock.patch.dict(os.environ, env_var):
+            result = self.build()
+        self.assertEqual(result.exported, [])
+        self.assertEqual(len(result.warnings), 1)
+        self.assertTrue(result.warnings[0].startswith("built; export failed: "))
+        self.assertTrue((self.dir / CLAIM).is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

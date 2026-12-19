@@ -275,6 +275,19 @@ class TestFromCsv(LegacyCase):
         self.assertIn("provider is not usable as a folder name", str(ctx.exception))
         self.assertFalse((self.dir / "round.yaml").exists())
 
+    def test_source_outside_intake_is_rejected_and_nothing_is_removed(self) -> None:
+        outside = write_receipt(self.env.root / "elsewhere" / "x.pdf", tag="outside")
+        for source in ("../elsewhere/x.pdf", str(outside)):
+            with self.subTest(source=source):
+                self.env.add_rows(
+                    1, [["2026-11-02", "Pat", "Chiro", "Example Clinic", "1", "85.00", source]]
+                )
+                with self.assertRaises(ConfigError) as ctx:
+                    from_legacy(self.env.config(), 1, intake=self.intake, move=True)
+                self.assertIn("source resolves outside the --intake folder", str(ctx.exception))
+                self.assertTrue(outside.exists())
+                self.assertFalse((self.dir / "round.yaml").exists())
+
     def test_move_without_intake_is_a_usage_error(self) -> None:
         with self.assertRaises(UsageError) as ctx:
             from_legacy(self.env.config(), 1, move=True)

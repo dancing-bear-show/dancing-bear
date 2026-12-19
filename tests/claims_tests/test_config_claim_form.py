@@ -138,6 +138,21 @@ class TestErrors(ClaimFormCase):
         raw["people"]["Pat"]["form_row"] = ["x"]
         self.assert_error(raw, "people.Pat.form_row: expected a mapping")
 
+    def test_values_may_not_set_total_or_signed(self) -> None:
+        for key in ("total", "signed"):
+            with self.subTest(key=key):
+                raw = config(values={"member_id": "A123", key: "x"})
+                self.assert_error(raw, f"claim_form.values.{key}: set by the build")
+
+    def test_values_checked_against_renamed_total_field(self) -> None:
+        raw = config(total="grand", values={"grand": "x"})
+        self.assert_error(raw, "claim_form.values.grand: set by the build")
+
+    def test_form_row_may_not_set_amount_column(self) -> None:
+        raw = config()
+        raw["people"]["Pat"]["form_row"]["amount"] = "5.00"
+        self.assert_error(raw, "people.Pat.form_row.amount: set by the build")
+
 
 if __name__ == "__main__":
     unittest.main()

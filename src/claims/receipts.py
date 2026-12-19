@@ -215,7 +215,7 @@ def round_xlsx(rnd: Round) -> Path | None:
 
 
 def _from_round_file(rnd: Round, cfg: ClaimsConfig, warnings: list[str]) -> list[Receipt]:
-    rf = load_round_file(rnd, cfg)
+    rf = load_round_file(rnd, cfg, check_files=False)
     warnings.extend(rf.warnings)
     return [
         Receipt(
