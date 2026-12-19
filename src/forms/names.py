@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from .inspect import FieldInfo
 from .report import Finding, Report
-from .spec import DATE_PARTS, MONEY_SPLIT_PARTS, FieldSpec, FormSpec, MatchMode, TableSpec
+from .spec_model import DATE_PARTS, MONEY_SPLIT_PARTS, FieldSpec, FormSpec, MatchMode, TableSpec
 
 _PLACEHOLDER = re.compile(r"\{([a-z]+)(?::0([1-9]))?\}")
 _KNOWN = ("n", "i", "part", "f")

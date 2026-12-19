@@ -47,7 +47,10 @@ and name an entry, never its rejected value.
   escapes the repo or is protected (`.git`, `.github/`, `.claude/`, `.envrc`).
 - `parse-overview` parses Copilot overview review bodies from a threads.json
   into linked and unlinked findings, each with an `id` and a `file_id`. See
-  `core/copilot_overview.py`.
+  `core/copilot_overview.py` (`parse_overview` entry point). Path trust rules
+  (protected/escaping paths, `strip_zwsp`, `file_id`) are in
+  `core/overview_paths.py`, the body parser in `core/overview_body.py`, and
+  Finding/merge helpers in `core/overview_findings.py`.
 - `thread-fingerprints` prints JSON `[{index, thread_id, database_id,
   body_fingerprint}]` for a threads.json. It is the one tested body hash.
 - `check-thread-ids` is the review-fix-threads id-coherence gate. It skips null

@@ -17,7 +17,7 @@ from .inspect import FieldInfo, has_xfa, list_fields_doc, open_pdf
 from .labels import bind_choices
 from .names import Resolution, Resolved, choice_slots, resolve
 from .report import Report
-from .spec import FieldSpec, FormSpec
+from .spec_model import FieldSpec, FormSpec
 
 PADDING = 2.0  # internal padding, pt per side
 _TEXT_KINDS = frozenset({"text", "money", "integer", "date", "date-split", "split"})

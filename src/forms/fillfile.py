@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from .spec import FORM_ID_RE, safe_key, spec_error, yaml_syntax_error
+from .spec_model import FORM_ID_RE, safe_key, spec_error, yaml_syntax_error
 
 _STR_TAG = "tag:yaml.org,2002:str"
 _IMPLICIT_STR_TAG = (

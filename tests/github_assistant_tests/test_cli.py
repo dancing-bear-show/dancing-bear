@@ -133,9 +133,9 @@ class FakeGhRunner:
 
 
 def _install_client(fake: FakeGhRunner):
-    """Patch ``client()`` where cli.py imported it, so every _gh() call uses ours."""
+    """Patch ``client()`` where cli_app.py imported it, so every _gh() call uses ours."""
     gh = GhCLI(run_func=fake, scrub_github_token=False)
-    return patch("github_assistant.cli.client", return_value=gh)
+    return patch("github_assistant.cli_app.client", return_value=gh)
 
 
 def _run_cli(argv: list[str]) -> tuple[int, str, str]:

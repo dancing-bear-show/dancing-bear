@@ -52,7 +52,7 @@ Do not rely on a copy of the schema in this file. Read the live one:
 ./bin/forms --agentic --agentic-format yaml --agentic-compact
 ```
 
-and the implementation in `src/forms/spec.py` (`FieldSpec`, `TableSpec`,
+and the implementation in `src/forms/spec_model.py` (`FieldSpec`, `TableSpec`,
 `OptionSpec`, `Rule`). Match key names exactly.
 
 ## Bash Scope

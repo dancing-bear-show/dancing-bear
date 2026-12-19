@@ -89,7 +89,9 @@ def build_domain_map() -> str:
     return _core_build_domain_map(
         "Top-Level\n"
         "- bin/github — CLI wrapper (routed through _router.py)\n"
-        "- github_assistant/cli.py — argparse entry (threads, pr, copilot, run groups; activity)\n"
+        "- github_assistant/cli.py — entry (main); imports the command modules below\n"
+        "- github_assistant/cli_app.py — app, shared helpers, repo; cli_threads.py — threads group\n"
+        "- github_assistant/cli_pr.py — pr group, activity; cli_copilot.py — copilot, run groups\n"
         "- github_assistant/meta.py — AppMeta for the agentic surface\n"
         "- github_assistant/agentic.py — capsule + domain map\n"
         "- core/github/ — the tested access layer (client, threads, mutations, pulls, repo,\n"
