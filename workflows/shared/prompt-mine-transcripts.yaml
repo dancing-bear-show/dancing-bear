@@ -113,16 +113,45 @@ stages:
            where <project_slug> is derived from the project_path by replacing
            "/" with "-" and stripping the leading slash. Also check for the
            session file directly under {projects_dir}/ (some sessions are
-           stored flat). Use the Glob tool:
-             Glob(pattern="{projects_dir}/**/<session_id>.jsonl")
+           stored flat). In the script (step 2), expand {projects_dir} and glob
+           recursively: <projects_dir>/**/<session_id>.jsonl
 
-        2. Read the JSONL file with the Read tool and parse each line in-context.
-           No shell required — the Read tool handles file access. For each line:
+        2. Write and run a Python scratch script (python3 -I -S) to parse the
+           transcripts. Write the script to a file in the workspace outputs
+           directory named in this prompt's "Output Files" section; use absolute
+           paths for every input and output file (cwd is not the workspace) and
+           exit non-zero with a message on stderr if the projects directory is
+           missing or no transcript is found. Never parse JSONL in-context with
+           the Read tool — transcripts are tens of MB and counting
+           tool_calls_after by hand is unreliable. Per line, wrap json.loads in
+           try/except json.JSONDecodeError and count malformed lines; records
+           without a dict "message" are normal and are not counted. For each record:
            - Parse the JSON record
            - If role == "user" and the content is a non-empty string (not a
-             tool_result), extract as a user prompt
+             tool_result), extract as a user prompt — unless it is
+             system-injected (below)
            - If type == "agent_start" or the record contains a "description"
              field at top level, extract as an agent task description
+
+           System-injected user records are NOT human prompts. In a live run,
+           336 of 602 extracted "user prompts" (56%) were system-injected (316
+           began with "<task-notification>", 20 with "This session is being
+           continued") and swamped any intent analysis. A user record is
+           system-injected if isMeta is true, isSidechain is true, or its text
+           (the string content, or the joined text blocks of a list content)
+           starts with any of:
+             "<task-notification>"
+             "This session is being continued"
+             "<bash-stdout>"
+             "<bash-stderr>"
+             "<local-command-stdout>"
+             "<local-command-caveat>"
+             "<command-name>/clear"
+             "[Request interrupted"
+           Exclude such a record both as a prompt AND as a span boundary for
+           tool_calls_after, so tool calls after a notification are attributed
+           to the human prompt that started the work. Record in "notes" the
+           count excluded per prefix (and for isMeta / isSidechain).
 
         3. Skip sessions with fewer than {min_prompts} user prompts.
 
@@ -200,9 +229,10 @@ stages:
       pattern set than a genuinely clean one — say so rather than reporting it
       as clean.
     agent:
-      role: researcher
+      role: code-writer
       model: sonnet
       tools:
+        - Bash
         - Glob
         - Read
         - Write
@@ -211,9 +241,10 @@ stages:
       - name: prompt-corpus
         mode: generate
         description: >
-          Parse top 20 sessions by cost from sessions-index.json, read each
-          JSONL to extract user prompts and agent task descriptions, and write
-          prompt-corpus.json.
+          Parse top 20 sessions by cost from sessions-index.json, run a
+          python3 -I -S script over each JSONL to extract human user prompts
+          (system-injected records excluded) and agent task descriptions, and
+          write prompt-corpus.json.
     required: true
     writes_to:
       - prompt-corpus.json
