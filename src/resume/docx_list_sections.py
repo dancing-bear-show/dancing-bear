@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from .docx_bullets import BulletRenderer
 from .docx_styles import TextFormatter
 from .render_config import config_flag
-from .schema import _Item
+from .schema_base import _Item
 
 if TYPE_CHECKING:
     from .schema import Resume

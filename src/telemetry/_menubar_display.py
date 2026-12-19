@@ -34,7 +34,7 @@ def _model_short(name: str) -> str:
 
 
 def _window_since_impl(seconds: int | None) -> datetime:
-    """Internal implementation of _window_since; imported by _menubar_app."""
+    """Internal implementation of _window_since; imported by _menubar_app_state."""
     if seconds is None:
         local_midnight = (
             datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)

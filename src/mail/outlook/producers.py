@@ -21,11 +21,11 @@ from .processors_rules import (
     OutlookRulesListResult,
 )
 from .processors_rules_plan import OutlookRulesPlanResult
-from .processors_rules_write import (
+from .processors_rules_sweep import (
     OutlookRulesDeleteResult,
     OutlookRulesSweepResult,
-    OutlookRulesSyncResult,
 )
+from .processors_rules_sync import OutlookRulesSyncResult
 
 
 class _CreatedSkipped(Protocol):

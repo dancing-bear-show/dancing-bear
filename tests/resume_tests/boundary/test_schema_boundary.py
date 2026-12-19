@@ -90,6 +90,7 @@ TYPED_DOMAIN_MODULES: tuple[str, ...] = (
     "docx_sections_simple.py",
     "docx_sections_skills.py",
     "docx_sidebar_cells.py",
+    "docx_sidebar_main.py",
     "docx_sidebar_sections.py",
     "docx_standard.py",
     "docx_writer.py",
@@ -130,7 +131,8 @@ UNMIGRATED_GET_BASELINE: dict[str, int] = {
     # which serves the same deliberately-untyped ``teaching`` section as the
     # docx_renderers.py entry above. Not un-migrated work; will not reach 0
     # while ``teaching`` stays ``list[Any]``.
-    "docx_sidebar_sections.py": 1,
+    "docx_sidebar_main.py": 1,
+    "docx_sidebar_sections.py": 0,
     "docx_standard.py": 0,
     # Was 1: _get_contact_field's ``contact.get()`` fallback. It now delegates
     # to docx_base.get_contact_field, so the read lives at that single site.

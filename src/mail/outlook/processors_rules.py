@@ -1,6 +1,6 @@
 """Processors for Outlook rules pipelines.
 
-Read-only processors live here. Write/mutation processors are in processors_rules_write.py,
+Read-only processors live here. Write/mutation processors are in processors_rules_sync.py and processors_rules_sweep.py,
 and the plan (dry-run preview) processor is in processors_rules_plan.py.
 Helper/builder functions are in processors_rules_helpers.py.
 """

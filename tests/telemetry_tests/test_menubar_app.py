@@ -1,4 +1,4 @@
-"""Tests for telemetry/_menubar_app.py — pure logic outside the GUI event loop.
+"""Tests for telemetry/_menubar_app_state.py — pure logic outside the GUI event loop.
 
 What is NOT tested here (genuinely GUI-only, requires rumps/AppKit):
 - TelemetryMenubarApp.__init__ and all methods that call rumps.MenuItem/rumps.Timer
@@ -26,8 +26,8 @@ import unittest
 from datetime import UTC, datetime
 from unittest.mock import patch
 
-import telemetry._menubar_app as _app_module
-from telemetry._menubar_app import (
+import telemetry._menubar_app_state as _app_module
+from telemetry._menubar_app_state import (
     _OTEL_WINDOWS,
     _STORAGE_WARN_DAYS,
     _VERSION,
@@ -63,7 +63,9 @@ def _make_session(
 
 class TestBuildVersion(unittest.TestCase):
     def test_success_returns_version_with_sha(self) -> None:
-        with patch("telemetry._menubar_app.subprocess.check_output", return_value="abc1234\n"):
+        with patch(
+            "telemetry._menubar_app_state.subprocess.check_output", return_value="abc1234\n"
+        ):
             result = _build_version()
         self.assertEqual(result, f"{_VERSION} (abc1234)")
 
@@ -71,14 +73,16 @@ class TestBuildVersion(unittest.TestCase):
         import subprocess  # nosec B404 - subprocess imported deliberately; individual call sites carry their own B602/B603 review
 
         with patch(
-            "telemetry._menubar_app.subprocess.check_output",
+            "telemetry._menubar_app_state.subprocess.check_output",
             side_effect=subprocess.CalledProcessError(1, "git"),
         ):
             result = _build_version()
         self.assertEqual(result, _VERSION)
 
     def test_file_not_found_returns_version_only(self) -> None:
-        with patch("telemetry._menubar_app.subprocess.check_output", side_effect=FileNotFoundError):
+        with patch(
+            "telemetry._menubar_app_state.subprocess.check_output", side_effect=FileNotFoundError
+        ):
             result = _build_version()
         self.assertEqual(result, _VERSION)
 
@@ -89,13 +93,17 @@ class TestGetAppVersion(unittest.TestCase):
         _app_module._app_version_cache = None
 
     def test_calls_build_version_on_first_call(self) -> None:
-        with patch("telemetry._menubar_app._build_version", return_value="v1.0.0 (abc)") as mock_bv:
+        with patch(
+            "telemetry._menubar_app_state._build_version", return_value="v1.0.0 (abc)"
+        ) as mock_bv:
             result = _get_app_version()
         self.assertEqual(result, "v1.0.0 (abc)")
         mock_bv.assert_called_once()
 
     def test_cached_on_second_call(self) -> None:
-        with patch("telemetry._menubar_app._build_version", return_value="v1.0.0 (abc)") as mock_bv:
+        with patch(
+            "telemetry._menubar_app_state._build_version", return_value="v1.0.0 (abc)"
+        ) as mock_bv:
             _get_app_version()
             _get_app_version()
         mock_bv.assert_called_once()

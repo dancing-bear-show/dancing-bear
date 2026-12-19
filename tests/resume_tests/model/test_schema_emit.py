@@ -11,14 +11,9 @@ from __future__ import annotations
 
 import unittest
 
-from resume.schema import (
-    Education,
-    ExperienceEntry,
-    PriorityItem,
-    Resume,
-    SkillGroup,
-)
+from resume.schema import Resume
 from resume.schema_emit import dataclass_schema, emit_schema
+from resume.schema_items import Education, ExperienceEntry, PriorityItem, SkillGroup
 
 #: Every declared field has a default, so the on-disk format has no required keys.
 EXPECTED_TOP_LEVEL_PROPERTIES = 23

@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import unittest
 
-from resume.schema import PriorityItem, Project, Resume
+from resume.schema import Resume
+from resume.schema_items import PriorityItem, Project
 
 
 class TestProjectFromDict(unittest.TestCase):

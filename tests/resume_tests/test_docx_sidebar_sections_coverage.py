@@ -23,7 +23,8 @@ from __future__ import annotations
 import unittest
 from unittest.mock import MagicMock, patch
 
-from resume.schema import ExperienceEntry, Presentation, PriorityItem, Resume
+from resume.schema import Resume
+from resume.schema_items import ExperienceEntry, Presentation, PriorityItem
 from tests.resume_tests.fixtures import (
     make_candidate,
     make_education_entry,
@@ -87,7 +88,7 @@ class TestAddColoredBulletRun(unittest.TestCase):
     """Tests for module-level _add_colored_bullet_run."""
 
     def setUp(self):
-        from resume.docx_sidebar_sections import _add_colored_bullet_run
+        from resume.docx_sidebar_main import _add_colored_bullet_run
 
         self._fn = _add_colored_bullet_run
 
@@ -106,7 +107,7 @@ class TestAddColoredBulletRun(unittest.TestCase):
     def test_valid_hex_sets_font_color(self):
         """When _parse_hex_color returns a tuple, font.color.rgb is assigned."""
         p, run = self._make_p()
-        with patch("resume.docx_sidebar_sections._parse_hex_color", return_value=(74, 144, 164)):
+        with patch("resume.docx_sidebar_main._parse_hex_color", return_value=(74, 144, 164)):
             self._fn(p, "#4A90A4")
         self.assertIsNotNone(run.font.color.rgb)
 
@@ -114,7 +115,7 @@ class TestAddColoredBulletRun(unittest.TestCase):
         """When _parse_hex_color returns falsy, font.color.rgb is NOT touched."""
         p, run = self._make_p()
         original_rgb = run.font.color.rgb
-        with patch("resume.docx_sidebar_sections._parse_hex_color", return_value=None):
+        with patch("resume.docx_sidebar_main._parse_hex_color", return_value=None):
             self._fn(p, "INVALID")
         self.assertEqual(run.font.color.rgb, original_rgb)
 
@@ -122,7 +123,7 @@ class TestAddColoredBulletRun(unittest.TestCase):
         """An empty colour string is also falsy — rgb should not be set."""
         p, run = self._make_p()
         original_rgb = run.font.color.rgb
-        with patch("resume.docx_sidebar_sections._parse_hex_color", return_value=None):
+        with patch("resume.docx_sidebar_main._parse_hex_color", return_value=None):
             self._fn(p, "")
         self.assertEqual(run.font.color.rgb, original_rgb)
 
@@ -136,7 +137,7 @@ class TestRenderExpEntry(unittest.TestCase):
     """Tests for module-level _render_exp_entry."""
 
     def setUp(self):
-        from resume.docx_sidebar_sections import _render_exp_entry
+        from resume.docx_sidebar_main import _render_exp_entry
 
         self._fn = _render_exp_entry
 
@@ -251,7 +252,7 @@ class TestRenderPresEntry(unittest.TestCase):
     """Tests for module-level _render_pres_entry."""
 
     def setUp(self):
-        from resume.docx_sidebar_sections import _render_pres_entry
+        from resume.docx_sidebar_main import _render_pres_entry
 
         self._fn = _render_pres_entry
 
@@ -322,7 +323,7 @@ class TestItemText(unittest.TestCase):
     """
 
     def setUp(self):
-        from resume.docx_sidebar_sections import _item_text
+        from resume.docx_sidebar_main import _item_text
 
         self._fn = _item_text
 
@@ -338,14 +339,14 @@ class TestItemText(unittest.TestCase):
 
     def test_label_keyed_skill_item_renders_prose(self):
         """``{"label", "desc"}`` on a skill item renders its prose, not the joined keys ("labeldesc")."""
-        from resume.schema import SkillGroupItem
+        from resume.schema_items import SkillGroupItem
 
         item = SkillGroupItem.from_dict({"label": "Cloud", "desc": "detail"})
         self.assertEqual(self._fn(item), "Cloud")
 
     def test_title_keyed_skill_item_renders_prose(self):
         """``title`` is the skill item's other alias and resolves the same way."""
-        from resume.schema import SkillGroupItem
+        from resume.schema_items import SkillGroupItem
 
         item = SkillGroupItem.from_dict({"title": "Platform"})
         self.assertEqual(self._fn(item), "Platform")
@@ -357,7 +358,7 @@ class TestItemText(unittest.TestCase):
 
     def test_canonical_name_key_unchanged(self):
         """Regression guard: canonical ``name`` on a skill item is unaffected."""
-        from resume.schema import SkillGroupItem
+        from resume.schema_items import SkillGroupItem
 
         item = SkillGroupItem.from_dict({"name": "Canonical Skill"})
         self.assertEqual(self._fn(item), "Canonical Skill")
@@ -381,7 +382,7 @@ class TestItemText(unittest.TestCase):
 
     def test_canonical_name_preferred_over_label_alias(self):
         """Same precedence guard on the skill item's ``name``/``label`` pair."""
-        from resume.schema import SkillGroupItem
+        from resume.schema_items import SkillGroupItem
 
         item = SkillGroupItem.from_dict({"name": "Canon", "label": "Alias"})
         self.assertEqual(self._fn(item), "Canon")
@@ -941,7 +942,7 @@ class TestRenderMainEducation(unittest.TestCase):
     """Tests for module-level _render_main_education."""
 
     def setUp(self):
-        from resume.docx_sidebar_sections import _render_main_education
+        from resume.docx_sidebar_main import _render_main_education
 
         self._fn = _render_main_education
 
@@ -982,7 +983,7 @@ class TestRenderMainTeaching(unittest.TestCase):
     """Tests for module-level _render_main_teaching."""
 
     def setUp(self):
-        from resume.docx_sidebar_sections import _render_main_teaching
+        from resume.docx_sidebar_main import _render_main_teaching
 
         self._fn = _render_main_teaching
 
@@ -1029,7 +1030,7 @@ class TestRenderMainExperience(unittest.TestCase):
     """Tests for module-level _render_main_experience."""
 
     def setUp(self):
-        from resume.docx_sidebar_sections import _render_main_experience
+        from resume.docx_sidebar_main import _render_main_experience
 
         self._fn = _render_main_experience
 
@@ -1073,7 +1074,7 @@ class TestRenderMainPresentations(unittest.TestCase):
     """Tests for module-level _render_main_presentations."""
 
     def setUp(self):
-        from resume.docx_sidebar_sections import _render_main_presentations
+        from resume.docx_sidebar_main import _render_main_presentations
 
         self._fn = _render_main_presentations
 
