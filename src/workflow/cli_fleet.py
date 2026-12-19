@@ -14,12 +14,8 @@ from pathlib import Path
 from core.cli_errors import CLIError, ExitCode
 from core.cli_output import emit_rows
 from core.date_utils import iso_now
-from workflow.cli_dispatch import (
-    _build_stage_row,
-    _load_definition,
-    _parse_params,
-    create_run_workspace,
-)
+from workflow.cli_dispatch import _load_definition, _parse_params, create_run_workspace
+from workflow.cli_dispatch_inspect import _build_stage_row
 from workflow.cli_helpers import check_workflow_path
 from workflow.cli_lifecycle import _planned_stages
 from workflow.fleet import (

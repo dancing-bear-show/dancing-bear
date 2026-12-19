@@ -22,7 +22,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from workflow.cli_dispatch import _cmd_check_params
+from workflow.cli_dispatch_inspect import _cmd_check_params
 from workflow.param_guard import (
     ParamCheck,
     check_params,
