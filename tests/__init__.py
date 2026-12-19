@@ -51,8 +51,8 @@ if _BOOTSTRAP_KEY not in sys.modules:
     if _spec is not None and _spec.loader is not None:
         _mod = _ilu.module_from_spec(_spec)
         sys.modules[_BOOTSTRAP_KEY] = _mod
-        _spec.loader.exec_module(_mod)  # type: ignore[union-attr]
-sys.modules[_BOOTSTRAP_KEY].ensure_private()  # type: ignore[attr-defined]
+        _spec.loader.exec_module(_mod)
+sys.modules[_BOOTSTRAP_KEY].ensure_private()
 
 
 # --- Interactive-auth guard -------------------------------------------------

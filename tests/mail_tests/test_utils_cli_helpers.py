@@ -152,7 +152,7 @@ class TestGmailProviderFromArgs(unittest.TestCase):
     ):
         from mail.utils.cli_helpers import gmail_provider_from_args
 
-        gmail_provider_from_args(object())  # type: ignore[arg-type]
+        gmail_provider_from_args(object())
 
         mock_resolve.assert_called_once_with(arg_credentials=None, arg_token=None, profile=None)
         mock_persist.assert_called_once_with(arg_credentials=None, arg_token=None, profile=None)

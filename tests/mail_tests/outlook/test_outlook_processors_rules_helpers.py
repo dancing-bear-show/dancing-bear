@@ -59,7 +59,7 @@ class TestFetchRulesWithResilienceAuthError(unittest.TestCase):
 
     def _make_auth_error(self, status_code: int) -> Exception:
         err = _HttpError(f"HTTP {status_code}")
-        err.response = MagicMock(status_code=status_code)  # type: ignore[attr-defined]
+        err.response = MagicMock(status_code=status_code)
         return err
 
     def test_401_propagates(self):

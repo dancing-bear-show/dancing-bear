@@ -86,7 +86,7 @@ class TestRegistry(unittest.TestCase):
     def test_findings_are_immutable(self):
         finding = _paramless("W_XFA").findings[0]
         with self.assertRaises(AttributeError):
-            finding.code = "E_SPEC"  # type: ignore[misc]
+            finding.code = "E_SPEC"
 
 
 class TestExitCodes(unittest.TestCase):

@@ -508,7 +508,7 @@ class TestCopyExclusiveTempPublish(unittest.TestCase, QueueRootIsolationMixin):
 
         def _exploding_fdopen(fd: int, mode: str) -> Any:
             fh = real_fdopen(fd, mode)
-            fh.write = lambda _b: (_ for _ in ()).throw(OSError("disk full"))  # type: ignore[assignment]
+            fh.write = lambda _b: (_ for _ in ()).throw(OSError("disk full"))  # type: ignore[method-assign]
             return fh
 
         pending_dir = self.dest.parent
@@ -559,7 +559,7 @@ class TestCopyExclusiveNoEmptyPlaceholder(unittest.TestCase, QueueRootIsolationM
         empty_visible_during_replace: list[bool] = []
         real_replace = _REAL_REPLACE
 
-        def _spy_replace(self_path: Path, target: Path) -> None:  # type: ignore[override]
+        def _spy_replace(self_path: Path, target: Path) -> None:
             # Inspect dest right before the rename completes.
             if target == self.dest:
                 if self.dest.exists() and self.dest.stat().st_size == 0:

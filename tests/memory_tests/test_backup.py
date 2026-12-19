@@ -295,7 +295,7 @@ class TestBackupStores(MemoryTestCase):
 
         # message should be parseable as ISO datetime
         self.assertIsNotNone(result.message)
-        datetime.fromisoformat(result.message)  # type: ignore[arg-type]
+        datetime.fromisoformat(result.message)
 
     def test_custom_message_preserved(self) -> None:
         store = _empty_store("slug2")
@@ -430,7 +430,7 @@ class TestGitSubprocessFailures(MemoryTestCase):
 
         self.assertIsInstance(result, BackupResult)
         self.assertTrue(result.failed)
-        self.assertIn("git init failed", result.message)  # type: ignore[operator]
+        self.assertIn("git init failed", result.message)
         self.assertIsNone(result.commit_sha)
 
     def test_git_add_failure_returns_failed_result(self) -> None:
@@ -457,7 +457,7 @@ class TestGitSubprocessFailures(MemoryTestCase):
 
         self.assertIsInstance(result, BackupResult)
         self.assertTrue(result.failed)
-        self.assertIn("git add failed", result.message)  # type: ignore[operator]
+        self.assertIn("git add failed", result.message)
         self.assertIsNone(result.commit_sha)
 
     def test_git_commit_failure_real_error_returns_failed_result(self) -> None:
@@ -486,7 +486,7 @@ class TestGitSubprocessFailures(MemoryTestCase):
 
         self.assertIsInstance(result, BackupResult)
         self.assertTrue(result.failed)
-        self.assertIn("git commit failed", result.message)  # type: ignore[operator]
+        self.assertIn("git commit failed", result.message)
         self.assertIsNone(result.commit_sha)
 
     def test_git_commit_nothing_to_commit_is_not_failure(self) -> None:
