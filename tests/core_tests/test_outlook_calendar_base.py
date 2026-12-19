@@ -1,4 +1,4 @@
-"""Tests for Outlook calendar base helpers: unique tests not covered by test_core_outlook_calendar.py."""
+"""Tests for Outlook calendar base helpers: unique tests not covered by test_core_outlook_calendar_*.py."""
 
 from __future__ import annotations
 
