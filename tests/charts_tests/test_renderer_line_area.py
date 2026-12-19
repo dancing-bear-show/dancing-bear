@@ -626,6 +626,19 @@ class TestRenderArea(unittest.TestCase):
         # Both series rendered, no stacking — fill_between called twice
         self.assertEqual(ax.fill_between.call_count, 2)
 
+    def test_render_area_series_without_rows_skips_date_axis_and_weekend_shading(self):
+        from charts.renderer_line_area import _render_area
+
+        ax = _fake_ax()
+        spec = _make_area_spec([_make_series("s", [], [])], shade_weekends=True)
+        with patch("charts.renderer_line_area._configure_date_axis") as mock_cda:
+            with _mocked_matplotlib():
+                _render_area(ax, spec, _dark_theme())
+        mock_cda.assert_not_called()
+        ax.axvspan.assert_not_called()
+        ax.axvline.assert_not_called()
+        self.assertEqual(list(ax.fill_between.call_args.args[0]), [])
+
 
 # ---------------------------------------------------------------------------
 # _plot_dual_series

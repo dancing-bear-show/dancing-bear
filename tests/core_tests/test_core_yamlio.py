@@ -1,11 +1,14 @@
 """Tests for core/yamlio.py YAML helpers."""
 
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
+from core.cli_errors import CLIError, ExitCode
 from core.yamlio import dump_config, dump_yaml_text, load_config
 
 
@@ -182,6 +185,34 @@ class TestDumpYamlText(unittest.TestCase):
 
     def test_block_style_for_collections(self):
         self.assertEqual(dump_yaml_text({"k": [1, 2]}), "k:\n- 1\n- 2\n")
+
+    def test_dump_yaml_text_missing_pyyaml_raises_config_error(self):
+        with mock.patch.dict(sys.modules, {"yaml": None}):
+            with self.assertRaisesRegex(CLIError, "PyYAML not installed") as ctx:
+                dump_yaml_text({"a": 1})
+        self.assertEqual(ctx.exception.code, ExitCode.CONFIG_ERROR)
+
+    def test_dump_yaml_text_unrepresentable_object_raises_representer_error(self):
+        with self.assertRaises(yaml.representer.RepresenterError):
+            dump_yaml_text({"a": object()})
+
+
+class TestDumpConfigSadPaths(unittest.TestCase):
+    def test_dump_config_missing_pyyaml_raises_and_writes_no_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "out.yaml"
+            with mock.patch.dict(sys.modules, {"yaml": None}):
+                with self.assertRaisesRegex(CLIError, "PyYAML not installed") as ctx:
+                    dump_config(str(path), {"a": 1})
+            self.assertEqual(ctx.exception.code, ExitCode.CONFIG_ERROR)
+            self.assertFalse(path.exists())
+
+    def test_dump_config_unrepresentable_value_leaves_no_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "out.yaml"
+            with self.assertRaises(yaml.representer.RepresenterError):
+                dump_config(str(path), {"a": object()})
+            self.assertFalse(path.exists())
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import os
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from resume.cleanup import (
     TidyPlan,
@@ -75,6 +76,15 @@ class TestMatchFiles(TempDirMixin, unittest.TestCase):
         result = _match_files(Path(self.tmpdir), None, [".DOCX"])
         names = [p.name for p in result]
         self.assertIn("resume_v1.docx", names)
+
+    def test_match_files_no_match_returns_empty(self):
+        self.assertEqual(_match_files(Path(self.tmpdir), "zzz", None), [])
+        self.assertEqual(_match_files(Path(self.tmpdir), None, [".odt"]), [])
+
+    def test_match_files_skips_directories(self):
+        Path(self.tmpdir, "resume_dir").mkdir()
+        names = [p.name for p in _match_files(Path(self.tmpdir), "resume_dir", None)]
+        self.assertEqual(names, [])
 
 
 class TestBuildTidyPlan(TempDirMixin, unittest.TestCase):
@@ -217,6 +227,19 @@ class TestPurgeTempFiles(TempDirMixin, unittest.TestCase):
         removed = purge_temp_files(self.tmpdir)
         names = [p.name for p in removed]
         self.assertIn("~$other.docx", names)
+
+    def test_purge_temp_files_unlink_failure_is_skipped(self):
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError("denied")):
+            removed = purge_temp_files(self.tmpdir)
+        self.assertEqual(removed, [])
+        self.assertTrue(Path(self.tmpdir, "~$resume.docx").exists())
+        self.assertTrue(Path(self.tmpdir, ".DS_Store").exists())
+
+    def test_purge_temp_files_no_temp_files_returns_empty(self):
+        clean = Path(self.tmpdir, "clean")
+        clean.mkdir()
+        Path(clean, "keep.txt").touch()
+        self.assertEqual(purge_temp_files(clean), [])
 
 
 if __name__ == "__main__":

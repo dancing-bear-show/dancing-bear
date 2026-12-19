@@ -179,6 +179,10 @@ class TestFooterInfoUpdateInfo(unittest.TestCase):
         result = self._call(session_id="abc123")
         self.assertIn("abc123", result)
 
+    def test_update_info_empty_session_id_renders_blank_id(self):
+        result = self._call(session_id="")
+        self.assertEqual(result[: len("Session:   Events: 42")], "Session:   Events: 42")
+
 
 # ---------------------------------------------------------------------------
 # _DetailModal

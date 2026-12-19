@@ -280,6 +280,22 @@ class TestRunLabelsDoctor(unittest.TestCase):
         mock_redir.assert_called_once_with(client, ["OldLabel=NewLabel"])
         self.assertIn("Applied 2 change", buf.getvalue())
 
+    def test_run_labels_doctor_authenticate_failure_propagates_before_report(self):
+        client = ExtendedFakeGmailClient(labels=[make_user_label("Work", "L1")])
+        args = make_args(set_visibility=True, imap_redirect=None, imap_delete=None)
+        with (
+            patch("mail.utils.cli_helpers.gmail_provider_from_args", return_value=client),
+            patch.object(client, "authenticate", side_effect=RuntimeError("auth failed")),
+            patch("mail.labels.commands_plan._analyze_labels") as mock_analyze,
+            capture_stdout() as buf,
+        ):
+            from mail.labels.commands_doctor import run_labels_doctor
+
+            with self.assertRaisesRegex(RuntimeError, "auth failed"):
+                run_labels_doctor(args)
+        mock_analyze.assert_not_called()
+        self.assertEqual(buf.getvalue(), "")
+
 
 # ---------------------------------------------------------------------------
 # _prune_one_label (lines 138-148)

@@ -247,6 +247,20 @@ class TestDiagramsMain(unittest.TestCase):
         self.assertEqual(rc_with_sep, rc_without_sep)
         self.assertEqual(buf_with_sep.getvalue(), buf_without_sep.getvalue())
 
+    def test_main_invalid_telemetry_type_exits_2(self):
+        err_buf = StringIO()
+        with patch("sys.stderr", err_buf), self.assertRaises(SystemExit) as ctx:
+            main(["telemetry", "bogus-type"])
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("invalid choice", err_buf.getvalue())
+
+    def test_main_unknown_flag_exits_2(self):
+        err_buf = StringIO()
+        with patch("sys.stderr", err_buf), self.assertRaises(SystemExit) as ctx:
+            main(["telemetry", "cost-pie", "--no-such-flag"])
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("unrecognized arguments", err_buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

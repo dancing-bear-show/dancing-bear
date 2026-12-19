@@ -30,6 +30,13 @@ class TestExecute(unittest.TestCase):
         self.assertIsInstance(result, Resume)
         self.assertIsNot(result, pipeline._data)
 
+    def test_execute_rejects_non_dict_interior_with_type_error(self):
+        """A filter that leaves a non-dict interior surfaces as TypeError from Resume.from_dict."""
+        pipeline = FilterPipeline(Resume.from_dict({"name": "John"}))
+        pipeline._data = ["not", "a", "dict"]
+        with self.assertRaisesRegex(TypeError, "Resume.from_dict requires a dict"):
+            pipeline.execute()
+
 
 class TestExtractMatchedKeywords(unittest.TestCase):
     """Tests for _extract_matched_keywords helper."""
@@ -200,6 +207,16 @@ class TestApplyFiltersFromArgs(unittest.TestCase):
         )
 
         mock_filter.assert_called_once()
+
+    @patch("resume.pipeline.filter_by_min_priority")
+    def test_apply_filters_from_args_non_dict_filter_result_raises_type_error(self, mock_filter):
+        """A filter returning a non-dict makes the final execute raise TypeError."""
+        mock_filter.return_value = ["bad"]
+
+        with self.assertRaisesRegex(TypeError, "Resume.from_dict requires a dict"):
+            apply_filters_from_args(
+                Resume.from_dict({"name": "John"}), config=FilterConfig(min_priority=0.5)
+            )
 
 
 if __name__ == "__main__":
