@@ -174,11 +174,11 @@ def _extract_resource_attributes(
 class OTLPResource:
     """Resource attributes identifying the source of telemetry data."""
 
-    service_name: str  # noqa
-    service_version: str  # noqa
-    host_arch: str | None = None  # noqa
-    os_type: str | None = None  # noqa
-    os_version: str | None = None  # noqa
+    service_name: str
+    service_version: str
+    host_arch: str | None = None
+    os_type: str | None = None
+    os_version: str | None = None
     raw_attributes: list[OTLPAttribute] = field(default_factory=list)
 
     @classmethod
@@ -196,7 +196,7 @@ class OTLPResource:
             raw_attributes=raw_attrs,
         )
 
-    def get_attr(self, key: str) -> str | None:  # noqa - called via src/telemetry/otel/cli/, src/telemetry/otel/analytics/, tests/telemetry_tests/test_otel_models.py
+    def get_attr(self, key: str) -> str | None:
         """Get an attribute value by key."""
         return _find_attr_str(self.raw_attributes, key)
 
@@ -215,16 +215,16 @@ class MetricDataPoint:
         """Convert time_unix_nano to a datetime."""
         return nano_to_datetime(self.time_unix_nano)
 
-    @property  # noqa - called via src/telemetry/otel/retention.py, cli/inspect.py, tests/telemetry_tests/test_otel_models.py
+    @property
     def start_timestamp(self) -> datetime:
         """Convert start_time_unix_nano to a datetime."""
         return nano_to_datetime(self.start_time_unix_nano)
 
-    def get_attr(self, key: str) -> str | None:  # noqa - called via src/telemetry/otel/cli/, src/telemetry/otel/analytics/, tests/telemetry_tests/test_otel_models.py
+    def get_attr(self, key: str) -> str | None:
         """Get an attribute value by key."""
         return _find_attr_str(self.attributes, key)
 
-    def get_attr_as_float(self, key: str) -> float | None:  # noqa - called via src/telemetry/otel/cli/, src/telemetry/otel/analytics/, tests/telemetry_tests/test_otel_models.py
+    def get_attr_as_float(self, key: str) -> float | None:
         """Get an attribute value as float, handling string coercion."""
         return _find_attr_float(self.attributes, key)
 
@@ -252,11 +252,11 @@ class OTLPMetric:
     """
 
     name: str
-    description: str  # noqa
-    unit: str  # noqa
+    description: str
+    unit: str
     data_points: list[MetricDataPoint]
-    aggregation_temporality: int = 1  # noqa
-    is_monotonic: bool = True  # noqa
+    aggregation_temporality: int = 1
+    is_monotonic: bool = True
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> OTLPMetric:
@@ -284,9 +284,9 @@ class OTLPMetric:
 class OTLPMetricsRecord:
     """A complete metrics record from metrics.jsonl."""
 
-    resource: OTLPResource  # noqa
-    scope_name: str  # noqa
-    scope_version: str  # noqa
+    resource: OTLPResource
+    scope_name: str
+    scope_version: str
     metrics: list[OTLPMetric]
 
     @classmethod
@@ -311,13 +311,13 @@ class OTLPMetricsRecord:
             metrics=_safe_from_dicts(OTLPMetric, scope.get("metrics")),
         )
 
-    def metrics_by_name(self, pattern: str) -> list[OTLPMetric]:  # noqa - called via src/telemetry/otel/cli/query.py:80
+    def metrics_by_name(self, pattern: str) -> list[OTLPMetric]:
         """Return metrics matching a fnmatch glob pattern."""
         import fnmatch
 
         return [m for m in self.metrics if fnmatch.fnmatch(m.name, pattern)]
 
-    def earliest_timestamp(self) -> datetime | None:  # noqa - called via src/telemetry/otel/retention.py:171, cli/inspect.py:69
+    def earliest_timestamp(self) -> datetime | None:
         """Get the earliest timestamp from all data points."""
         all_times = [dp.timestamp for metric in self.metrics for dp in metric.data_points]
         return min(all_times) if all_times else None
@@ -328,8 +328,8 @@ class OTLPEvent:
     """A single log event from events.jsonl."""
 
     time_unix_nano: int
-    observed_time_unix_nano: int  # noqa
-    body: str  # noqa
+    observed_time_unix_nano: int
+    body: str
     attributes: list[OTLPAttribute] = field(default_factory=list)
 
     @property
@@ -337,11 +337,11 @@ class OTLPEvent:
         """Convert time_unix_nano to a datetime."""
         return nano_to_datetime(self.time_unix_nano)
 
-    def get_attr(self, key: str) -> str | None:  # noqa - called via src/telemetry/otel/cli/, src/telemetry/otel/analytics/, tests/telemetry_tests/test_otel_models.py
+    def get_attr(self, key: str) -> str | None:
         """Get an attribute value by key."""
         return _find_attr_str(self.attributes, key)
 
-    def get_attr_as_float(self, key: str) -> float | None:  # noqa - called via src/telemetry/otel/cli/, src/telemetry/otel/analytics/, tests/telemetry_tests/test_otel_models.py
+    def get_attr_as_float(self, key: str) -> float | None:
         """Get an attribute value as float, handling string coercion."""
         return _find_attr_float(self.attributes, key)
 
@@ -363,8 +363,8 @@ class OTLPEvent:
 class OTLPEventsRecord:
     """A complete events record from events.jsonl."""
 
-    resource: OTLPResource  # noqa
-    scope_name: str  # noqa
+    resource: OTLPResource
+    scope_name: str
     log_records: list[OTLPEvent]
 
     @classmethod
@@ -389,24 +389,24 @@ class OTLPEventsRecord:
 class OTLPSpan:
     """A single trace span from spans.jsonl."""
 
-    trace_id: str  # noqa
-    span_id: str  # noqa
+    trace_id: str
+    span_id: str
     name: str
     start_time_unix_nano: int
     end_time_unix_nano: int
     attributes: list[OTLPAttribute] = field(default_factory=list)
 
-    @property  # noqa - called via src/telemetry/otel/retention.py, cli/inspect.py, tests/telemetry_tests/test_otel_models.py
+    @property
     def start_timestamp(self) -> datetime:
         """Convert start_time_unix_nano to a datetime."""
         return nano_to_datetime(self.start_time_unix_nano)
 
-    @property  # noqa - called via tests/telemetry_tests/test_otel_models.py:763 (self.span.duration_ms)
+    @property
     def duration_ms(self) -> float:
         """Calculate duration in milliseconds."""
         return (self.end_time_unix_nano - self.start_time_unix_nano) / 1e6
 
-    def get_attr(self, key: str) -> str | None:  # noqa - called via src/telemetry/otel/cli/, src/telemetry/otel/analytics/, tests/telemetry_tests/test_otel_models.py
+    def get_attr(self, key: str) -> str | None:
         """Get an attribute value by key."""
         return _find_attr_str(self.attributes, key)
 
@@ -427,8 +427,8 @@ class OTLPSpan:
 class OTLPSpansRecord:
     """A complete spans record from spans.jsonl."""
 
-    resource: OTLPResource  # noqa
-    spans: list[OTLPSpan]  # noqa
+    resource: OTLPResource
+    spans: list[OTLPSpan]
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> OTLPSpansRecord:

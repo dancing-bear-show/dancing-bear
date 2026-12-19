@@ -5,8 +5,8 @@ Covers the silent-fallback ``except`` handlers in:
 - workflow.persistence.read_stage_result  (FileNotFoundError on glob → None)
 - workflow.cli_compile._fragment_bytes  (OSError on read_bytes → skip)
 - workflow.cli_compile._try_read_cached_compile  (OSError → None)
-- workflow.cli_dispatch._stage_names_from_plan  (OSError → [])
-- workflow.cli_dispatch._stage_names_from_manifest  (OSError → [])
+- workflow.cli_dispatch_inspect._stage_names_from_plan  (OSError → [])
+- workflow.cli_dispatch_inspect._stage_names_from_manifest  (OSError → [])
 - workflow.include.extract_include_entries  (yaml.YAMLError → [])
 - workflow.output_checks._read_json  (OSError → error message)
 """
@@ -23,7 +23,7 @@ from unittest.mock import patch
 
 from core.textio import read_text
 from workflow.cli_compile import _fragment_bytes, _try_read_cached_compile
-from workflow.cli_dispatch import _stage_names_from_manifest, _stage_names_from_plan
+from workflow.cli_dispatch_inspect import _stage_names_from_manifest, _stage_names_from_plan
 from workflow.include import extract_include_entries
 from workflow.models import OutputCheck
 from workflow.output_checks import run_output_checks
@@ -216,7 +216,7 @@ class TestTryReadCachedCompileOSError(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# workflow.cli_dispatch._stage_names_from_plan  (cli_dispatch.py line 136)
+# workflow.cli_dispatch_inspect._stage_names_from_plan  (cli_dispatch_inspect.py line 23)
 # ---------------------------------------------------------------------------
 
 
@@ -250,7 +250,7 @@ class TestStageNamesFromPlanOSError(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# workflow.cli_dispatch._stage_names_from_manifest  (cli_dispatch.py line 150)
+# workflow.cli_dispatch_inspect._stage_names_from_manifest  (cli_dispatch_inspect.py line 38)
 # ---------------------------------------------------------------------------
 
 

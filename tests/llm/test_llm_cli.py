@@ -173,6 +173,41 @@ class TestLlmCli(unittest.TestCase):
                 self.assertTrue(path.exists(), f"repo-level derive-all must write {name}")
                 self.assertGreater(path.stat().st_size, 0, f"{name} was written empty")
 
+    def _derive_all_into(self, out_dir: str) -> None:
+        from core import llm_cli as repo_llm
+
+        with redirect_stdout(io.StringIO()):
+            rc = repo_llm.main(["derive-all", "--out-dir", out_dir, "--include-generated"])
+        self.assertEqual(rc, 0)
+
+    def test_derive_all_preserves_existing_policies(self):
+        import tempfile
+        from pathlib import Path
+
+        hand_edited = b"# hand-authored\npolicies:\n  - name: keep-me\n"
+        with tempfile.TemporaryDirectory() as td:
+            policies = Path(td) / "PR_POLICIES.yaml"
+            policies.write_bytes(hand_edited)
+            self._derive_all_into(td)
+            self.assertEqual(policies.read_bytes(), hand_edited)
+            # The other outputs are still generated in the same run.
+            self.assertGreater((Path(td) / "INVENTORY.md").stat().st_size, 0)
+
+    def test_derive_all_seeds_default_policies_when_missing_or_empty(self):
+        import tempfile
+        from pathlib import Path
+
+        from core.llm_handlers import _default_policies
+
+        for label, seed in (("missing", None), ("empty", b"")):
+            with self.subTest(label), tempfile.TemporaryDirectory() as td:
+                policies = Path(td) / "PR_POLICIES.yaml"
+                if seed is not None:
+                    policies.write_bytes(seed)
+                self._derive_all_into(td)
+                self.assertEqual(policies.read_text(encoding="utf-8"), _default_policies())
+                self.assertGreater((Path(td) / "INVENTORY.md").stat().st_size, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

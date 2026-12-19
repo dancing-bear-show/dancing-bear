@@ -18,7 +18,8 @@ from typing import Any
 from unittest.mock import patch
 
 from tests.worker_tests.helpers import QueueRootIsolationMixin
-from worker import queue_ops as q
+from worker import queue_shutdown as qs
+from worker import queue_transitions as qt
 from worker.queue_ops import Job, enqueue
 
 _REAL_UNLINK = Path.unlink
@@ -50,10 +51,10 @@ class _Base(unittest.TestCase, QueueRootIsolationMixin):
 
     def _claimed_with_marker(self, job_id: str) -> tuple[Path, str]:
         pending = enqueue(Job(id=job_id, type="noop", payload={}), root=self.root)
-        claim = q.start_processing(pending, self.root)
+        claim = qt.start_processing(pending, self.root)
         if claim is None or not claim[1]:
             self.fail(f"could not claim {job_id}")
-        q.write_shutdown_timeout_marker(job_id, claim[1], root=self.root)
+        qs.write_shutdown_timeout_marker(job_id, claim[1], root=self.root)
         return claim
 
     @staticmethod
@@ -65,15 +66,15 @@ class TestMarkerCleanupFailureDoesNotAbortRecovery(_Base):
     def test_stale_marker_unlink_failure_recovers_the_other_markers(self) -> None:
         """4122495257: an undeletable stale marker must not stop the others."""
         stale_token = "b" * 32
-        q.write_shutdown_timeout_marker("stale1", stale_token, root=self.root)
+        qs.write_shutdown_timeout_marker("stale1", stale_token, root=self.root)
         stale_name = self._marker_name("stale1", stale_token)
         _, token = self._claimed_with_marker("live1")
 
         with (
             patch.object(Path, "unlink", _fail_for(stale_name, _REAL_UNLINK)),
-            self.assertLogs(q.__name__, "WARNING") as logs,
+            self.assertLogs("worker.queue_shutdown", "WARNING") as logs,
         ):
-            requeued = q.recover_shutdown_timeout_markers(root=self.root)
+            requeued = qs.recover_shutdown_timeout_markers(root=self.root)
 
         self.assertIn(stale_name, "\n".join(logs.output))
 
@@ -91,9 +92,9 @@ class TestMarkerCleanupFailureDoesNotAbortRecovery(_Base):
 
         with (
             patch.object(Path, "unlink", _fail_for(name1, _REAL_UNLINK)),
-            self.assertLogs(q.__name__, "WARNING") as logs,
+            self.assertLogs("worker.queue_shutdown", "WARNING") as logs,
         ):
-            requeued = q.recover_shutdown_timeout_markers(root=self.root)
+            requeued = qs.recover_shutdown_timeout_markers(root=self.root)
 
         self.assertIn(name1, "\n".join(logs.output))
 
@@ -103,7 +104,7 @@ class TestMarkerCleanupFailureDoesNotAbortRecovery(_Base):
 
         # The leftover is harmless: the next recovery finds its record gone,
         # removes it as stale, and requeues nothing a second time.
-        self.assertEqual(q.recover_shutdown_timeout_markers(root=self.root), [])
+        self.assertEqual(qs.recover_shutdown_timeout_markers(root=self.root), [])
         self.assertEqual(_markers(self.root), [])
         self.assertEqual(_names(self.root / "pending"), ["job1.json", "job2.json"])
 
@@ -114,9 +115,9 @@ class TestMarkerCleanupFailureDoesNotAbortRecovery(_Base):
 
         with (
             patch.object(Path, "exists", _fail_for(p1.name, _REAL_EXISTS)),
-            self.assertLogs(q.__name__, "WARNING") as logs,
+            self.assertLogs("worker.queue_shutdown", "WARNING") as logs,
         ):
-            requeued = q.recover_shutdown_timeout_markers(root=self.root)
+            requeued = qs.recover_shutdown_timeout_markers(root=self.root)
 
         self.assertIn("probe1", "\n".join(logs.output))
 

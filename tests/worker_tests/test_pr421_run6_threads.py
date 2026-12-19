@@ -40,6 +40,8 @@ from unittest.mock import patch
 from tests.worker_tests.helpers import QueueRootIsolationMixin
 from tests.worker_tests.test_daemon_nonblocking import _make_runner, _patch_queue_root
 from worker import queue_ops as q
+from worker import queue_publish as qp
+from worker import queue_transitions as qt
 from worker.queue_ops import Job, enqueue
 
 
@@ -76,7 +78,7 @@ class TestTokenlessRequeueVerifiesUnderLock(unittest.TestCase, QueueRootIsolatio
             encoding="utf-8",
         )
 
-        result = q.requeue_processing(
+        result = qt.requeue_processing(
             "tokenless1", reason="test-reason", root=self.root, claim_token=None
         )
 
@@ -109,7 +111,7 @@ class TestTokenlessRequeueVerifiesUnderLock(unittest.TestCase, QueueRootIsolatio
             encoding="utf-8",
         )
 
-        result = q.requeue_processing(
+        result = qt.requeue_processing(
             "reclaimed1", reason="test-reason", root=self.root, claim_token=None
         )
 
@@ -125,7 +127,7 @@ class TestTokenlessRequeueVerifiesUnderLock(unittest.TestCase, QueueRootIsolatio
         explicitly to requeue_processing (not omitted), so the record's
         current state is verified rather than assumed.
 
-        Previously this was tested by patching q.claim_token to return None,
+        Previously this was tested by patching qt.claim_token to return None,
         but claim_token is no longer called in process_one: start_processing now
         returns the token atomically as the second element of its tuple.
         The failure is now simulated by returning (proc_path, "") from
@@ -135,7 +137,7 @@ class TestTokenlessRequeueVerifiesUnderLock(unittest.TestCase, QueueRootIsolatio
         self.addCleanup(base.close)
         enqueue(Job(id="run-once-tok", type="fast", payload={}, attempts=2), root=self.root)
 
-        real_start = q.start_processing
+        real_start = qt.start_processing
 
         def _start_empty_token(job_path: Path, root: Path | None = None) -> tuple[Path, str] | None:
             result = real_start(job_path, root)
@@ -148,10 +150,10 @@ class TestTokenlessRequeueVerifiesUnderLock(unittest.TestCase, QueueRootIsolatio
             return result
 
         with (
-            patch("worker.job_runtime.q.start_processing", side_effect=_start_empty_token),
-            self.assertLogs("worker.job_runtime", "WARNING"),
+            patch("worker.queue_transitions.start_processing", side_effect=_start_empty_token),
+            self.assertLogs("worker.job_processing", "WARNING"),
             patch(
-                "worker.job_runtime.q.requeue_processing", side_effect=q.requeue_processing
+                "worker.queue_transitions.requeue_processing", side_effect=qt.requeue_processing
             ) as spy,
         ):
             runner = _make_runner(self.root, max_per_tick=1)
@@ -186,7 +188,9 @@ class TestCopyExclusiveTempFileMode(unittest.TestCase, QueueRootIsolationMixin):
         }
         self.staged.write_text(json.dumps(self.payload), encoding="utf-8")
         self.dest = paths["pending"] / "mode1.json"
-        link_patch = patch("worker.queue_ops.os.link", side_effect=OSError(errno.EPERM, "no links"))
+        link_patch = patch(
+            "worker.queue_publish.os.link", side_effect=OSError(errno.EPERM, "no links")
+        )
         link_patch.start()
         self.addCleanup(link_patch.stop)
 
@@ -198,7 +202,7 @@ class TestCopyExclusiveTempFileMode(unittest.TestCase, QueueRootIsolationMixin):
         created with 0o644, exposing job payloads to group/other on a
         permissive umask.
         """
-        q._copy_exclusive(self.staged, self.dest)
+        qp._copy_exclusive(self.staged, self.dest)
 
         self.assertTrue(self.dest.exists())
         mode = stat.S_IMODE(self.dest.stat().st_mode)
@@ -213,7 +217,7 @@ class TestCopyExclusiveTempFileMode(unittest.TestCase, QueueRootIsolationMixin):
         """The world/group-readable bits (0o044) are never set on the
         published file, regardless of the process umask."""
         with patch("os.umask", return_value=0):  # simulate a permissive umask
-            q._copy_exclusive(self.staged, self.dest)
+            qp._copy_exclusive(self.staged, self.dest)
 
         mode = stat.S_IMODE(self.dest.stat().st_mode)
         self.assertEqual(mode & 0o077, 0, f"group/other bits set: {oct(mode)}")
@@ -236,13 +240,15 @@ class TestPublishNoClobberSelfRecognition(unittest.TestCase, QueueRootIsolationM
         self.payload = {"id": "interrupted1", "status": "pending", "type": "t", "payload": {"k": 1}}
         self.staged.write_text(json.dumps(self.payload), encoding="utf-8")
         self.dest = paths["pending"] / "interrupted1.json"
-        link_patch = patch("worker.queue_ops.os.link", side_effect=OSError(errno.EPERM, "no links"))
+        link_patch = patch(
+            "worker.queue_publish.os.link", side_effect=OSError(errno.EPERM, "no links")
+        )
         link_patch.start()
         self.addCleanup(link_patch.stop)
 
     def test_happy_path_no_dest_publishes_normally(self) -> None:
         """With no dest present, publish succeeds and staged is removed."""
-        published = q._publish_no_clobber(self.staged, self.dest)
+        published = qp._publish_no_clobber(self.staged, self.dest)
 
         self.assertTrue(published)
         self.assertFalse(self.staged.exists())
@@ -266,7 +272,7 @@ class TestPublishNoClobberSelfRecognition(unittest.TestCase, QueueRootIsolationM
         # was never unlinked (the crash landed between the two).
         self.dest.write_bytes(self.staged.read_bytes())
 
-        published = q._publish_no_clobber(self.staged, self.dest)
+        published = qp._publish_no_clobber(self.staged, self.dest)
 
         self.assertTrue(
             published, "must recognize an identical dest as its own interrupted publish"
@@ -283,8 +289,8 @@ class TestPublishNoClobberSelfRecognition(unittest.TestCase, QueueRootIsolationM
             json.dumps({"id": "interrupted1", "payload": {"theirs": True}}), encoding="utf-8"
         )
 
-        with self.assertLogs("worker.queue_ops", "WARNING"):
-            published = q._publish_no_clobber(self.staged, self.dest)
+        with self.assertLogs("worker.queue_publish", "WARNING"):
+            published = qp._publish_no_clobber(self.staged, self.dest)
 
         self.assertFalse(published, "a genuinely different dest must still be refused")
         self.assertTrue(self.staged.exists(), "staged must be kept for recovery")

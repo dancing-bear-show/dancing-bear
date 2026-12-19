@@ -36,7 +36,7 @@ def load_grid_config(path: str) -> GridConfig:
     Raises ValueError on missing required keys or out-of-bounds row/col.
     """
     try:
-        import yaml  # noqa: PLC0415
+        import yaml
 
         raw = yaml.safe_load(Path(path).read_text())
     except ImportError:

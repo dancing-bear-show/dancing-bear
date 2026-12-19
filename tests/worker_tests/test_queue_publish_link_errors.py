@@ -18,6 +18,7 @@ from unittest.mock import patch
 
 from tests.worker_tests.helpers import QueueRootIsolationMixin
 from worker import queue_ops as q
+from worker import queue_publish as qp
 
 _RECORD = b'{"id": "j1", "type": "noop", "status": "pending"}'
 _RIVAL = b'{"id": "j1", "type": "noop", "status": "pending", "rival": true}'
@@ -26,7 +27,7 @@ _OTHER = (errno.EIO, errno.EACCES, errno.ENOSPC, errno.EMLINK)
 
 
 def _link_error(code: int):
-    return patch("worker.queue_ops.os.link", side_effect=OSError(code, os.strerror(code)))
+    return patch("worker.queue_publish.os.link", side_effect=OSError(code, os.strerror(code)))
 
 
 class _Base(unittest.TestCase, QueueRootIsolationMixin):
@@ -49,7 +50,7 @@ class TestUnsupportedErrnoTakesFallback(_Base):
                 self.staged.write_bytes(_RECORD)
                 self.dest.unlink(missing_ok=True)
                 with _link_error(code):
-                    self.assertTrue(q._publish_no_clobber(self.staged, self.dest))
+                    self.assertTrue(qp._publish_no_clobber(self.staged, self.dest))
                 self.assertEqual(self.dest.read_bytes(), _RECORD)
                 self.assertFalse(self.staged.exists())
                 self.assertEqual(self._pending_names(), ["j1.json"])
@@ -59,7 +60,7 @@ class TestUnsupportedErrnoTakesFallback(_Base):
             with self.subTest(errno=errno.errorcode[code]):
                 self.dest.unlink(missing_ok=True)
                 with _link_error(code):
-                    q._copy_exclusive(self.staged, self.dest)
+                    qp._copy_exclusive(self.staged, self.dest)
                 self.assertEqual(self.dest.read_bytes(), _RECORD)
                 self.assertEqual(self._pending_names(), ["j1.json"])
 
@@ -69,7 +70,7 @@ class TestOtherErrnoReraises(_Base):
         for code in _OTHER:
             with self.subTest(errno=errno.errorcode[code]):
                 with _link_error(code), self.assertRaises(OSError) as ctx:
-                    q._publish_no_clobber(self.staged, self.dest)
+                    qp._publish_no_clobber(self.staged, self.dest)
                 self.assertEqual(ctx.exception.errno, code)
                 self.assertFalse(self.dest.exists())
                 self.assertEqual(self.staged.read_bytes(), _RECORD)
@@ -80,14 +81,14 @@ class TestOtherErrnoReraises(_Base):
         for code in _OTHER:
             with self.subTest(errno=errno.errorcode[code]):
                 with _link_error(code), self.assertRaises(OSError) as ctx:
-                    q._copy_exclusive(self.staged, self.dest)
+                    qp._copy_exclusive(self.staged, self.dest)
                 self.assertEqual(ctx.exception.errno, code)
                 self.assertEqual(self._pending_names(), [])
 
     def test_existing_dest_is_untouched(self) -> None:
         self.dest.write_bytes(_RIVAL)
         with _link_error(errno.EIO), self.assertRaises(OSError):
-            q._copy_exclusive(self.staged, self.dest)
+            qp._copy_exclusive(self.staged, self.dest)
         self.assertEqual(self.dest.read_bytes(), _RIVAL)
         self.assertEqual(self._pending_names(), ["j1.json"])
 
@@ -98,14 +99,14 @@ class TestOtherErrnoReraises(_Base):
             patch.object(Path, "replace", side_effect=OSError(errno.EIO, "replace failed")),
             self.assertRaises(OSError),
         ):
-            q._copy_exclusive(self.staged, self.dest)
+            qp._copy_exclusive(self.staged, self.dest)
         self.assertEqual(self._pending_names(), [])
 
 
 class TestFileExistsUnchanged(_Base):
     def test_rival_is_refused_and_staged_kept(self) -> None:
         self.dest.write_bytes(_RIVAL)
-        self.assertFalse(q._publish_no_clobber(self.staged, self.dest))
+        self.assertFalse(qp._publish_no_clobber(self.staged, self.dest))
         self.assertEqual(self.dest.read_bytes(), _RIVAL)
         self.assertTrue(self.staged.exists())
         self.assertEqual(self._pending_names(), ["j1.json"])
@@ -113,7 +114,7 @@ class TestFileExistsUnchanged(_Base):
     def test_copy_exclusive_raises_file_exists_without_temp(self) -> None:
         self.dest.write_bytes(_RIVAL)
         with self.assertRaises(FileExistsError):
-            q._copy_exclusive(self.staged, self.dest)
+            qp._copy_exclusive(self.staged, self.dest)
         self.assertEqual(self.dest.read_bytes(), _RIVAL)
         self.assertEqual(self._pending_names(), ["j1.json"])
 

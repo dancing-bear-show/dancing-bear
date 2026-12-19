@@ -1,10 +1,10 @@
-"""Tests for worker.queue_ops.effective_job_timeout."""
+"""Tests for worker.queue_maintenance.effective_job_timeout."""
 
 from __future__ import annotations
 
 import unittest
 
-from worker.queue_ops import effective_job_timeout
+from worker.queue_maintenance import effective_job_timeout
 
 
 class TestEffectiveJobTimeout(unittest.TestCase):

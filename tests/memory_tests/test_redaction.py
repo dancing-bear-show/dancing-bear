@@ -202,6 +202,38 @@ class TestScrub(unittest.TestCase):
         self.assertEqual(home_path[0].line_no, 2)  # second line
 
 
+class TestScrubNearMisses(unittest.TestCase):
+    """scrub() leaves near-miss and gated input untouched; positive controls pair each."""
+
+    def test_scrub_leaves_near_miss_home_shapes_unchanged(self) -> None:
+        for text in ("/home", "/home/", "go /home now", "my-home-page-header", "a/home/"):
+            with self.subTest(text=text):
+                out, findings = scrub(text)
+                self.assertEqual(out, text)
+                self.assertEqual(findings, ())
+
+    def test_scrub_rewrites_complete_home_shape_beside_near_miss(self) -> None:
+        """Positive control: the full shape is rewritten while the near-miss survives."""
+        out, findings = scrub("go /home now at /home/alice/x")
+        self.assertEqual(out, "go /home now at ~/x")
+        self.assertIn("abs-home-path", {r.rule_id for r in findings})
+
+    def test_scrub_empty_text_returns_empty_and_no_findings(self) -> None:
+        self.assertEqual(scrub(""), ("", ()))
+
+    def test_scrub_skips_username_rule_without_anonymize(self) -> None:
+        text = "username: alice"
+        out, findings = scrub(text)
+        self.assertEqual(out, text)
+        self.assertNotIn("local-username", {r.rule_id for r in findings})
+
+    def test_scrub_redacts_username_with_anonymize(self) -> None:
+        """Positive control for the anonymize gate."""
+        out, findings = scrub("username: alice", anonymize=True)
+        self.assertEqual(out, "username: [REDACTED]")
+        self.assertIn("local-username", {r.rule_id for r in findings})
+
+
 if __name__ == "__main__":
     unittest.main()
 

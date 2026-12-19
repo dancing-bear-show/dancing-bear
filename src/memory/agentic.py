@@ -74,7 +74,9 @@ def build_domain_map() -> str:
         "- memory/parser.py — frontmatter dialects, Why/How split, wikilinks, anchors\n"
         "- memory/discovery.py — store discovery, slug decoding, canonical election\n"
         "- memory/index.py — MEMORY.md parse and atomic edits\n"
-        "- memory/validation.py — check registry and --fix repairs\n"
+        "- memory/validation.py — check registry, run_checks, --fix dispatch\n"
+        "- memory/checks_index.py, checks_schema.py, checks_refs.py — the checks; check_types.py — Check/CheckResult\n"
+        "- memory/fixers.py — --fix repairs\n"
         "- memory/consolidate.py, graduate.py — cross-store moves (archive, never delete)\n"
         "- memory/bundle.py, redaction.py — export/import bundles and secret scanning\n"
         "- memory/backup.py — local-only git backup",

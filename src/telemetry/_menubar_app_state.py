@@ -73,7 +73,7 @@ def _build_version() -> str:
 
 
 def _get_app_version() -> str:
-    global _app_version_cache  # noqa: PLW0603
+    global _app_version_cache
     if _app_version_cache is None:
         _app_version_cache = _build_version()
     return _app_version_cache

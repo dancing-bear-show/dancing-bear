@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 from core.cli_errors import CLIError, ExitCode
 from tests.workflow_tests.helpers.factories import write_yaml
-from workflow.cli import _emit_one
+from workflow.cli_app import _emit_one
 from workflow.cli_dispatch import (
     _build_resolved_params,
     _load_definition,

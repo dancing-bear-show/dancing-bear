@@ -31,6 +31,8 @@ from unittest.mock import patch
 from tests.worker_tests.helpers import QueueRootIsolationMixin
 from tests.worker_tests.test_daemon_nonblocking import _make_runner, _patch_queue_root
 from worker import queue_ops as q
+from worker import queue_publish as qp
+from worker import queue_transitions as qt
 from worker.queue_ops import Job, enqueue
 
 
@@ -66,7 +68,7 @@ class TestProcessOneMissingClaimToken(unittest.TestCase, QueueRootIsolationMixin
             ran.append(str(job_data.get("id")))
             return True, "ok"
 
-        self.stack.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"fast": _record}))
+        self.stack.enter_context(patch.dict("worker.job_processing.HANDLERS", {"fast": _record}))
         enqueue(Job(id="tok-ok", type="fast", payload={}), root=self.root)
 
         runner = _make_runner(self.root, max_per_tick=1)
@@ -81,7 +83,7 @@ class TestProcessOneMissingClaimToken(unittest.TestCase, QueueRootIsolationMixin
 
         start_processing now returns the token atomically as the second element
         of its tuple return value; an empty string means the metadata write failed.
-        Previously this was simulated by patching q.claim_token to return None,
+        Previously this was simulated by patching qt.claim_token to return None,
         but claim_token is no longer called in process_one after this fix.
         """
         ran: list[str] = []
@@ -90,13 +92,13 @@ class TestProcessOneMissingClaimToken(unittest.TestCase, QueueRootIsolationMixin
             ran.append(str(job_data.get("id")))
             return True, "ok"
 
-        self.stack.enter_context(patch.dict("worker.job_runtime.HANDLERS", {"fast": _record}))
+        self.stack.enter_context(patch.dict("worker.job_processing.HANDLERS", {"fast": _record}))
         enqueue(Job(id="tok-none", type="fast", payload={}, attempts=1), root=self.root)
 
         # Simulate a metadata-write failure: start_processing returns the path
         # with an empty token, and strips the token from disk so that
         # requeue_processing(claim_token=None) verifies correctly under the lock.
-        real_start = q.start_processing
+        real_start = qt.start_processing
 
         def _start_empty_token(job_path: Path, root: Path | None = None) -> tuple[Path, str] | None:
             result = real_start(job_path, root)
@@ -109,8 +111,8 @@ class TestProcessOneMissingClaimToken(unittest.TestCase, QueueRootIsolationMixin
             return result
 
         with (
-            patch("worker.job_runtime.q.start_processing", side_effect=_start_empty_token),
-            self.assertLogs("worker.job_runtime", "WARNING"),
+            patch("worker.queue_transitions.start_processing", side_effect=_start_empty_token),
+            self.assertLogs("worker.job_processing", "WARNING"),
         ):
             runner = _make_runner(self.root, max_per_tick=1)
             result = runner.run_once()
@@ -143,14 +145,16 @@ class TestCopyExclusiveDetectsLostRace(unittest.TestCase, QueueRootIsolationMixi
         self.payload = {"id": "race1", "status": "pending", "type": "t", "payload": {"mine": True}}
         self.staged.write_text(json.dumps(self.payload), encoding="utf-8")
         self.dest = paths["pending"] / "race1.json"
-        link_patch = patch("worker.queue_ops.os.link", side_effect=OSError(errno.EPERM, "no links"))
+        link_patch = patch(
+            "worker.queue_publish.os.link", side_effect=OSError(errno.EPERM, "no links")
+        )
         link_patch.start()
         self.addCleanup(link_patch.stop)
 
     def test_happy_path_no_rival_publishes_cleanly(self) -> None:
         """With no rival, _copy_exclusive publishes dest with our bytes and
         raises nothing."""
-        q._copy_exclusive(self.staged, self.dest)
+        qp._copy_exclusive(self.staged, self.dest)
         self.assertEqual(_read(self.dest)["payload"], {"mine": True})
 
     def test_sad_path_rival_claims_dest_between_check_and_replace(self) -> None:
@@ -176,8 +180,8 @@ class TestCopyExclusiveDetectsLostRace(unittest.TestCase, QueueRootIsolationMixi
                 target.write_bytes(rival_payload)
 
         with patch.object(Path, "replace", _rival_writes_dest_then_replace):
-            with self.assertRaises(q._NoClobberRaceLost):
-                q._copy_exclusive(self.staged, self.dest)
+            with self.assertRaises(qp._NoClobberRaceLost):
+                qp._copy_exclusive(self.staged, self.dest)
 
         # The rival's bytes are what is actually on disk; we must not have
         # reported success, and staged must not have been unlinked by us.
@@ -196,7 +200,7 @@ class TestCopyExclusiveDetectsLostRace(unittest.TestCase, QueueRootIsolationMixi
                 target.write_bytes(rival_payload)
 
         with patch.object(Path, "replace", _rival_after_replace):
-            published = q._publish_no_clobber(self.staged, self.dest)
+            published = qp._publish_no_clobber(self.staged, self.dest)
 
         self.assertFalse(published, "must not report success on a lost race")
         self.assertTrue(self.staged.exists(), "staged copy must be kept for recovery")

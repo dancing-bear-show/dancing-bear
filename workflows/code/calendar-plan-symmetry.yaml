@@ -71,6 +71,8 @@ description: >
           |
     fix-protocol-lie
           |
+    [dc-find-oversized -> dc-decompose]   (decompose fragment)
+          |
     verify-lint-and-agentic
           |
     sad-path-coverage
@@ -106,9 +108,26 @@ trigger:
     # Feature branch to create/verify before any stage mutates the tree. The
     # workflow must never write to main.
     branch: "feat/calendar-plan-symmetry"
+    # --- consumed by the decompose fragment (dc-*; fragments share this namespace) ---
+    decompose_base: "main"             # git ref the branch is measured against
+    decompose_source_threshold: "500"  # lines: src/ files created or grown past this are split
+    decompose_test_threshold: "700"    # lines: tests/ files created or grown past this are split
     pr_title: "feat(calendars): symmetric plan producer/consumer on shared pipeline base"
+  param_rules:
+    decompose_base: '[A-Za-z0-9][A-Za-z0-9._/-]*'
+    decompose_source_threshold: '[1-9][0-9]{2,4}'
+    decompose_test_threshold: '[1-9][0-9]{2,4}'
 
 workspace_dir: "{work_dir}/calendar-plan-symmetry"
+
+include:
+  # Decompose pass: split files this branch created or grew past the line
+  # thresholds, no re-export facades (preexisting monsters are only reported).
+  # Injects: dc-find-oversized -> dc-decompose
+  - path: workflows/shared/decompose.yaml
+    prefix: dc
+    depends_on: [fix-protocol-lie]
+    reads_from: [fix-protocol-lie, integrate-and-test]
 
 stages:
 
@@ -794,8 +813,8 @@ stages:
 
   - name: verify-lint-and-agentic
     kind: validate
-    depends_on: [fix-protocol-lie]
-    reads_from: [fix-protocol-lie, integrate-and-test]
+    depends_on: [dc-decompose]
+    reads_from: [dc-decompose, fix-protocol-lie, integrate-and-test]
     description: >
       Verify the integrated result. Record findings; fix only what is trivially
       mechanical (import order, formatting).

@@ -71,7 +71,7 @@ from calendars.outlook_pipelines.verify import (
 from calendars.pipeline_base import BaseProducer, GmailAuth, RequestConsumer
 from core.pipeline import ResultEnvelope
 from tests.calendars_tests.fixtures import NoOpProducer, make_mock_processor_class
-from tests.calendars_tests.fixtures import make_occurrence as _make_occurrence  # noqa: E402
+from tests.calendars_tests.fixtures import make_occurrence as _make_occurrence
 from tests.fixtures import test_path, write_yaml
 
 
@@ -107,7 +107,7 @@ Location: Elgin West""",
         self.assertEqual(len(env.payload.document["events"]), 1)
 
     def test_scan_classes_processor_and_producer(self):
-        text = """Student: Bruce Sherwin
+        text = """Student: Avery Example
 Schedule: lesson
 Location: Elgin West
 Monday from 5:00 pm to 5:30 pm"""
@@ -134,7 +134,7 @@ Monday from 5:00 pm to 5:30 pm"""
         self.assertIn("Found 1", buf.getvalue())
 
     def test_scan_classes_producer_writes_yaml(self):
-        text = """Student: Bruce Sherwin
+        text = """Student: Avery Example
 Schedule: lesson
 Location: Elgin West
 Tuesday from 6:00 pm to 6:30 pm"""
@@ -858,7 +858,7 @@ class RequestConsumerTests(TestCase):
     def test_request_consumer_works_with_type_alias(self):
         """Type alias consumers work correctly with RequestConsumer."""
         request = OutlookVerifyRequest(
-            config_path=Path(test_path("test.yaml")),  # noqa: S108 - test fixture path
+            config_path=Path(test_path("test.yaml")),
             calendar="Family",
             service=MagicMock(),
         )
@@ -880,7 +880,7 @@ class RequestConsumerTests(TestCase):
             page_size=50,
             inbox_only=False,
             top=10,
-            out_path=Path(test_path("out.yaml")),  # noqa: S108 - test fixture path
+            out_path=Path(test_path("out.yaml")),
         )
         consumer = GmailSweepTopRequestConsumer(request)
         result = consumer.consume()

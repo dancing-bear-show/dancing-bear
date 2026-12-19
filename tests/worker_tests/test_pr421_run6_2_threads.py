@@ -51,6 +51,9 @@ from unittest.mock import patch
 from tests.worker_tests.helpers import QueueRootIsolationMixin
 from tests.worker_tests.test_daemon_nonblocking import _make_runner, _patch_queue_root
 from worker import queue_ops as q
+from worker import queue_publish as qp
+from worker import queue_shutdown as qs
+from worker import queue_transitions as qt
 from worker.queue_ops import Job, enqueue
 
 
@@ -99,7 +102,7 @@ class _RuntimeTestBase(unittest.TestCase, QueueRootIsolationMixin):
                 t.join(timeout=10)
 
     def _handlers(self, mapping: dict) -> None:
-        self.stack.enter_context(patch.dict("worker.job_runtime.HANDLERS", mapping))
+        self.stack.enter_context(patch.dict("worker.job_processing.HANDLERS", mapping))
 
 
 # ---------------------------------------------------------------------------
@@ -121,9 +124,9 @@ class TestProcessOneRequeueIOError(_RuntimeTestBase):
         fake_proc.write_text(json.dumps({"id": "io1"}), encoding="utf-8")
 
         with (
-            patch.object(q, "start_processing", return_value=(fake_proc, "")),
-            patch.object(q, "requeue_processing", side_effect=OSError("disk full")),
-            self.assertLogs("worker.job_runtime", "ERROR"),
+            patch.object(qt, "start_processing", return_value=(fake_proc, "")),
+            patch.object(qt, "requeue_processing", side_effect=OSError("disk full")),
+            self.assertLogs("worker.daemon_support", "ERROR"),
         ):
             result = runner.processor.process_one(
                 self.root / "pending" / "io1.json",
@@ -142,8 +145,8 @@ class TestProcessOneRequeueIOError(_RuntimeTestBase):
         fake_proc.write_text(json.dumps({"id": "io2"}), encoding="utf-8")
 
         with (
-            patch.object(q, "start_processing", return_value=(fake_proc, "")),
-            patch.object(q, "requeue_processing", return_value=None),
+            patch.object(qt, "start_processing", return_value=(fake_proc, "")),
+            patch.object(qt, "requeue_processing", return_value=None),
         ):
             result = runner.processor.process_one(
                 self.root / "pending" / "io2.json",
@@ -162,9 +165,9 @@ class TestStartBatchTokenlessRequeueIOError(_RuntimeTestBase):
         fake_proc = self.root / "processing" / "sb1.json"
 
         with (
-            patch.object(q, "start_processing", side_effect=_fake_claim(fake_proc, "")),
-            patch.object(q, "requeue_processing", side_effect=OSError("disk full")),
-            self.assertLogs("worker.job_runtime", "ERROR"),
+            patch.object(qt, "start_processing", side_effect=_fake_claim(fake_proc, "")),
+            patch.object(qt, "requeue_processing", side_effect=OSError("disk full")),
+            self.assertLogs("worker.daemon_support", "ERROR"),
         ):
             # tick() calls _start_batch; must not raise even when requeue fails
             result = runner.tick()
@@ -178,8 +181,8 @@ class TestStartBatchTokenlessRequeueIOError(_RuntimeTestBase):
         fake_proc = self.root / "processing" / "sb2.json"
 
         with (
-            patch.object(q, "start_processing", side_effect=_fake_claim(fake_proc, "")),
-            patch.object(q, "requeue_processing", return_value=None),
+            patch.object(qt, "start_processing", side_effect=_fake_claim(fake_proc, "")),
+            patch.object(qt, "requeue_processing", return_value=None),
             self.assertLogs("worker.job_runtime", "WARNING"),
         ):
             result = runner.tick()
@@ -200,9 +203,9 @@ class TestAbandonClaimRequeueIOError(_RuntimeTestBase):
         import threading as _threading
 
         with (
-            patch.object(q, "start_processing", side_effect=_fake_claim(fake_proc, token)),
+            patch.object(qt, "start_processing", side_effect=_fake_claim(fake_proc, token)),
             patch.object(_threading.Thread, "start", side_effect=RuntimeError("thread fail")),
-            patch.object(q, "requeue_processing", side_effect=OSError("disk full")),
+            patch.object(qt, "requeue_processing", side_effect=OSError("disk full")),
             self.assertLogs("worker.job_runtime", "ERROR"),
         ):
             result = runner.tick()
@@ -230,9 +233,9 @@ class TestAbandonClaimRequeueIOError(_RuntimeTestBase):
         import threading as _threading
 
         with (
-            patch.object(q, "start_processing", side_effect=_fake_claim(fake_proc, token)),
+            patch.object(qt, "start_processing", side_effect=_fake_claim(fake_proc, token)),
             patch.object(_threading.Thread, "start", side_effect=RuntimeError("thread fail")),
-            patch.object(q, "requeue_processing", return_value=None),
+            patch.object(qt, "requeue_processing", return_value=None),
             self.assertLogs("worker.job_runtime", "ERROR"),
         ):
             result = runner.tick()
@@ -270,7 +273,7 @@ class TestShutdownTimeoutMarkerWritten(_RuntimeTestBase):
         runner._live_threads["st1"] = (dead_thread, "c89b8fb8c4dd560f722a0020452041f9")
 
         with (
-            patch.object(q, "requeue_processing", side_effect=_TransitionLockTimeout("timed out")),
+            patch.object(qt, "requeue_processing", side_effect=_TransitionLockTimeout("timed out")),
             self.assertLogs("worker.job_runtime", "ERROR"),
         ):
             runner.drain_live_threads(grace=0.0)
@@ -297,7 +300,7 @@ class TestShutdownTimeoutMarkerWritten(_RuntimeTestBase):
         dead_thread.join()
         runner._live_threads["st2"] = (dead_thread, "1b976f14465708e1a58a9272cceb5767")
 
-        with patch.object(q, "requeue_processing", return_value=None):
+        with patch.object(qt, "requeue_processing", return_value=None):
             runner.drain_live_threads(grace=0.0)
 
         # No marker of any kind (successful requeue attempt, even one that
@@ -333,7 +336,7 @@ class TestShutdownTimeoutMarkerWritten(_RuntimeTestBase):
             # at this point, before the (simulated) filesystem work completes.
             seen_during_call.append(marker.exists())
 
-        with patch.object(q, "requeue_processing", side_effect=_check_marker_exists):
+        with patch.object(qt, "requeue_processing", side_effect=_check_marker_exists):
             runner.drain_live_threads(grace=0.0)
 
         self.assertEqual(
@@ -372,7 +375,7 @@ class TestRecoverShutdownTimeoutMarkers(unittest.TestCase, QueueRootIsolationMix
         marker = paths["processing"] / "st3.json.shutdown-timeout.157da89b190077d5db54e8dc14c8e031"
         marker.touch()
 
-        recovered = q.recover_shutdown_timeout_markers(root=self.root)
+        recovered = qs.recover_shutdown_timeout_markers(root=self.root)
         self.assertIn("st3", recovered)
         self.assertTrue((paths["pending"] / "st3.json").exists(), "job not moved to pending/")
         self.assertFalse(proc.exists(), "processing/ record should be gone")
@@ -390,7 +393,7 @@ class TestRecoverShutdownTimeoutMarkers(unittest.TestCase, QueueRootIsolationMix
         marker = paths["processing"] / "st3b.json.shutdown-timeout."
         marker.touch()
 
-        recovered = q.recover_shutdown_timeout_markers(root=self.root)
+        recovered = qs.recover_shutdown_timeout_markers(root=self.root)
         self.assertIn("st3b", recovered)
         self.assertTrue((paths["pending"] / "st3b.json").exists())
         self.assertFalse(marker.exists())
@@ -418,7 +421,7 @@ class TestRecoverShutdownTimeoutMarkers(unittest.TestCase, QueueRootIsolationMix
         marker = paths["processing"] / "st3c.json.shutdown-timeout.ced0137178f383017fec9f15dfbb0b7a"
         marker.touch()
 
-        recovered = q.recover_shutdown_timeout_markers(root=self.root)
+        recovered = qs.recover_shutdown_timeout_markers(root=self.root)
         self.assertNotIn("st3c", recovered, "must not steal another worker's live claim")
         self.assertTrue(proc.exists(), "the new owner's processing/ record must survive untouched")
         self.assertEqual(_read(proc)["claim_token"], "d1fdda4c2518ec248d59b4e542d3edf5")
@@ -430,7 +433,7 @@ class TestRecoverShutdownTimeoutMarkers(unittest.TestCase, QueueRootIsolationMix
         marker = paths["processing"] / "st4.json.shutdown-timeout.ea0e975045c49f559a6467097867f82a"
         marker.touch()
 
-        recovered = q.recover_shutdown_timeout_markers(root=self.root)
+        recovered = qs.recover_shutdown_timeout_markers(root=self.root)
         self.assertNotIn("st4", recovered)
         self.assertFalse(marker.exists(), "stale marker should be cleaned up")
 
@@ -448,7 +451,7 @@ class TestRecoverShutdownTimeoutMarkers(unittest.TestCase, QueueRootIsolationMix
         marker = paths["processing"] / "st5.json.shutdown-timeout.bc06d793159b29fd1cb06eb0afe1daa7"
         marker.touch()
 
-        recovered = q.recover_shutdown_timeout_markers(root=self.root)
+        recovered = qs.recover_shutdown_timeout_markers(root=self.root)
         self.assertNotIn("st5", recovered)
         # pending/ copy is intact and unchanged
         self.assertTrue(pending.exists())
@@ -474,10 +477,10 @@ class TestRecoverShutdownTimeoutMarkers(unittest.TestCase, QueueRootIsolationMix
         marker.touch()
 
         with (
-            patch.object(q, "requeue_processing", side_effect=OSError("disk full")),
-            self.assertLogs("worker.queue_ops", "WARNING"),
+            patch.object(qt, "requeue_processing", side_effect=OSError("disk full")),
+            self.assertLogs("worker.queue_shutdown", "WARNING"),
         ):
-            recovered = q.recover_shutdown_timeout_markers(root=self.root)
+            recovered = qs.recover_shutdown_timeout_markers(root=self.root)
 
         self.assertNotIn("st6", recovered)
         # marker preserved for next startup
@@ -519,7 +522,7 @@ class TestWriteShutdownTimeoutMarker(unittest.TestCase, QueueRootIsolationMixin)
 
     def test_creates_marker_file(self) -> None:
         paths = q._ensure_dirs(self.root)
-        q.write_shutdown_timeout_marker("m1", "adc18b3458d2e630c942e2f2b1f1e046", root=self.root)
+        qs.write_shutdown_timeout_marker("m1", "adc18b3458d2e630c942e2f2b1f1e046", root=self.root)
         marker = paths["processing"] / "m1.json.shutdown-timeout.adc18b3458d2e630c942e2f2b1f1e046"
         self.assertTrue(marker.exists())
 
@@ -527,14 +530,14 @@ class TestWriteShutdownTimeoutMarker(unittest.TestCase, QueueRootIsolationMixin)
         """None is encoded as an empty trailing segment, distinguishable from
         any real hex token (which is never empty)."""
         paths = q._ensure_dirs(self.root)
-        q.write_shutdown_timeout_marker("m1b", None, root=self.root)
+        qs.write_shutdown_timeout_marker("m1b", None, root=self.root)
         marker = paths["processing"] / "m1b.json.shutdown-timeout."
         self.assertTrue(marker.exists())
 
     def test_idempotent(self) -> None:
         """touch() is idempotent; writing twice does not raise."""
-        q.write_shutdown_timeout_marker("m2", "be104824eccd93d21fe73175f39589c8", root=self.root)
-        q.write_shutdown_timeout_marker("m2", "be104824eccd93d21fe73175f39589c8", root=self.root)
+        qs.write_shutdown_timeout_marker("m2", "be104824eccd93d21fe73175f39589c8", root=self.root)
+        qs.write_shutdown_timeout_marker("m2", "be104824eccd93d21fe73175f39589c8", root=self.root)
         paths = q._ensure_dirs(self.root)
         self.assertTrue(
             (
@@ -551,16 +554,16 @@ class TestRemoveShutdownTimeoutMarker(unittest.TestCase, QueueRootIsolationMixin
 
     def test_removes_existing_marker(self) -> None:
         paths = q._ensure_dirs(self.root)
-        q.write_shutdown_timeout_marker("rm1", "09ab9726e74e760ca184c4539fe37191", root=self.root)
+        qs.write_shutdown_timeout_marker("rm1", "09ab9726e74e760ca184c4539fe37191", root=self.root)
         marker = paths["processing"] / "rm1.json.shutdown-timeout.09ab9726e74e760ca184c4539fe37191"
         self.assertTrue(marker.exists())
-        q.remove_shutdown_timeout_marker("rm1", "09ab9726e74e760ca184c4539fe37191", root=self.root)
+        qs.remove_shutdown_timeout_marker("rm1", "09ab9726e74e760ca184c4539fe37191", root=self.root)
         self.assertFalse(marker.exists())
 
     def test_missing_marker_is_a_noop(self) -> None:
         """Removing a marker that was never written (or already removed)
         does not raise."""
-        q.remove_shutdown_timeout_marker(
+        qs.remove_shutdown_timeout_marker(
             "rm2", "73995df32dfc9d471e1285d3a0fd7026", root=self.root
         )  # must not raise
 
@@ -596,11 +599,11 @@ class TestRecoverShutdownTimeoutMarkersParsesJobIdWithEmbeddedSuffix(
             ),
             encoding="utf-8",
         )
-        q.write_shutdown_timeout_marker(
+        qs.write_shutdown_timeout_marker(
             tricky_id, "960c2822cae41d21c036af8b8f5b21b4", root=self.root
         )
 
-        recovered = q.recover_shutdown_timeout_markers(root=self.root)
+        recovered = qs.recover_shutdown_timeout_markers(root=self.root)
 
         self.assertIn(tricky_id, recovered, "the full tricky job id must be recovered intact")
         self.assertTrue(
@@ -648,7 +651,7 @@ class TestRecoverShutdownTimeoutMarkersParsesJobIdWithEmbeddedSuffix(
         # record itself is on disk, so any requeue at all proves the record
         # was wrongly treated as a marker.
 
-        recovered = q.recover_shutdown_timeout_markers(root=self.root)
+        recovered = qs.recover_shutdown_timeout_markers(root=self.root)
 
         self.assertEqual(recovered, [], "no marker exists; nothing should be recovered")
         self.assertTrue(proc.exists(), "the job record must be left untouched in processing/")
@@ -682,7 +685,7 @@ class TestCopyExclusiveRivalInWindow(unittest.TestCase, QueueRootIsolationMixin)
 
     def _no_hardlinks(self):
         """Context manager that disables hard links for _copy_exclusive."""
-        return patch("worker.queue_ops.os.link", side_effect=OSError(errno.EPERM, "no links"))
+        return patch("worker.queue_publish.os.link", side_effect=OSError(errno.EPERM, "no links"))
 
     def test_rival_before_first_check_is_refused(self) -> None:
         """A rival already present when dest.exists() first runs causes
@@ -690,7 +693,7 @@ class TestCopyExclusiveRivalInWindow(unittest.TestCase, QueueRootIsolationMixin)
         self.dest.write_bytes(self.rival_content)
         with self._no_hardlinks():
             with self.assertRaises(FileExistsError):
-                q._copy_exclusive(self.staged, self.dest)
+                qp._copy_exclusive(self.staged, self.dest)
         self.assertEqual(self.dest.read_bytes(), self.rival_content, "rival bytes must survive")
         self.assertTrue(self.staged.exists(), "staged file must be kept")
 
@@ -725,7 +728,7 @@ class TestCopyExclusiveRivalInWindow(unittest.TestCase, QueueRootIsolationMixin)
             patch.object(Path, "exists", patched_exists),
         ):
             # No exception is raised — this is the known limitation.
-            q._copy_exclusive(self.staged, self.dest)
+            qp._copy_exclusive(self.staged, self.dest)
 
         # Our bytes won (we replaced the rival).
         self.assertEqual(self.dest.read_bytes(), self.our_content)
@@ -755,7 +758,7 @@ class TestCopyExclusiveRivalInWindow(unittest.TestCase, QueueRootIsolationMixin)
             patch.object(Path, "exists", patched_exists),
         ):
             with self.assertRaises(FileExistsError):
-                q._copy_exclusive(self.staged, self.dest)
+                qp._copy_exclusive(self.staged, self.dest)
 
         # Rival bytes are intact
         self.assertEqual(self.dest.read_bytes(), self.rival_content)
@@ -765,7 +768,7 @@ class TestCopyExclusiveRivalInWindow(unittest.TestCase, QueueRootIsolationMixin)
     def test_publish_no_clobber_with_no_rival_succeeds(self) -> None:
         """Happy path: publish succeeds and staged is removed when dest is free."""
         with self._no_hardlinks():
-            result = q._publish_no_clobber(self.staged, self.dest)
+            result = qp._publish_no_clobber(self.staged, self.dest)
         self.assertTrue(result)
         self.assertEqual(self.dest.read_bytes(), self.our_content)
         self.assertFalse(self.staged.exists())
@@ -785,8 +788,8 @@ class TestCopyExclusiveRivalInWindow(unittest.TestCase, QueueRootIsolationMixin)
             self._no_hardlinks(),
             patch.object(Path, "replace", patched_replace),
         ):
-            with self.assertRaises(q._NoClobberRaceLost):
-                q._copy_exclusive(self.staged, self.dest)
+            with self.assertRaises(qp._NoClobberRaceLost):
+                qp._copy_exclusive(self.staged, self.dest)
 
 
 if __name__ == "__main__":

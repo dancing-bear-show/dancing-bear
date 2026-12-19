@@ -30,7 +30,8 @@ class _QueueCase(unittest.TestCase, QueueRootIsolationMixin):
 
 class TestStartProcessingNonObject(_QueueCase):
     def test_non_object_record_is_claimed_with_a_fresh_record(self) -> None:
-        from worker.queue_ops import CLAIM_TOKEN_FIELD, start_processing
+        from worker.queue_ops import CLAIM_TOKEN_FIELD
+        from worker.queue_transitions import start_processing
 
         for i, text in enumerate((*NON_OBJECTS, "{garbage")):
             with self.subTest(text=text):
@@ -44,7 +45,7 @@ class TestStartProcessingNonObject(_QueueCase):
                 self.assertEqual(data[CLAIM_TOKEN_FIELD], token)
 
     def test_object_record_keeps_its_fields(self) -> None:
-        from worker.queue_ops import start_processing
+        from worker.queue_transitions import start_processing
 
         pending = self._write("pending", "good", json.dumps({"id": "good", "type": "noop"}))
         claim = start_processing(pending, self.root)
@@ -76,7 +77,7 @@ class TestListingsNonObject(_QueueCase):
 
 class TestRequeueErrorNonObject(_QueueCase):
     def test_corrupt_record_raises_and_stays_in_error(self) -> None:
-        from worker.queue_ops import requeue_error
+        from worker.queue_maintenance import requeue_error
 
         for i, text in enumerate((*NON_OBJECTS, "{garbage")):
             with self.subTest(text=text):
@@ -87,14 +88,14 @@ class TestRequeueErrorNonObject(_QueueCase):
                 self.assertFalse((self.paths["pending"] / err.name).exists())
 
     def test_missing_record_raises_without_publishing_a_stub(self) -> None:
-        from worker.queue_ops import requeue_error
+        from worker.queue_maintenance import requeue_error
 
         with self.assertRaises(ValueError):
             requeue_error(self.paths["error"] / "ghost.json", root=self.root)
         self.assertEqual(list(self.paths["pending"].iterdir()), [])
 
     def test_object_record_is_requeued(self) -> None:
-        from worker.queue_ops import requeue_error
+        from worker.queue_maintenance import requeue_error
 
         err = self._write("error", "ok", '{"id": "ok", "attempts": 2}')
         new_path = requeue_error(err, root=self.root)

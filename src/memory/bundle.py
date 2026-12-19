@@ -273,9 +273,7 @@ def load_bundle(path: str | Path) -> MemoryBundle:
         # ValueError, not TypeError: this is a bundle-schema validation failure,
         # not a Python type error — callers branch on ValueError elsewhere in
         # this function (bundle_version mismatch) and expect the same type.
-        raise ValueError(  # noqa: TRY004
-            f"bundle at {path} top level must be a mapping, got {type(data).__name__}"
-        )
+        raise ValueError(f"bundle at {path} top level must be a mapping, got {type(data).__name__}")
 
     bundle_version = data.get("bundle_version")
     if bundle_version != BUNDLE_VERSION:
@@ -285,12 +283,12 @@ def load_bundle(path: str | Path) -> MemoryBundle:
 
     memories_data = data.get("memories", [])
     if not isinstance(memories_data, list):
-        raise ValueError("bundle 'memories' field must be a list")  # noqa: TRY004
+        raise ValueError("bundle 'memories' field must be a list")
 
     exported: list[ExportedMemory] = []
     for entry in memories_data:
         if not isinstance(entry, dict):
-            raise ValueError("each memory in a bundle must be a mapping")  # noqa: TRY004
+            raise ValueError("each memory in a bundle must be a mapping")
 
         frontmatter = _frontmatter_from_dict(entry.get("frontmatter") or {})
         provenance_data = entry.get("provenance") or {}

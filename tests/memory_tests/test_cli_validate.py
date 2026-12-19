@@ -17,11 +17,12 @@ from typing import ClassVar
 from unittest.mock import patch
 
 import memory.cli as memory_cli
+from memory.check_types import CheckResult
 from memory.commands.validate import (
     _exit_code_from_findings,
     _findings_to_rows,
 )
-from memory.validation import CHECK_REGISTRY, CheckResult
+from memory.validation import CHECK_REGISTRY
 from tests.memory_tests.fixtures import (
     MemoryTestCase,
     make_store,
