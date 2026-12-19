@@ -19,6 +19,7 @@ from mail.messages_cli.pipeline import (
     OutlookMessagesSearchProcessor,
     _outlook_msg_to_candidate,
 )
+from tests.fixtures import capture_stderr, capture_stdout
 
 
 def graph_message(mid: str = "m1", **overrides) -> dict:
@@ -184,6 +185,53 @@ class TestHasAttachmentProviderAsymmetry(unittest.TestCase):
 
         self.assertEqual(payload["id"], "g1")
         self.assertIn("unread", payload)
+
+
+class TestOutlookSearchFailurePaths(unittest.TestCase):
+    """Client failures become error envelopes; producers print them, not results."""
+
+    def _failed_envelope(self):
+        client = MagicMock()
+        client.search_inbox_message_dicts.side_effect = RuntimeError("graph 503")
+        request = MessagesSearchRequest(query="receipt")
+        return OutlookMessagesSearchProcessor(client).process(request)
+
+    def test_outlook_processor_client_failure_becomes_error_envelope(self):
+        envelope = self._failed_envelope()
+
+        self.assertEqual(envelope.status, "error")
+        self.assertEqual(envelope.diagnostics, {"message": "graph 503"})
+        self.assertIsNone(envelope.payload)
+
+    def test_search_producer_error_envelope_prints_message_to_stderr_only(self):
+        envelope = self._failed_envelope()
+
+        with capture_stderr() as err, capture_stdout() as out:
+            MessagesSearchProducer(output_json=False).produce(envelope)
+
+        self.assertEqual(err.getvalue(), "Error: graph 503\n")
+        self.assertEqual(out.getvalue(), "")
+
+    def test_search_producer_error_envelope_emits_no_json(self):
+        envelope = self._failed_envelope()
+
+        with capture_stderr() as err, capture_stdout() as out:
+            MessagesSearchProducer(output_json=True).produce(envelope)
+
+        self.assertEqual(out.getvalue(), "")
+        self.assertEqual(err.getvalue(), "Error: graph 503\n")
+
+    def test_produce_success_empty_candidates_json_is_empty_list(self):
+        with capture_stdout() as out:
+            MessagesSearchProducer(output_json=True)._produce_success(MessagesSearchResult(), None)
+
+        self.assertEqual(json.loads(out.getvalue()), [])
+
+    def test_produce_success_empty_candidates_text_prints_nothing(self):
+        with capture_stdout() as out:
+            MessagesSearchProducer(output_json=False)._produce_success(MessagesSearchResult(), None)
+
+        self.assertEqual(out.getvalue(), "")
 
 
 if __name__ == "__main__":
