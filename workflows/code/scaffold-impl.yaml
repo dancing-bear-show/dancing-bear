@@ -90,7 +90,7 @@ trigger:
     run_id: ""            # injected by the engine; if blank, workspace_dir collapses all runs
                           # into "{work_dir}/scaffold-impl-" -- always supply or rely on injection
     # Consumed by the decompose fragment (dc-*); fragments share this namespace.
-    decompose_base: "main"             # git ref the branch is measured against
+    decompose_base: "origin/main"      # fallback ref when branch.json has no baseline_head
     decompose_source_threshold: "500"  # lines: src/ files created or grown past this are split
     decompose_test_threshold: "700"    # lines: tests/ files created or grown past this are split
   param_rules:
@@ -1105,13 +1105,17 @@ stages:
     description: |
       Lint and type-check the files dc-decompose touched. Reads files_touched
       from {workspace}/validation/decompose-files.json, keeps existing .py paths
-      (deleted originals are skipped), runs the same lint (qlty check) and
-      per-file type check (mypy, as `make typecheck` does) used by run-tests,
+      (deleted originals are skipped), runs the same lint (qlty check, twice:
+      qlty caps findings per run nondeterministically, so one clean run proves
+      nothing and the two outputs are kept together) and per-file type check (mypy, as `make typecheck` does) used by run-tests,
       installing mypy first via `make dev-deps` (a missing mypy is recorded as
       typecheck.reason, not as a type error), and writes
       {workspace}/validation/decompose-verify.json. An empty files_touched
-      writes a skipped result and passes. A failing tool fails this stage;
-      there is no auto-fix here, human-gate reports it. Run from the repo root
+      writes a skipped result and passes. Paths in files_touched that are not
+      existing .py files are recorded as not_checked and printed. A failing
+      tool fails this stage, and since it is required the run halts here,
+      before human-gate: there is no auto-fix, so fix the files named in
+      decompose-verify.json and resume. Run from the repo root
       (strip the common 8-space indent from the body):
 
         python3 -I -S - "{workspace}" <<'PYEOF'
@@ -1159,11 +1163,17 @@ stages:
             result = run(["./bin/py", "-m", "mypy", "--ignore-missing-imports"] + files)
             return dict(passed=result["exit_code"] == 0, **result)
 
+        def lint_check():
+            qlty = os.path.expanduser("~/.qlty/bin/qlty")
+            passes = [run([qlty, "check"] + files) for _ in range(2)]
+            return dict(passed=all(r["exit_code"] == 0 for r in passes),
+                        exit_codes=[r["exit_code"] for r in passes],
+                        output="\n--- qlty run 2 ---\n".join(r["output"] for r in passes)[-20000:])
+
         if files:
-            lint = run([os.path.expanduser("~/.qlty/bin/qlty"), "check"] + files)
             results = dict(
                 skipped=False, checked=files, not_checked=skipped,
-                lint=dict(passed=lint["exit_code"] == 0, **lint),
+                lint=lint_check(),
                 typecheck=mypy_check(),
             )
             failed = [n + (" (" + results[n]["reason"] + ")" if results[n].get("reason") else "")
@@ -1174,6 +1184,8 @@ stages:
 
         with open(os.path.join(workspace, "validation", "decompose-verify.json"), "w", encoding="utf-8") as fh:
             json.dump(results, fh, indent=2)
+        if skipped:
+            print("Not checked (deleted or not .py): " + ", ".join(skipped))
         if failed:
             print("DECOMPOSE VERIFY FAILED: " + ", ".join(failed))
             sys.exit(1)
@@ -1215,8 +1227,10 @@ stages:
          dc-decompose are not in scaffold-spec.json; read
          validation/decompose-notes.md for them and for any file left oversized,
          and report validation/decompose-verify.json (lint and typecheck of the
-         files dc-decompose touched: per-tool pass/fail, checked paths, or
-         "skipped").
+         files dc-decompose touched: per-tool pass/fail, the checked paths,
+         every not_checked path with why -- deleted or not .py -- or
+         "skipped"). A failed verify-decompose halts the run before this
+         gate, so reaching it means both tools passed.
 
       Format as a concise markdown report. Do not open a PR -- wait for
       human approval before proceeding.

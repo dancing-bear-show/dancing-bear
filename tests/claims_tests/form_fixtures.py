@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from tests.claims_tests.fixtures import ClaimsEnv
-from tests.forms_tests.fixtures import PAGE_H, PAGE_W, _add, _caption, make_attachment
+from tests.forms_tests.fixtures_build import make_attachment
+from tests.forms_tests.fixtures_pdf import PAGE_H, PAGE_W, _add, _caption
 
 FORM_ID = "example-claim"
 TEMPLATE_NAME = "blank_example_claim.pdf"

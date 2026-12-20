@@ -10,7 +10,7 @@
 #
 # Caller must set trigger.params (fragments share the caller's param namespace;
 # include.params is NOT substituted, so every caller declares all three):
-#   decompose_base              — fallback git ref the branch is measured against, e.g. "main";
+#   decompose_base              — fallback git ref the branch is measured against, e.g. "origin/main";
 #                                 used only when {workspace}/outputs/branch.json has no baseline_head
 #   decompose_source_threshold  — line limit for files under src/, e.g. "500"
 #   decompose_test_threshold    — line limit for files under tests/, e.g. "700"
