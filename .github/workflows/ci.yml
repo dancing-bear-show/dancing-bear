@@ -108,7 +108,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # jq is what the .claude/hooks shell suites parse their payloads with, and
-      # tests/infra/test_guard_hooks.py now FAILS rather than skips when it is absent
+      # tests/infra/test_guard_hooks_suites.py now FAILS rather than skips when it is absent
       # (a skip reports green while exercising none of the guards). ubuntu-26.04
       # currently ships jq preinstalled, so this is belt-and-braces -- but an implicit
       # dependency on a runner image is exactly the kind of thing that disappears in a
