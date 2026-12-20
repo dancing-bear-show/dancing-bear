@@ -1,0 +1,193 @@
+"""Tests for whatsapp.timewindow and the Apple-epoch converters in whatsapp.search.
+
+Every parse rule is probed both ways: the accepted form yields the window, and
+its look-alike is rejected with a UsageError (exit code 2) rather than being
+read as "no filter".
+"""
+
+from __future__ import annotations
+
+import unittest
+from datetime import UTC, datetime, timedelta, timezone
+
+from core.cli_errors import ExitCode, UsageError
+from tests.whatsapp_tests.fixtures import apple_ts
+from whatsapp.search import apple_from_datetime, datetime_from_apple
+from whatsapp.timewindow import TimeWindow, parse_time_window
+
+NOW = datetime(2024, 1, 10, 12, 0, 0, tzinfo=UTC)
+
+
+class TestParseTimeWindowAccepted(unittest.TestCase):
+    def test_open_window_has_no_bounds(self):
+        window = parse_time_window(None, None, now=NOW)
+        self.assertIsInstance(window, TimeWindow)
+        self.assertIsNone(window.start)
+        self.assertIsNone(window.end)
+        self.assertEqual(window.since_iso, "")
+        self.assertEqual(window.until_iso, "")
+
+    def test_date_only_since_is_start_of_day_utc(self):
+        window = parse_time_window("2024-01-01", None, now=NOW)
+        self.assertEqual(window.start, apple_ts(2024, 1, 1))
+        self.assertIsNone(window.end)
+        self.assertTrue(window.since_iso.startswith("2024-01-01T00:00:00"))
+
+    def test_date_only_until_is_end_of_day_exclusive(self):
+        """until=2024-01-31 includes all of Jan 31: the bound is Feb 1 00:00 UTC."""
+        window = parse_time_window("2024-01-01", "2024-01-31", now=NOW)
+        self.assertEqual(window.end, apple_ts(2024, 2, 1))
+        self.assertNotEqual(window.end, apple_ts(2024, 1, 31))
+
+    def test_datetime_until_is_exclusive_bound_as_given(self):
+        window = parse_time_window("2024-01-01", "2024-01-31T12:30:00Z", now=NOW)
+        self.assertEqual(window.end, apple_ts(2024, 1, 31, 12, 30))
+
+    def test_relative_since_uses_injected_now(self):
+        window = parse_time_window("7d", None, now=NOW)
+        self.assertEqual(window.start, apple_ts(2024, 1, 3, 12, 0))
+
+    def test_relative_hours_and_weeks(self):
+        self.assertEqual(parse_time_window("6h", None, now=NOW).start, apple_ts(2024, 1, 10, 6, 0))
+        self.assertEqual(parse_time_window("1w", None, now=NOW).start, apple_ts(2024, 1, 3, 12, 0))
+
+    def test_relative_until_is_now_minus_window(self):
+        window = parse_time_window("30d", "1d", now=NOW)
+        self.assertEqual(window.start, apple_ts(2023, 12, 11, 12, 0))
+        self.assertEqual(window.end, apple_ts(2024, 1, 9, 12, 0))
+
+    def test_naive_datetime_treated_as_utc(self):
+        naive = parse_time_window("2024-01-01T08:00:00", None, now=NOW)
+        explicit = parse_time_window("2024-01-01T08:00:00Z", None, now=NOW)
+        self.assertEqual(naive.start, explicit.start)
+        self.assertEqual(naive.start, apple_ts(2024, 1, 1, 8, 0))
+
+    def test_offset_datetime_converted_to_utc(self):
+        window = parse_time_window("2024-01-01T08:00:00+02:00", None, now=NOW)
+        self.assertEqual(window.start, apple_ts(2024, 1, 1, 6, 0))
+
+    def test_require_since_satisfied(self):
+        window = parse_time_window("2024-01-01", None, now=NOW, require_since=True)
+        self.assertEqual(window.start, apple_ts(2024, 1, 1))
+
+
+class TestParseTimeWindowRejected(unittest.TestCase):
+    def assertUsageError(self, since, until, **kwargs):
+        with self.assertRaises(UsageError) as ctx:
+            parse_time_window(since, until, now=NOW, **kwargs)
+        self.assertEqual(ctx.exception.code, ExitCode.USAGE)
+        self.assertEqual(int(ctx.exception.code), 2)
+        return ctx.exception
+
+    def test_garbage_since(self):
+        self.assertUsageError("not-a-date", None)
+
+    def test_garbage_until(self):
+        self.assertUsageError("2024-01-01", "tomorrowish")
+
+    def test_bare_integer_rejected(self):
+        self.assertUsageError("5", None)
+
+    def test_eight_digit_basic_iso_rejected_as_ambiguous(self):
+        """20240101 would parse via fromisoformat on 3.11; the all-digit rule wins."""
+        self.assertUsageError("20240101", None)
+
+    def test_eight_digit_until_rejected(self):
+        self.assertUsageError("2024-01-01", "20240131")
+
+    def test_minutes_unit_rejected(self):
+        """3m could mean three months; core.date_utils would read it as minutes."""
+        self.assertUsageError("3m", None)
+
+    def test_seconds_unit_rejected(self):
+        self.assertUsageError("30s", None)
+
+    def test_inverted_range_rejected(self):
+        self.assertUsageError("2024-02-01", "2024-01-01")
+
+    def test_empty_range_rejected(self):
+        self.assertUsageError("2024-01-01T00:00:00Z", "2024-01-01T00:00:00Z")
+
+    def test_date_only_until_equal_to_since_day_is_a_valid_day(self):
+        """Counterpart of the empty-range case: same date-only day spans 24h."""
+        window = parse_time_window("2024-01-01", "2024-01-01", now=NOW)
+        self.assertEqual(window.end - window.start, 86400.0)
+
+    def test_require_since_without_since(self):
+        self.assertUsageError(None, None, require_since=True)
+
+    def test_require_since_blank_since(self):
+        self.assertUsageError("   ", None, require_since=True)
+
+    def test_without_require_since_none_is_fine(self):
+        self.assertIsNone(parse_time_window(None, "2024-01-31", now=NOW).start)
+
+
+class TestTimeWindowSql(unittest.TestCase):
+    def test_open_window_has_no_conditions(self):
+        self.assertEqual(
+            parse_time_window(None, None, now=NOW).sql_conditions("m.ZMESSAGEDATE"), ([], [])
+        )
+
+    def test_start_inclusive_end_exclusive(self):
+        window = parse_time_window("2024-01-01", "2024-01-31T00:00:00Z", now=NOW)
+        conditions, params = window.sql_conditions("m.ZMESSAGEDATE")
+        self.assertEqual(params, [apple_ts(2024, 1, 1), apple_ts(2024, 1, 31)])
+        self.assertEqual(len(conditions), 2)
+        self.assertIn("m.ZMESSAGEDATE >= ?", conditions[0])
+        self.assertIn("m.ZMESSAGEDATE < ?", conditions[1])
+
+    def test_only_since_gives_one_condition(self):
+        conditions, params = parse_time_window("2024-01-01", None, now=NOW).sql_conditions("c")
+        self.assertEqual(len(conditions), 1)
+        self.assertEqual(params, [apple_ts(2024, 1, 1)])
+
+    def test_only_until_gives_one_condition(self):
+        conditions, params = parse_time_window(None, "2024-01-31", now=NOW).sql_conditions("c")
+        self.assertEqual(len(conditions), 1)
+        self.assertIn("<", conditions[0])
+        self.assertEqual(params, [apple_ts(2024, 2, 1)])
+
+
+class TestTimeWindowLabel(unittest.TestCase):
+    def test_open_window_label(self):
+        self.assertEqual(parse_time_window(None, None, now=NOW).label(), "all_all")
+
+    def test_bounded_label_is_yyyymmdd_pair(self):
+        window = parse_time_window("2024-01-01", "2024-02-01T00:00:00Z", now=NOW)
+        self.assertEqual(window.label(), "20240101_20240201")
+
+    def test_half_open_label_uses_all(self):
+        self.assertEqual(parse_time_window("2024-01-01", None, now=NOW).label(), "20240101_all")
+        self.assertEqual(
+            parse_time_window(None, "2024-02-01T00:00:00Z", now=NOW).label(), "all_20240201"
+        )
+
+
+class TestAppleEpochConverters(unittest.TestCase):
+    def test_known_instant(self):
+        dt = datetime(2001, 1, 1, tzinfo=UTC)
+        self.assertEqual(apple_from_datetime(dt), 0.0)
+        self.assertEqual(datetime_from_apple(0.0), dt)
+
+    def test_round_trip(self):
+        dt = datetime(2024, 3, 5, 14, 30, 15, tzinfo=UTC)
+        self.assertEqual(datetime_from_apple(apple_from_datetime(dt)), dt)
+
+    def test_result_is_utc_aware(self):
+        converted = datetime_from_apple(apple_ts(2024, 1, 1))
+        self.assertEqual(converted.utcoffset(), timedelta(0))
+
+    def test_non_utc_input_converted(self):
+        plus_two = datetime(2024, 1, 1, 2, 0, tzinfo=timezone(timedelta(hours=2)))
+        self.assertEqual(apple_from_datetime(plus_two), apple_ts(2024, 1, 1, 0, 0))
+
+    def test_agrees_with_fixture_helper(self):
+        self.assertEqual(
+            apple_from_datetime(datetime(2024, 1, 31, 7, 45, tzinfo=UTC)),
+            apple_ts(2024, 1, 31, 7, 45),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

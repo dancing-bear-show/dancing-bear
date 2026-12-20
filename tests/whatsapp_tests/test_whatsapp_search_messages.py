@@ -1,10 +1,11 @@
-"""Tests for whatsapp.search.search_messages and _connect_ro.
+"""Tests for whatsapp.search.search_messages, open_readonly and resolve_db_path.
 
-Covers lines 60-61 (db path expansion) and 119-140 (search_messages body):
+Covers:
 - db path expansion via os.path.expanduser
 - NotFoundError when ChatStorage db does not exist
 - SQL execution returning correct MessageRow values
 - None-coalescing for ts, partner, from_me, text columns
+- open_readonly: read-only URI mode and connection closed after the block
 """
 
 from __future__ import annotations
@@ -16,50 +17,9 @@ from unittest.mock import patch
 
 from core.cli_errors import NotFoundError
 from tests.fixtures import TempDirMixin
+from tests.whatsapp_tests.fixtures import create_chat_db, insert_message, insert_session
 from whatsapp import search
 from whatsapp.search import MessageQuery, MessageRow, search_messages
-
-# ---------------------------------------------------------------------------
-# SQLite helpers
-# ---------------------------------------------------------------------------
-
-
-def _create_db(path: str) -> None:
-    """Create a minimal ZWAMESSAGE/ZWACHATSESSION db at path."""
-    conn = sqlite3.connect(path)
-    conn.executescript("""
-        CREATE TABLE ZWACHATSESSION (
-            Z_PK INTEGER PRIMARY KEY,
-            ZPARTNERNAME TEXT
-        );
-        CREATE TABLE ZWAMESSAGE (
-            Z_PK INTEGER PRIMARY KEY,
-            ZCHATSESSION INTEGER,
-            ZTEXT TEXT,
-            ZISFROMME INTEGER,
-            ZMESSAGEDATE REAL
-        );
-    """)
-    conn.commit()
-    conn.close()
-
-
-def _insert_session(conn: sqlite3.Connection, pk: int, name: str | None) -> None:
-    conn.execute("INSERT INTO ZWACHATSESSION (Z_PK, ZPARTNERNAME) VALUES (?, ?)", (pk, name))
-
-
-def _insert_message(
-    conn: sqlite3.Connection,
-    pk: int,
-    session_pk: int,
-    text: str | None,
-    from_me: int | None,
-    date: float,
-) -> None:
-    conn.execute(
-        "INSERT INTO ZWAMESSAGE (Z_PK, ZCHATSESSION, ZTEXT, ZISFROMME, ZMESSAGEDATE) VALUES (?,?,?,?,?)",
-        (pk, session_pk, text, from_me, date),
-    )
 
 
 class TestSearchMessagesNotFound(unittest.TestCase):
@@ -94,6 +54,106 @@ class TestSearchMessagesNotFound(unittest.TestCase):
         self.assertIn(os.path.expanduser("~"), message)
 
 
+class TestResolveDbPath(TempDirMixin, unittest.TestCase):
+    """resolve_db_path: expanduser + exists, shared by search and the new commands."""
+
+    def test_existing_path_returned(self):
+        db = os.path.join(self.tmpdir, "ChatStorage.sqlite")
+        create_chat_db(db)
+        self.assertEqual(search.resolve_db_path(db), db)
+
+    def test_missing_path_message_unchanged(self):
+        missing = os.path.join(self.tmpdir, "absent.sqlite")
+        with self.assertRaises(NotFoundError) as ctx:
+            search.resolve_db_path(missing)
+        self.assertIn(f"WhatsApp ChatStorage not found: {missing}", str(ctx.exception))
+
+    def test_none_uses_default_db_path(self):
+        db = os.path.join(self.tmpdir, "ChatStorage.sqlite")
+        create_chat_db(db)
+        with patch.object(search, "default_db_path", return_value=db) as default:
+            self.assertEqual(search.resolve_db_path(None), db)
+        self.assertEqual(default.call_count, 1)
+
+    def test_tilde_expanded(self):
+        with self.assertRaises(NotFoundError) as ctx:
+            search.resolve_db_path("~/nonexistent-whatsapp-test/ChatStorage.sqlite")
+        self.assertNotIn("~", str(ctx.exception))
+
+
+class TestOpenReadonly(TempDirMixin, unittest.TestCase):
+    """open_readonly yields a read-only connection and always closes it."""
+
+    def _db(self) -> str:
+        db = os.path.join(self.tmpdir, "ChatStorage.sqlite")
+        create_chat_db(db)
+        return db
+
+    def test_reads_work(self):
+        db = self._db()
+        with search.open_readonly(db) as conn:
+            count = conn.execute("SELECT COUNT(*) FROM ZWAMESSAGE").fetchone()[0]
+        self.assertEqual(count, 0)
+
+    def test_write_is_rejected(self):
+        """Fails if the mode=ro URI is dropped from the opener."""
+        db = self._db()
+        with search.open_readonly(db) as conn:
+            with self.assertRaises(sqlite3.OperationalError):
+                conn.execute("INSERT INTO ZWACHATSESSION (Z_PK, ZPARTNERNAME) VALUES (1, 'x')")
+            with self.assertRaises(sqlite3.OperationalError):
+                conn.execute("CREATE TABLE extra (a INTEGER)")
+
+    def test_connection_closed_after_block(self):
+        db = self._db()
+        with search.open_readonly(db) as conn:
+            conn.execute("SELECT 1")
+        with self.assertRaises(sqlite3.ProgrammingError):
+            conn.execute("SELECT 1")
+
+    def test_connection_closed_when_block_raises(self):
+        db = self._db()
+        holder: list[sqlite3.Connection] = []
+        with self.assertRaises(RuntimeError):
+            with search.open_readonly(db) as conn:
+                holder.append(conn)
+                raise RuntimeError("boom")
+        with self.assertRaises(sqlite3.ProgrammingError):
+            holder[0].execute("SELECT 1")
+
+    def test_missing_file_raises_operational_error(self):
+        missing = os.path.join(self.tmpdir, "absent.sqlite")
+        with self.assertRaises(sqlite3.OperationalError):
+            with search.open_readonly(missing):
+                pass
+        self.assertFalse(os.path.exists(missing))
+
+    def test_search_messages_closes_its_connection(self):
+        db = self._db()
+        closed: list[sqlite3.Connection] = []
+        real_open = search.open_readonly
+
+        def spy_open(path: str):
+            cm = real_open(path)
+
+            class _Spy:
+                def __enter__(self_inner):
+                    conn = cm.__enter__()
+                    closed.append(conn)
+                    return conn
+
+                def __exit__(self_inner, *exc):
+                    return cm.__exit__(*exc)
+
+            return _Spy()
+
+        with patch.object(search, "open_readonly", side_effect=spy_open) as opener:
+            search_messages(db_path=db, query=MessageQuery(limit=1))
+        self.assertEqual(opener.call_count, 1)
+        with self.assertRaises(sqlite3.ProgrammingError):
+            closed[0].execute("SELECT 1")
+
+
 class TestSearchMessagesReturnsRows(TempDirMixin, unittest.TestCase):
     """search_messages executes SQL and returns correctly typed MessageRow objects."""
 
@@ -103,10 +163,10 @@ class TestSearchMessagesReturnsRows(TempDirMixin, unittest.TestCase):
     def test_happy_path_returns_message_rows(self):
         """A single row in the db is returned as a MessageRow."""
         db = self._db_path()
-        _create_db(db)
+        create_chat_db(db)
         conn = sqlite3.connect(db)
-        _insert_session(conn, 1, "Alice")
-        _insert_message(conn, 1, 1, "Hello there", 1, 1000.0)
+        insert_session(conn, 1, "Alice")
+        insert_message(conn, 1, 1, "Hello there", 1, 1000.0)
         conn.commit()
         conn.close()
 
@@ -123,7 +183,7 @@ class TestSearchMessagesReturnsRows(TempDirMixin, unittest.TestCase):
     def test_returns_empty_list_when_no_messages(self):
         """Empty db yields empty list."""
         db = self._db_path()
-        _create_db(db)
+        create_chat_db(db)
 
         rows = search_messages(db_path=db, query=MessageQuery(limit=10))
 
@@ -132,10 +192,10 @@ class TestSearchMessagesReturnsRows(TempDirMixin, unittest.TestCase):
     def test_none_coalescing_for_partner(self):
         """None ZPARTNERNAME is coalesced to empty string."""
         db = self._db_path()
-        _create_db(db)
+        create_chat_db(db)
         conn = sqlite3.connect(db)
-        _insert_session(conn, 1, None)
-        _insert_message(conn, 1, 1, "text", 0, 1000.0)
+        insert_session(conn, 1, None)
+        insert_message(conn, 1, 1, "text", 0, 1000.0)
         conn.commit()
         conn.close()
 
@@ -147,10 +207,10 @@ class TestSearchMessagesReturnsRows(TempDirMixin, unittest.TestCase):
     def test_none_coalescing_for_text_is_excluded_by_where(self):
         """None ZTEXT rows are excluded by WHERE ZTEXT IS NOT NULL."""
         db = self._db_path()
-        _create_db(db)
+        create_chat_db(db)
         conn = sqlite3.connect(db)
-        _insert_session(conn, 1, "Bob")
-        _insert_message(conn, 1, 1, None, 0, 1000.0)
+        insert_session(conn, 1, "Bob")
+        insert_message(conn, 1, 1, None, 0, 1000.0)
         conn.commit()
         conn.close()
 
@@ -161,10 +221,10 @@ class TestSearchMessagesReturnsRows(TempDirMixin, unittest.TestCase):
     def test_none_coalescing_for_from_me(self):
         """None ZISFROMME is coalesced to int 0."""
         db = self._db_path()
-        _create_db(db)
+        create_chat_db(db)
         conn = sqlite3.connect(db)
-        _insert_session(conn, 1, "Carol")
-        _insert_message(conn, 1, 1, "hi", None, 1000.0)
+        insert_session(conn, 1, "Carol")
+        insert_message(conn, 1, 1, "hi", None, 1000.0)
         conn.commit()
         conn.close()
 
@@ -176,11 +236,11 @@ class TestSearchMessagesReturnsRows(TempDirMixin, unittest.TestCase):
     def test_limit_is_respected(self):
         """limit parameter caps the number of rows returned."""
         db = self._db_path()
-        _create_db(db)
+        create_chat_db(db)
         conn = sqlite3.connect(db)
-        _insert_session(conn, 1, "Alice")
+        insert_session(conn, 1, "Alice")
         for i in range(5):
-            _insert_message(conn, i + 1, 1, f"msg {i}", 0, float(i + 1))
+            insert_message(conn, i + 1, 1, f"msg {i}", 0, float(i + 1))
         conn.commit()
         conn.close()
 
@@ -191,11 +251,11 @@ class TestSearchMessagesReturnsRows(TempDirMixin, unittest.TestCase):
     def test_contains_filter_applied(self):
         """contains filter narrows results to matching messages."""
         db = self._db_path()
-        _create_db(db)
+        create_chat_db(db)
         conn = sqlite3.connect(db)
-        _insert_session(conn, 1, "Dave")
-        _insert_message(conn, 1, 1, "hello world", 0, 1000.0)
-        _insert_message(conn, 2, 1, "goodbye", 0, 2000.0)
+        insert_session(conn, 1, "Dave")
+        insert_message(conn, 1, 1, "hello world", 0, 1000.0)
+        insert_message(conn, 2, 1, "goodbye", 0, 2000.0)
         conn.commit()
         conn.close()
 
@@ -207,11 +267,11 @@ class TestSearchMessagesReturnsRows(TempDirMixin, unittest.TestCase):
     def test_from_me_filter_true(self):
         """from_me=True returns only outgoing messages."""
         db = self._db_path()
-        _create_db(db)
+        create_chat_db(db)
         conn = sqlite3.connect(db)
-        _insert_session(conn, 1, "Eve")
-        _insert_message(conn, 1, 1, "outgoing", 1, 1000.0)
-        _insert_message(conn, 2, 1, "incoming", 0, 2000.0)
+        insert_session(conn, 1, "Eve")
+        insert_message(conn, 1, 1, "outgoing", 1, 1000.0)
+        insert_message(conn, 2, 1, "incoming", 0, 2000.0)
         conn.commit()
         conn.close()
 
@@ -224,11 +284,11 @@ class TestSearchMessagesReturnsRows(TempDirMixin, unittest.TestCase):
     def test_from_me_filter_false(self):
         """from_me=False returns only incoming messages."""
         db = self._db_path()
-        _create_db(db)
+        create_chat_db(db)
         conn = sqlite3.connect(db)
-        _insert_session(conn, 1, "Frank")
-        _insert_message(conn, 1, 1, "outgoing", 1, 1000.0)
-        _insert_message(conn, 2, 1, "incoming", 0, 2000.0)
+        insert_session(conn, 1, "Frank")
+        insert_message(conn, 1, 1, "outgoing", 1, 1000.0)
+        insert_message(conn, 2, 1, "incoming", 0, 2000.0)
         conn.commit()
         conn.close()
 
@@ -241,10 +301,10 @@ class TestSearchMessagesReturnsRows(TempDirMixin, unittest.TestCase):
     def test_default_query_used_when_none(self):
         """Passing query=None falls back to MessageQuery() defaults."""
         db = self._db_path()
-        _create_db(db)
+        create_chat_db(db)
         conn = sqlite3.connect(db)
-        _insert_session(conn, 1, "Alice")
-        _insert_message(conn, 1, 1, "test msg", 0, 1000.0)
+        insert_session(conn, 1, "Alice")
+        insert_message(conn, 1, 1, "test msg", 0, 1000.0)
         conn.commit()
         conn.close()
 
@@ -255,12 +315,12 @@ class TestSearchMessagesReturnsRows(TempDirMixin, unittest.TestCase):
     def test_multiple_messages_returned_in_order(self):
         """Multiple messages are returned ordered by ZMESSAGEDATE DESC."""
         db = self._db_path()
-        _create_db(db)
+        create_chat_db(db)
         conn = sqlite3.connect(db)
-        _insert_session(conn, 1, "Group")
-        _insert_message(conn, 1, 1, "first", 0, 1000.0)
-        _insert_message(conn, 2, 1, "second", 0, 2000.0)
-        _insert_message(conn, 3, 1, "third", 0, 3000.0)
+        insert_session(conn, 1, "Group")
+        insert_message(conn, 1, 1, "first", 0, 1000.0)
+        insert_message(conn, 2, 1, "second", 0, 2000.0)
+        insert_message(conn, 3, 1, "third", 0, 3000.0)
         conn.commit()
         conn.close()
 
@@ -270,6 +330,32 @@ class TestSearchMessagesReturnsRows(TempDirMixin, unittest.TestCase):
         # DESC order: third, second, first
         self.assertEqual(rows[0].text, "third")
         self.assertEqual(rows[2].text, "first")
+
+
+class TestFixtureGuards(TempDirMixin, unittest.TestCase):
+    """The shared fixtures fail fast on a dangling reference (fake-silent-miss)."""
+
+    def test_insert_message_unknown_session_raises(self):
+        db = os.path.join(self.tmpdir, "ChatStorage.sqlite")
+        create_chat_db(db)
+        conn = sqlite3.connect(db)
+        try:
+            with self.assertRaises(ValueError):
+                insert_message(conn, 1, 99, "orphan", 0, 1.0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM ZWAMESSAGE").fetchone()[0], 0)
+        finally:
+            conn.close()
+
+    def test_insert_message_known_session_inserts(self):
+        db = os.path.join(self.tmpdir, "ChatStorage.sqlite")
+        create_chat_db(db)
+        conn = sqlite3.connect(db)
+        try:
+            insert_session(conn, 1, "Alice Example")
+            insert_message(conn, 1, 1, "hi", 0, 1.0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM ZWAMESSAGE").fetchone()[0], 1)
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":

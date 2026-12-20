@@ -46,7 +46,7 @@ CLI help:
 | Schedule | `./bin/schedule` | Plan and apply calendar events from YAML/CSV |
 | Resume | `./bin/assistant resume` | Extract, align, and render resumes |
 | Phone | `./bin/phone` | iOS home screen layout tooling |
-| WhatsApp | `./bin/whatsapp` | Local-only ChatStorage search |
+| WhatsApp | `./bin/whatsapp` | Local-only ChatStorage search, threads, export, attachments, summarize |
 | WiFi | `./bin/wifi` | Diagnostics |
 | Apple Music | `./bin/apple-music-assistant` | Playlist management |
 | Desk | `./bin/desk` | macOS filesystem tidying |
@@ -297,6 +297,10 @@ bcsphone = 00008150-000578D421D8401C
 ```bash
 ./bin/whatsapp search --contains school --limit 20
 ./bin/whatsapp search --contact "Teacher" --since-days 30
+./bin/whatsapp threads --limit 20
+./bin/whatsapp export --chat Family --since 7d --dry-run
+./bin/whatsapp attachments --chat Family --since 7d --extract-to DIR   # plan; add --apply to copy
+./bin/whatsapp summarize --chat Family --since 7d --no-llm
 ```
 
 ## WiFi
@@ -388,7 +392,7 @@ src/
   schedule/     plan/apply calendar schedules
   resume/       extract/summarize/render resumes
   phone/        iOS layout tooling
-  whatsapp/     local-only ChatStorage search
+  whatsapp/     local-only ChatStorage search, threads, export, attachments, summarize
   wifi/         diagnostics
   desk/         macOS filesystem tidying
   apple_music/  Apple Music API
@@ -406,7 +410,7 @@ src/
   forms/        AcroForm PDF fill toolkit (inspect, preflight, validate, build)
   claims/       insurance claims: receipts vs statements, caps, per-round claim forms
   workflow/     YAML DAG engine (28 subcommands; see docs/workflow-engine.md)
-  worker/       background job queue and daemon; qwen_patch job type (Ollama)
+  worker/       background job queue and daemon; qwen_patch and chat_summarize job types (Ollama)
   telemetry/    Claude Code session telemetry (cost, tokens, TUI)
   core/         shared helpers and CLI framework
 ```

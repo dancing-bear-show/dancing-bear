@@ -25,6 +25,7 @@ Completed Migrations
 - SafeProcessor/BaseProducer/RequestConsumer: all domains migrated (mail, calendars, desk, phone, schedule, wifi, whatsapp, maker); resume uses custom FilterPipeline
 - CI/CD: `.github/workflows/ci.yml` on push/PR (qlty + tests + coverage)
 - Pipeline migration complete; `PIPELINE_MIGRATION.md` removed
+- chat_summarize job type: local Ollama-backed WhatsApp chat summary handler (reference payload, content-free result) registered in `worker.handlers.REGISTRY`; enqueue via `./bin/whatsapp summarize`
 - qwen_patch job type: local Ollama-backed code-patch handler registered in `worker.handlers.REGISTRY`; enqueue via `./bin/qwen patch`
 
 Testing

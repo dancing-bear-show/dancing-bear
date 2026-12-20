@@ -7,6 +7,8 @@ Built-in handlers:
   ``cwd`` payload key to set working directory (defaults to repo root)
 - run_shell: run an allowlisted shell program; supports a ``script`` key to
   avoid quoting issues when embedding Python or multi-line scripts
+- chat_summarize: summarize one WhatsApp chat with local Ollama; the payload is a
+  database reference, never message text
 
 Allowlisted bin commands: mail-assistant, calendar-assistant, schedule-assistant,
 phone, assistant, whatsapp, worker. Domains without their own wrapper (resume,
@@ -460,3 +462,11 @@ REGISTRY["workflow_stage"] = handle_workflow_stage
 from worker.qwen.handler import handle_qwen_patch  # noqa: E402 - registered after REGISTRY exists
 
 REGISTRY["qwen_patch"] = handle_qwen_patch
+
+# chat_summarize: local Ollama-backed WhatsApp chat summary (src/worker/qwen/chat_summarize.py).
+from worker.qwen.chat_summarize import (  # noqa: E402 - registered after REGISTRY exists
+    CHAT_SUMMARIZE_JOB_TYPE,
+    handle_chat_summarize,
+)
+
+REGISTRY[CHAT_SUMMARIZE_JOB_TYPE] = handle_chat_summarize

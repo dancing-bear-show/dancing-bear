@@ -6,6 +6,7 @@ Each seam is the only place its side effect happens; tests patch them with
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -79,6 +80,27 @@ def _ollama_tags(host: str, timeout: float) -> dict[str, object]:
     """GET {host}/api/tags (installed models). Its own tiny seam so tests can
     patch it independently of the generate call."""
     return _ollama_get(f"{host}/api/tags", timeout)
+
+
+def ollama_available(
+    host: str | None = None, model: str | None = None, timeout: float = 3.0
+) -> bool:
+    """True when Ollama answers GET {host}/api/tags and, if model is given, lists it.
+
+    host defaults to ollama_host(). Never raises: a connection failure, a
+    malformed body, a non-HTTP peer, or a tags body whose "models" is not a
+    list of objects all answer False, so callers can fall back cleanly.
+    """
+    try:
+        result = _ollama_tags(host or ollama_host(), timeout)
+    except (OSError, QwenTransientError, http.client.HTTPException):
+        return False
+    models = result.get("models")
+    if not isinstance(models, list) or not all(isinstance(entry, dict) for entry in models):
+        return False
+    if model is None:
+        return True
+    return any(entry.get("name") == model for entry in models)
 
 
 def _ollama_ps(host: str, timeout: float) -> dict[str, object]:

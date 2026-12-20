@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import re
+import shlex
 import unittest
+from unittest.mock import patch
 
 from tests.agentic_builder_contract import AgenticBuilderContractMixin
+from tests.fixtures import capture_stderr
 from whatsapp import agentic
 
 
@@ -59,6 +63,91 @@ class TestFlowMap(unittest.TestCase):
             self.assertIn("search", result.lower())
 
 
+NEW_COMMANDS = ("threads", "export", "attachments", "summarize")
+_INVOCATION = re.compile(r"\./bin/whatsapp\s+(.+)$")
+
+
+def _whatsapp_invocations(text: str) -> list[list[str]]:
+    """argv of every ``./bin/whatsapp <args>`` line in text (the flow-map/capsule form)."""
+    found = []
+    for line in text.splitlines():
+        match = _INVOCATION.search(line)
+        if match:
+            found.append(shlex.split(match.group(1)))
+    return found
+
+
+class TestFlowMapNewCommands(unittest.TestCase):
+    """The flow map advertises each registered command, and only those."""
+
+    def test_every_new_command_has_a_flow_line(self):
+        flows = agentic._flow_map()
+        for command in NEW_COMMANDS:
+            with self.subTest(command=command):
+                self.assertIn(f"./bin/whatsapp {command}", flows)
+
+    def test_search_flow_kept(self):
+        self.assertIn("./bin/whatsapp search", agentic._flow_map())
+
+    def test_flow_line_omitted_for_a_command_missing_from_the_parser(self):
+        """The _cli_path_exists guard: a flow for an unregistered command must not be emitted."""
+        real = agentic._cli_path_exists
+
+        def without_export(parser, path):
+            return False if path == ["export"] else real(parser, path)
+
+        with patch.object(agentic, "_cli_path_exists", side_effect=without_export):
+            flows = agentic._flow_map()
+        self.assertNotIn("./bin/whatsapp export", flows)
+        self.assertIn("./bin/whatsapp threads", flows)
+        self.assertIn("./bin/whatsapp search", flows)
+
+    def test_no_flows_when_parser_has_no_commands(self):
+        with patch.object(agentic, "_cli_path_exists", return_value=False):
+            self.assertEqual(agentic._flow_map(), "")
+
+
+class TestCapsuleExamplesParse(unittest.TestCase):
+    """Every advertised example must parse against the real parser (drift contract)."""
+
+    def setUp(self) -> None:
+        agentic._get_parser.cache_clear()
+        self.addCleanup(agentic._get_parser.cache_clear)
+        self.parser = agentic._get_parser()
+        self.assertIsNotNone(self.parser, "whatsapp CLI parser failed to load")
+
+    def _assert_all_parse(self, text: str) -> set[str]:
+        invocations = _whatsapp_invocations(text)
+        self.assertTrue(invocations, "no ./bin/whatsapp examples found")
+        commands = set()
+        for argv in invocations:
+            if argv and argv[0].startswith("-"):  # e.g. --help
+                continue
+            with self.subTest(argv=argv):
+                self.parser.parse_args(argv)  # SystemExit(2) on a bad flag fails the subTest
+                commands.add(argv[0])
+        return commands
+
+    def test_capsule_examples_parse_and_cover_new_commands(self):
+        commands = self._assert_all_parse(agentic.build_agentic_capsule())
+        self.assertTrue(set(NEW_COMMANDS) <= commands, commands)
+
+    def test_flow_map_examples_parse(self):
+        commands = self._assert_all_parse(agentic._flow_map())
+        self.assertTrue(set(NEW_COMMANDS) <= commands, commands)
+
+    def test_a_wrong_example_would_be_caught(self):
+        """Counterpart: the parser rejects an unknown flag, so the checks above have teeth."""
+        with capture_stderr(), self.assertRaises(SystemExit):
+            self.parser.parse_args(["export", "--chat", "x", "--no-such-flag"])
+
+    def test_capsule_does_not_advertise_apply_by_default(self):
+        """Safe by default: no example performs a write without an explicit opt-in."""
+        capsule = agentic.build_agentic_capsule()
+        self.assertNotIn("--apply", capsule)
+        self.assertNotIn("--overwrite", capsule)
+
+
 class TestWhatsappDomainMapContent(unittest.TestCase):
     """whatsapp-specific domain map content."""
 
@@ -66,6 +155,18 @@ class TestWhatsappDomainMapContent(unittest.TestCase):
         """Test mentions search module."""
         result = agentic.build_domain_map()
         self.assertIn("search", result.lower())
+
+    def test_lists_every_new_module(self):
+        result = agentic.build_domain_map()
+        for module in (
+            "threads.py",
+            "timewindow.py",
+            "export.py",
+            "attachments.py",
+            "summarize.py",
+        ):
+            with self.subTest(module=module):
+                self.assertIn(module, result)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.fileutil import safe_basename
+
 from .commands import _MSG_ID_REQUIRED
 
 
@@ -49,23 +51,6 @@ def _collect_attachment_parts(part: dict) -> list[AttachmentInfo]:
     for sub in part.get("parts") or []:
         results.extend(_collect_attachment_parts(sub))
     return results
-
-
-_FALLBACK_ATTACHMENT_NAME = "attachment"
-
-
-def _sanitize_filename(filename: str) -> str:
-    """Return a safe basename, stripping path separators to prevent path traversal.
-
-    Degenerate results ("", ".", "..") resolve to a directory rather than a file,
-    so they fall back to a fixed placeholder name.
-    """
-    import os
-
-    base = os.path.basename(filename.replace("\\", "/")).strip()
-    if base in ("", ".", ".."):
-        return _FALLBACK_ATTACHMENT_NAME
-    return base
 
 
 def run_messages_list_attachments(args) -> int:
@@ -184,7 +169,7 @@ def _resolve_attachment(
 
 def _resolve_output_path(chosen: AttachmentInfo, out_arg: str | None, out_dir_arg: str) -> Path:
     """Determine the output file path for a downloaded attachment."""
-    safe_name = _sanitize_filename(chosen.filename)
+    safe_name = safe_basename(chosen.filename)
     if out_arg:
         out_path = Path(out_arg)
         if out_path.is_dir():

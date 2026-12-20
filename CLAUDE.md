@@ -36,7 +36,7 @@ src/                      # all Python source packages (installable via package-
   schedule/               # plan/apply calendar schedules
   resume/                 # extract/summarize/render resumes
   phone/                  # iOS layout tooling
-  whatsapp/               # local-only ChatStorage search
+  whatsapp/               # local-only ChatStorage search, threads, export, attachments, summarize
   desk/                   # desktop/workspace tooling
   maker/                  # utility generators
   forms/                  # AcroForm PDF fill toolkit: inspect, preflight, validate, build from a form spec
