@@ -1,7 +1,16 @@
 name: ci
 on:
   push:
+    # The merge queue builds each candidate on a gh-readonly-queue/** branch and
+    # reports through merge_group below; a push run there would duplicate it.
+    branches-ignore:
+      - "gh-readonly-queue/**"
   pull_request:
+  # Merge queue: re-runs every job against main + the queued PRs ahead of it, so
+  # two PRs that pass alone but break together (e.g. one splits a module another
+  # still imports) are caught before either lands. Required for the ruleset's
+  # merge_queue rule; without this trigger a queued PR waits forever.
+  merge_group:
 
 # Every job pins its runner image rather than using ubuntu-latest, which moved
 # to 26.04 on 2026-10-19 without a commit here. Bump the pins deliberately, in
@@ -145,6 +154,9 @@ jobs:
           mkdir -p reports
           coverage lcov -o reports/lcov.info
       - name: Upload coverage to qlty
+        # Queue candidates are throwaway merge commits; coverage is recorded
+        # by the push run when the commit actually lands on main.
+        if: github.event_name != 'merge_group'
         uses: qltysh/qlty-action/coverage@main
         with:
           token: ${{ secrets.QLTY_COVERAGE_TOKEN }}
