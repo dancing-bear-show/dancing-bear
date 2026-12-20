@@ -207,7 +207,7 @@ trigger:
     run_qlty: "true"       # set "false" to skip qlty in verify (CI-only environments)
     test_cmd: "make test"  # consumed by the batch-fix-verify and simplify fragments
     # Consumed by the decompose fragment (dc-*); fragments share this namespace.
-    decompose_base: "main"             # git ref the branch is measured against
+    decompose_base: "origin/main"      # fallback ref when branch.json has no baseline_head
     decompose_source_threshold: "500"  # lines: src/ files created or grown past this are split
     decompose_test_threshold: "700"    # lines: tests/ files created or grown past this are split
     reference_repo: ""     # OPTIONAL absolute path of a sibling repo; read-only prior-art reference

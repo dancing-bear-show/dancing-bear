@@ -109,7 +109,7 @@ trigger:
     # workflow must never write to main.
     branch: "feat/calendar-plan-symmetry"
     # --- consumed by the decompose fragment (dc-*; fragments share this namespace) ---
-    decompose_base: "main"             # git ref the branch is measured against
+    decompose_base: "origin/main"      # fallback ref when branch.json has no baseline_head
     decompose_source_threshold: "500"  # lines: src/ files created or grown past this are split
     decompose_test_threshold: "700"    # lines: tests/ files created or grown past this are split
     pr_title: "feat(calendars): symmetric plan producer/consumer on shared pipeline base"
