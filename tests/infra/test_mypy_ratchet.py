@@ -245,7 +245,7 @@ class MypyOutputGuardTests(TestCase):
                 mr._run_mypy(["src"], cache_dir=Path("c"))
 
 
-class CacheIsolationTests(unittest.TestCase):
+class CacheIsolationTests(TestCase):
     """`changed` must never share an incremental cache with a full-scope run.
 
     A partial-scope cache reused by a repo-wide run mis-resolves import cycles
@@ -319,7 +319,7 @@ class CacheIsolationTests(unittest.TestCase):
         self.assertEqual(argv[argv.index("--cache-dir") + 1], "/x/cache")
 
 
-class WarnUnusedIgnoresTests(unittest.TestCase):
+class WarnUnusedIgnoresTests(TestCase):
     def test_pyproject_enables_warn_unused_ignores(self):
         """Stale `# type: ignore` must fail the gates; a revert is caught here."""
         import tomllib
