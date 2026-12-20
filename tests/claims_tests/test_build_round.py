@@ -29,7 +29,7 @@ from tests.claims_tests.form_fixtures import (
     receipt_entry,
     snapshot,
 )
-from tests.forms_tests.fixtures import text_values
+from tests.forms_tests.fixtures_read import text_values
 
 NOW = datetime(2026, 12, 20, 9, 30)
 CLAIM = "claim_2026_pat_sam.pdf"
