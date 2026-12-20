@@ -194,7 +194,7 @@ stages:
       is one line giving the filled and unknown counts. Do not write to any
       other path, and never write a path inside the checkout.
     agent:
-      role: doc-writer
+      role: fill-drafter
       tools: [Read, Write, Grep, Glob]
       access: read-write
     depends_on: [list-fields]

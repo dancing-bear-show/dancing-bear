@@ -799,6 +799,7 @@ Never use a bare `sleep` loop in a Bash tool call to wait for a condition.
 | `workflow-author` | Sonnet | Authoring and editing workflow YAML DAGs |
 | `thread-fixer` | Sonnet | One PR review thread per agent; fixes only what that thread asked, never resolves it |
 | `form-spec-author` | Sonnet | Drafts and revises forms specs from a blank template; writes spec YAML only |
+| `fill-drafter` | Sonnet | Drafts a forms fill file from provided sources for forms-prep-fill; Read/Write/Grep/Glob only, writes confined by `fill-drafter-guard.sh` |
 
 **Spawn teammates** for multi-file changes, test writing, code review, research. Use `isolation: "worktree"` for agents that write code (`code-writer`, `tester`, `ci-fixer`). Read-only agents (`reviewer`, `researcher`, `Explore`, `Plan`, `fact-checker`, validators) do not need isolation.
 
