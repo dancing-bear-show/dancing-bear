@@ -1,6 +1,6 @@
 """Shared Outlook test helpers — extracted from duplicate defs across:
 
-  tests/core_tests/test_core_outlook_calendar.py
+  tests/core_tests/test_core_outlook_calendar_*.py
   tests/core_tests/test_core_outlook_mail.py
   tests/core_tests/test_outlook_mail_folders.py
 
@@ -62,7 +62,7 @@ class FakeMailClient(OutlookMailMixin):
         h["ConsistencyLevel"] = "eventual"
         return h
 
-    def cfg_get_json(self, key, ttl=300):  # noqa: ARG002 - ttl unused in fake
+    def cfg_get_json(self, key, ttl=300):
         return self._cfg_cache.get(key)
 
     def cfg_put_json(self, key, data):

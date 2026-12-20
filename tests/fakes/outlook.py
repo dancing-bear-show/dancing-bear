@@ -3,8 +3,6 @@
 Provides configurable fake clients for Outlook API and calendar operations
 without requiring network access or credentials.
 """
-# ruff: noqa: ARG002
-# Unused parameters are intentional - these fakes must match the real interface signatures.
 
 from __future__ import annotations
 

@@ -30,10 +30,9 @@ import importlib.machinery
 import importlib.util
 import os
 import sys
-import types
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -41,7 +40,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "bin" / "pr-assistant"
 
 
-def _load_module() -> types.ModuleType:
+def _load_module() -> ModuleType:
     """Load ``bin/pr-assistant`` as a module, bypassing its .venv re-exec.
 
     Setting ``_DANCING_BEAR_VENV_EXEC`` to the current interpreter tells the

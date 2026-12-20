@@ -13,9 +13,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SCRIPT = REPO_ROOT / "bin" / "mypy_ratchet.py"
@@ -33,7 +32,7 @@ def _load_module():
 mr = _load_module()
 
 
-class ParseTotalTests(unittest.TestCase):
+class ParseTotalTests(TestCase):
     """The summary line is the only trustworthy error count in mypy's output."""
 
     def test_parses_plural_summary(self):
@@ -68,7 +67,7 @@ class ParseTotalTests(unittest.TestCase):
             mr._parse_total("")
 
 
-class ErrorsByFileTests(unittest.TestCase):
+class ErrorsByFileTests(TestCase):
     def test_counts_errors_and_excludes_notes(self):
         output = (
             "src/a.py:1: error: bad\n"
@@ -82,7 +81,7 @@ class ErrorsByFileTests(unittest.TestCase):
         self.assertEqual(mr._errors_by_file("src/a.py:3:17: error: x"), {"src/a.py": 1})
 
 
-class PackageGroupingTests(unittest.TestCase):
+class PackageGroupingTests(TestCase):
     def test_src_paths_group_by_package(self):
         self.assertEqual(mr._package_of("src/telemetry/cli.py"), "telemetry")
 
@@ -99,7 +98,7 @@ class PackageGroupingTests(unittest.TestCase):
         self.assertEqual(mr._packages(counts), {"core": 5, "wifi": 1})
 
 
-class IsCheckableTests(unittest.TestCase):
+class IsCheckableTests(TestCase):
     def test_rejects_non_python(self):
         self.assertFalse(mr._is_checkable("src/core/data.yaml"))
 
@@ -114,7 +113,7 @@ class IsCheckableTests(unittest.TestCase):
         self.assertTrue(mr._is_checkable("bin/mypy_ratchet.py"))
 
 
-class ChangedFilesTests(unittest.TestCase):
+class ChangedFilesTests(TestCase):
     """The diff must union committed and working-tree changes."""
 
     def test_unresolvable_base_is_a_hard_error(self):
@@ -166,7 +165,7 @@ class ChangedFilesTests(unittest.TestCase):
         self.assertEqual(files, [])
 
 
-class BaselineTests(unittest.TestCase):
+class BaselineTests(TestCase):
     def test_committed_baseline_is_valid_and_self_consistent(self):
         """The shipped baseline must parse and its packages must sum to total."""
         with mr.BASELINE_PATH.open(encoding="utf-8") as handle:
@@ -188,7 +187,7 @@ class BaselineTests(unittest.TestCase):
                 mr._load_baseline()
 
 
-class RatchetPlatformTests(unittest.TestCase):
+class RatchetPlatformTests(TestCase):
     """The ratchet enforces strictly on the baseline platform, not elsewhere.
 
     macOS and Linux legitimately produce different counts for the same tree:
@@ -237,16 +236,102 @@ class RatchetPlatformTests(unittest.TestCase):
         )
 
 
-class MypyOutputGuardTests(unittest.TestCase):
+class MypyOutputGuardTests(TestCase):
     def test_silent_mypy_run_raises(self):
         """No output at all cannot be interpreted as success."""
         completed = mock.Mock(stdout="", stderr="", returncode=0)
         with mock.patch.object(mr.subprocess, "run", return_value=completed):
             with self.assertRaises(mr.MypyInvocationError):
-                mr._run_mypy(["src"])
+                mr._run_mypy(["src"], cache_dir=Path("c"))
 
 
-class CliTests(unittest.TestCase):
+class CacheIsolationTests(unittest.TestCase):
+    """`changed` must never share an incremental cache with a full-scope run.
+
+    A partial-scope cache reused by a repo-wide run mis-resolves import cycles
+    and reports spurious attr-defined errors.
+    """
+
+    OK = "Success: no issues found in 1 source file"
+    BASE = {"total": 0, "packages": {}, "legacy_files": []}
+
+    def _changed(self) -> tuple[int, list[Path], list[bool]]:
+        import argparse
+
+        seen: list[Path] = []
+        existed: list[bool] = []
+
+        def fake(paths, *, cache_dir):
+            seen.append(Path(cache_dir))
+            existed.append(Path(cache_dir).is_dir())
+            return self.OK
+
+        with (
+            mock.patch.object(mr, "_changed_files", return_value=(["src/a.py"], "test")),
+            mock.patch.object(mr, "_load_baseline", return_value=self.BASE),
+            mock.patch.object(mr, "_run_mypy", side_effect=fake),
+        ):
+            rc = mr.cmd_changed(argparse.Namespace(base="origin/main"))
+        return rc, seen, existed
+
+    def _full(self, name: str) -> list[Path]:
+        import argparse
+
+        seen: list[Path] = []
+
+        def fake(paths, *, cache_dir):
+            seen.append(Path(cache_dir))
+            return self.OK
+
+        with (
+            mock.patch.object(mr, "_load_baseline", return_value=self.BASE),
+            mock.patch.object(mr, "_run_mypy", side_effect=fake),
+            mock.patch.object(mr, "_write_baseline"),
+        ):
+            getattr(mr, name)(argparse.Namespace())
+        return seen
+
+    def test_changed_uses_throwaway_cache_removed_afterwards(self):
+        _, seen, existed = self._changed()
+        (cache,) = seen
+        self.assertTrue(existed[0], "cache dir must exist while mypy runs")
+        self.assertFalse(cache.exists(), "throwaway cache must be cleaned up")
+        self.assertNotEqual(cache, mr.FULL_RUN_CACHE_DIR)
+        self.assertNotEqual(cache, REPO_ROOT / ".mypy_cache")
+
+    def test_ratchet_uses_dedicated_full_run_cache(self):
+        self.assertEqual(self._full("cmd_ratchet"), [mr.FULL_RUN_CACHE_DIR])
+
+    def test_update_baseline_uses_dedicated_full_run_cache(self):
+        self.assertEqual(self._full("cmd_update_baseline"), [mr.FULL_RUN_CACHE_DIR])
+
+    def test_changed_and_full_cache_dirs_differ(self):
+        """The invariant that prevents the poisoned-cache false failure."""
+        _, seen, _ = self._changed()
+        self.assertNotIn(mr.FULL_RUN_CACHE_DIR, seen)
+        self.assertNotEqual(seen[0], mr.FULL_RUN_CACHE_DIR)
+
+    def test_run_mypy_passes_cache_dir_flag(self):
+        completed = mock.Mock(stdout=self.OK, stderr="", returncode=0)
+        with mock.patch.object(mr.subprocess, "run", return_value=completed) as run:
+            mr._run_mypy(["src"], cache_dir=Path("/x/cache"))
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[argv.index("--cache-dir") + 1], "/x/cache")
+
+
+class WarnUnusedIgnoresTests(unittest.TestCase):
+    def test_pyproject_enables_warn_unused_ignores(self):
+        """Stale `# type: ignore` must fail the gates; a revert is caught here."""
+        import tomllib
+
+        data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
+        self.assertIs(data["tool"]["mypy"].get("warn_unused_ignores"), True)
+
+    def test_mypy_cmd_does_not_disable_it(self):
+        self.assertNotIn("--no-warn-unused-ignores", mr._mypy_cmd())
+
+
+class CliTests(TestCase):
     def test_requires_a_subcommand(self):
         with self.assertRaises(SystemExit):
             mr.main([])
@@ -258,4 +343,4 @@ class CliTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

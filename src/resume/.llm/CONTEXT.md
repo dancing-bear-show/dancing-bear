@@ -52,8 +52,8 @@ Workflow Hints
 - Tidy old artifacts with `resume files tidy` (archive or delete), optionally `--purge-temp`.
 
 Alignment Pattern (example)
-- Align: `python3 -m resume align --data out/brian_sherwin/data.json --job config/job.rbc.yaml --out out/brian_sherwin/alignment.rbc.json --tailored out/brian_sherwin/tailored.rbc.json --profile brian_sherwin`
-- Render: `python3 -m resume render --data out/brian_sherwin/data.json --template config/template.onepage.yaml --profile brian_sherwin --structure-from out/brian_sherwin/structure.json --filter-skills-alignment out/brian_sherwin/alignment.rbc.json --filter-exp-alignment out/brian_sherwin/alignment.rbc.json --min-priority 0.9 --out out/brian_sherwin/resume.rbc.onepage.docx`
+- Align: `python3 -m resume align --data out/example_user/data.json --job config/job.rbc.yaml --out out/example_user/alignment.rbc.json --tailored out/example_user/tailored.rbc.json --profile example_user`
+- Render: `python3 -m resume render --data out/example_user/data.json --template config/template.onepage.yaml --profile example_user --structure-from out/example_user/structure.json --filter-skills-alignment out/example_user/alignment.rbc.json --filter-exp-alignment out/example_user/alignment.rbc.json --min-priority 0.9 --out out/example_user/resume.rbc.onepage.docx`
 
 Proposals & Examples
 - When proposing examples or templates, explicitly call out whitespace minimization and one-page intent.

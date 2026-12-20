@@ -153,14 +153,14 @@ class TestNotify(unittest.TestCase):
         # In the test environment rumps is unavailable; the method must not raise.
         try:
             ActionsMixin._notify("Title", "Body text here")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.fail(f"_notify raised unexpectedly: {exc}")
 
     def test_notify_long_body_handled(self):
         long_body = "x" * 500
         try:
             ActionsMixin._notify("T", long_body)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.fail(f"_notify raised with long body: {exc}")
 
     def test_notify_calls_rumps_notification_when_available(self):
@@ -196,13 +196,13 @@ class TestCopyToClipboard(unittest.TestCase):
     def test_copy_does_not_raise(self):
         try:
             ActionsMixin._copy_to_clipboard("hello test")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.fail(f"_copy_to_clipboard raised unexpectedly: {exc}")
 
     def test_copy_empty_string_does_not_raise(self):
         try:
             ActionsMixin._copy_to_clipboard("")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.fail(f"_copy_to_clipboard raised with empty string: {exc}")
 
     def test_appkit_path_used_when_available(self):

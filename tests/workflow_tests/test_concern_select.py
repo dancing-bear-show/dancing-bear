@@ -18,9 +18,8 @@ Covers:
 from __future__ import annotations
 
 import tempfile
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from workflow import concern_select
 from workflow.concern_select import (
@@ -38,7 +37,7 @@ from workflow.concern_select import (
 # ---------------------------------------------------------------------------
 
 
-class TestAlwaysInclude(unittest.TestCase):
+class TestAlwaysInclude(TestCase):
     def test_patterns_always_included_for_py(self) -> None:
         guides = select_guides(paths=["src/foo.py"])
         self.assertIn("patterns.md", guides)
@@ -61,7 +60,7 @@ class TestAlwaysInclude(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestPythonRule(unittest.TestCase):
+class TestPythonRule(TestCase):
     def test_py_adds_correctness(self) -> None:
         guides = select_guides(paths=["src/mail/cli.py"])
         self.assertIn("correctness.md", guides)
@@ -88,7 +87,7 @@ class TestPythonRule(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestTestFileRule(unittest.TestCase):
+class TestTestFileRule(TestCase):
     def test_tests_tree_adds_tests_md(self) -> None:
         guides = select_guides(paths=["tests/mail_tests/test_foo.py"])
         self.assertIn("tests.md", guides)
@@ -107,7 +106,7 @@ class TestTestFileRule(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestYamlRule(unittest.TestCase):
+class TestYamlRule(TestCase):
     def test_yaml_adds_workflow(self) -> None:
         guides = select_guides(paths=["workflows/my-flow.yaml"])
         self.assertIn("workflow.md", guides)
@@ -138,7 +137,7 @@ class TestYamlRule(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestSkillMdRule(unittest.TestCase):
+class TestSkillMdRule(TestCase):
     def test_skill_md_adds_docs(self) -> None:
         guides = select_guides(paths=[".claude/skills/code-review/SKILL.md"])
         self.assertIn("docs.md", guides)
@@ -157,7 +156,7 @@ class TestSkillMdRule(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestMarkdownRule(unittest.TestCase):
+class TestMarkdownRule(TestCase):
     def test_md_adds_docs(self) -> None:
         guides = select_guides(paths=["docs/DESIGN.md"])
         self.assertIn("docs.md", guides)
@@ -172,7 +171,7 @@ class TestMarkdownRule(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestResumeCopyOverride(unittest.TestCase):
+class TestResumeCopyOverride(TestCase):
     """Resume config/example yaml paths get resume-copy.md, NOT the workflow set."""
 
     def test_resume_config_adds_resume_copy(self) -> None:
@@ -216,7 +215,7 @@ class TestResumeCopyOverride(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestIosLayoutRule(unittest.TestCase):
+class TestIosLayoutRule(TestCase):
     def test_ios_iconlayout_json_adds_phone_layout(self) -> None:
         guides = select_guides(paths=["out/ios.iconlayout.json"])
         self.assertIn("phone-layout.md", guides)
@@ -235,7 +234,7 @@ class TestIosLayoutRule(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestSlidesRule(unittest.TestCase):
+class TestSlidesRule(TestCase):
     def test_src_slides_adds_slides_yaml(self) -> None:
         guides = select_guides(paths=["src/slides/schema.py"])
         self.assertIn("slides-yaml.md", guides)
@@ -250,7 +249,7 @@ class TestSlidesRule(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestTaskTypeRules(unittest.TestCase):
+class TestTaskTypeRules(TestCase):
     def test_feature_adds_correctness(self) -> None:
         guides = select_guides(task_type="feature")
         self.assertIn("correctness.md", guides)
@@ -298,7 +297,7 @@ class TestTaskTypeRules(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestUnknownExtension(unittest.TestCase):
+class TestUnknownExtension(TestCase):
     def test_unknown_ext_gets_only_patterns(self) -> None:
         guides = select_guides(paths=["data/file.csv"])
         self.assertEqual(guides, ["patterns.md"])
@@ -314,7 +313,7 @@ class TestUnknownExtension(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestDedup(unittest.TestCase):
+class TestDedup(TestCase):
     def test_no_duplicates_with_many_py_files(self) -> None:
         guides = select_guides(paths=["src/a.py", "src/b.py", "tests/test_a.py"])
         self.assertEqual(len(guides), len(set(guides)))
@@ -331,7 +330,7 @@ class TestDedup(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestSelectGuidesWithReasons(unittest.TestCase):
+class TestSelectGuidesWithReasons(TestCase):
     def test_returns_dict_of_guide_to_reasons(self) -> None:
         result = select_guides_with_reasons(paths=["src/foo.py"])
         self.assertIsInstance(result, dict)
@@ -350,7 +349,7 @@ class TestSelectGuidesWithReasons(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestCatalogueCompleteness(unittest.TestCase):
+class TestCatalogueCompleteness(TestCase):
     def test_every_guide_is_reachable(self) -> None:
         """Every concerns/*.md (except README.md) must be reachable by some rule."""
         all_guides = set(all_concern_guides())
@@ -381,7 +380,7 @@ class TestCatalogueCompleteness(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestReasonDedup(unittest.TestCase):
+class TestReasonDedup(TestCase):
     def test_same_reason_not_repeated_for_multiple_paths(self) -> None:
         """Two .py files must not produce duplicate 'glob:*.py' reasons."""
         result = select_guides_with_reasons(
@@ -414,7 +413,7 @@ class TestReasonDedup(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestAbsolutePathNormalization(unittest.TestCase):
+class TestAbsolutePathNormalization(TestCase):
     """Absolute paths under the checkout must match repo-relative globs.
 
     ``select_guides`` documents that callers may pass absolute paths. Before
@@ -483,7 +482,7 @@ class TestAbsolutePathNormalization(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestUnknownTaskType(unittest.TestCase):
+class TestUnknownTaskType(TestCase):
     def test_selector_raises_on_a_typo(self) -> None:
         with self.assertRaises(UnknownTaskTypeError):
             select_guides(task_type="features")
@@ -500,7 +499,7 @@ class TestUnknownTaskType(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestDoubleStarPrefixMatchesRootLevelPath(unittest.TestCase):
+class TestDoubleStarPrefixMatchesRootLevelPath(TestCase):
     """A leading "**/" in a glob must match a path with zero directories.
 
     Plain fnmatch requires "**/" to consume at least one path separator, so
@@ -584,7 +583,7 @@ class TestDoubleStarPrefixMatchesRootLevelPath(unittest.TestCase):
         self.assertNotIn("phone-layout.md", guides)
 
 
-class TestWorkflowFragmentsRule(unittest.TestCase):
+class TestWorkflowFragmentsRule(TestCase):
     """.llm/ context files and .claude/agents/ definitions select workflow-fragments.md."""
 
     def test_llm_context_file_adds_workflow_fragments(self) -> None:
@@ -612,7 +611,7 @@ class TestWorkflowFragmentsRule(unittest.TestCase):
             )
 
 
-class TestInnerDoubleStarMatchesZeroDirectories(unittest.TestCase):
+class TestInnerDoubleStarMatchesZeroDirectories(TestCase):
     """A ``**/`` anywhere in a glob must also match zero directories.
 
     fnmatch needs a separator for every ``**/``, so ``workflows/**/*.yaml``
@@ -651,7 +650,7 @@ class TestInnerDoubleStarMatchesZeroDirectories(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-class TestRulesFileFailures(unittest.TestCase):
+class TestRulesFileFailures(TestCase):
     def setUp(self) -> None:
         concern_select._load_rules.cache_clear()
         self.addCleanup(concern_select._load_rules.cache_clear)
@@ -687,4 +686,4 @@ class TestRulesFileFailures(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

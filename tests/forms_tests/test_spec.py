@@ -8,7 +8,8 @@ from pathlib import Path
 
 from forms.spec import dump_spec, find_spec, parse_spec
 from forms.spec_model import FORM_ID_RE, OptionSpec, SpecError
-from tests.forms_tests.fixtures import ZERO_SHA, FormsCase, make_spec, mini, swap
+from tests.forms_tests.fixtures_build import make_spec
+from tests.forms_tests.fixtures_case import ZERO_SHA, FormsCase, mini, swap
 
 
 class TestLoadsWorkedExample(unittest.TestCase):
@@ -123,7 +124,7 @@ class TestChoiceShorthand(unittest.TestCase):
 
 
 class TestSpecErrors(unittest.TestCase):
-    def assertSpecError(self, text: str, contains_path: str | None = None) -> SpecError:  # noqa: N802
+    def assertSpecError(self, text: str, contains_path: str | None = None) -> SpecError:
         with self.assertRaises(SpecError) as ctx:
             parse_spec(text)
         self.assertEqual(ctx.exception.code, "E_SPEC")

@@ -1,9 +1,8 @@
 """Tests for telemetry.otel.config — RetentionConfig, _resolve_config_path, load_retention_config."""
 
 import tempfile
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from core import paths as core_paths
 from core.paths import repo_root
@@ -15,7 +14,7 @@ from telemetry.otel.config import (
 )
 
 
-class TestDataTypeRetention(unittest.TestCase):
+class TestDataTypeRetention(TestCase):
     def test_keep_days_stored(self):
         r = DataTypeRetention(keep_days=14)
         self.assertEqual(r.keep_days, 14)
@@ -26,7 +25,7 @@ class TestDataTypeRetention(unittest.TestCase):
             r.keep_days = 99
 
 
-class TestRetentionConfigFromDict(unittest.TestCase):
+class TestRetentionConfigFromDict(TestCase):
     def test_full_dict(self):
         d = {
             "metrics": {"keep_days": 7},
@@ -92,7 +91,7 @@ class TestRetentionConfigFromDict(unittest.TestCase):
         self.assertIsInstance(rc.spans, DataTypeRetention)
 
 
-class TestResolveConfigPath(unittest.TestCase):
+class TestResolveConfigPath(TestCase):
     def test_explicit_config_dir(self):
         result = _resolve_config_path("/some/custom/dir")
         self.assertEqual(result, Path("/some/custom/dir") / "retention.yaml")
@@ -133,7 +132,7 @@ class TestResolveConfigPath(unittest.TestCase):
         )
 
 
-class TestResolveConfigPathSadPaths(unittest.TestCase):
+class TestResolveConfigPathSadPaths(TestCase):
     def test_resolve_config_path_empty_config_dir_falls_back_to_default(self):
         # An empty override is falsy, so it must not resolve to "./retention.yaml".
         self.assertEqual(_resolve_config_path(""), _resolve_config_path(None))
@@ -150,7 +149,7 @@ class TestResolveConfigPathSadPaths(unittest.TestCase):
         self.assertEqual(result, Path(core_paths.__file__).resolve().parents[2])
 
 
-class TestLoadRetentionConfig(unittest.TestCase):
+class TestLoadRetentionConfig(TestCase):
     def _write_yaml(self, tmpdir: str, content: str) -> str:
         path = Path(tmpdir) / "retention.yaml"
         path.write_text(content, encoding="utf-8")
@@ -208,4 +207,4 @@ class TestLoadRetentionConfig(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

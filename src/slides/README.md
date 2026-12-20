@@ -34,7 +34,7 @@ the venv `make test` runs against (`.venv/bin/pip`), not system Python.
 
 ```yaml
 title: Q3 Review
-author: Brian Sherwin
+author: Pat Example
 date: 2026-08-21
 template_path: template.pptx
 slides:

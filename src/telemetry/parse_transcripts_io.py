@@ -16,6 +16,7 @@ from typing import BinaryIO
 from core.cli_errors import CLIError
 from core.date_utils import now_utc, parse_duration_seconds
 from core.fileutil import atomic_write_json, safe_load_json
+from core.paths import claude_projects_dir
 from telemetry._menubar_budget import _to_int
 from telemetry._transcript_record_parser import _process_one_record
 from telemetry.parse_transcripts_emit import ParseResult
@@ -253,7 +254,7 @@ def _process_one_file(
         prompts_added, bash_added, bytes_proc, new_offset = _process_jsonl_file(
             jsonl_path, start_offset, session_index, project_path
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(f"[parse-transcripts] error processing {jsonl_path}: {exc}", file=sys.stderr)
         return ParseResult(
             session_id=session_id, prompts_added=0, bash_added=0, bytes_processed=0, status="error"
@@ -295,7 +296,7 @@ def run_parse_transcripts(
         state: dict[str, object] = raw_state if isinstance(raw_state, dict) else {}
 
         if projects_dir is None:
-            projects_dir = Path.home() / ".claude" / "projects"
+            projects_dir = claude_projects_dir()
 
         since_dt = _parse_since_window(since)
         files = _find_jsonl_files(projects_dir, since_dt)
@@ -309,7 +310,7 @@ def run_parse_transcripts(
 
     except CLIError:
         raise  # propagate bad --since values to the CLI layer for user-facing error
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(f"[parse-transcripts] unexpected error: {exc}", file=sys.stderr)
     finally:
         try:

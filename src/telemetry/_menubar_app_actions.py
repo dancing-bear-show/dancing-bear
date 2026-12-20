@@ -5,7 +5,9 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+from core.paths import claude_projects_dir
 from telemetry import login_item as _login_item
+from telemetry._menubar_app_state import _STORAGE_WARN_DAYS
 from telemetry._menubar_config import (
     _config_to_text,
     _parse_config_text,
@@ -21,8 +23,6 @@ try:
     _HAS_APPKIT = True
 except ImportError:
     _HAS_APPKIT = False
-
-_STORAGE_WARN_DAYS = 30
 
 
 class ActionsMixin:
@@ -54,7 +54,7 @@ class ActionsMixin:
         except Exception:  # nosec B110 - pbcopy failure is non-fatal; clipboard update is best-effort
             pass
 
-    def _on_configure(self, _sender: object) -> None:  # noqa: ARG002
+    def _on_configure(self, _sender: object) -> None:
         import rumps as _rumps
 
         from telemetry._menubar_config import _load_config
@@ -96,7 +96,7 @@ class ActionsMixin:
                 ),
             )
 
-    def _on_toggle_login_item(self, _sender: object) -> None:  # noqa: ARG002
+    def _on_toggle_login_item(self, _sender: object) -> None:
         import rumps as _rumps
 
         if not _login_item.is_bundle_mode():
@@ -134,7 +134,7 @@ class ActionsMixin:
             project_dir.rmdir()
         return deleted
 
-    def _on_clear(self, _sender: object) -> None:  # noqa: ARG002
+    def _on_clear(self, _sender: object) -> None:
         import rumps as _rumps
 
         response = _rumps.alert(
@@ -148,7 +148,7 @@ class ActionsMixin:
         )
         if response != 1:
             return
-        _PROJECTS_DIR = Path.home() / ".claude" / "projects"
+        _PROJECTS_DIR = claude_projects_dir()
         cutoff = time.time() - _STORAGE_WARN_DAYS * 86400
         deleted = 0
         try:

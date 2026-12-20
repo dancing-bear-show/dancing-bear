@@ -3,16 +3,15 @@
 import json
 import os
 import tempfile
-import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from telemetry.parser import _parse_ts, iter_session_files, parse_session
 from telemetry.pricing import TokenMetrics, compute_cost, model_tier
 
 
-class TestParseTs(unittest.TestCase):
+class TestParseTs(TestCase):
     def test_trailing_z(self):
         dt = _parse_ts("2026-04-16T14:23:01.000Z")
         self.assertIsNotNone(dt)
@@ -35,7 +34,7 @@ class TestParseTs(unittest.TestCase):
         self.assertIsNone(_parse_ts(""))
 
 
-class TestParseSession(unittest.TestCase):
+class TestParseSession(TestCase):
     def _write_jsonl(self, records):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
@@ -221,7 +220,7 @@ class TestParseSession(unittest.TestCase):
         self.assertAlmostEqual(stats.duration_seconds, 1800.0, places=0)
 
 
-class TestIterSessionFiles(unittest.TestCase):
+class TestIterSessionFiles(TestCase):
     def test_missing_projects_dir_yields_nothing(self):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
@@ -256,7 +255,7 @@ class TestIterSessionFiles(unittest.TestCase):
         self.assertEqual(found, [recent])
 
 
-class TestPricing(unittest.TestCase):
+class TestPricing(TestCase):
     def test_model_tier_detection(self):
         self.assertEqual(model_tier("claude-opus-4-6"), "opus")
         self.assertEqual(model_tier("claude-sonnet-4-6"), "sonnet")
@@ -362,4 +361,4 @@ class TestPricing(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

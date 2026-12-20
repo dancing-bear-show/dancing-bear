@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from core.date_utils import now_utc
+from core.paths import claude_projects_dir
 from telemetry.models import AgentSummary, AgentTokenRow, SessionEvent, SessionSummary
 from telemetry.pricing import TokenMetrics, compute_cost
 from telemetry.providers.transcript_aggregate import (
@@ -139,7 +140,7 @@ class TranscriptProvider:
 
     def __init__(self, projects_dir: Path | None = None):
         if projects_dir is None:
-            projects_dir = Path.home() / ".claude" / "projects"
+            projects_dir = claude_projects_dir()
         self.projects_dir = Path(projects_dir)
 
     # ------------------------------------------------------------------

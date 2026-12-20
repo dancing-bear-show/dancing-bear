@@ -85,7 +85,7 @@ trigger:
   # stop `$(...)`.
   # fetch-round-history repeats the mode/min_threads/max_prs/pr_number rules with
   # check-params as defence in depth — keep those patterns identical to these
-  # (tests/workflow_tests/test_shipped_catalog.py enforces it).
+  # (tests/workflow_tests/test_shipped_catalog_*.py enforces it).
   param_rules:
     window_days: '[1-9][0-9]{0,3}'
     min_occurrences: '[1-9][0-9]{0,2}'

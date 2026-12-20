@@ -17,17 +17,9 @@ from pathlib import Path
 
 import pymupdf
 
-from tests.forms_tests.fixtures import (
-    FormsCase,
-    dump_fill,
-    fill_data,
-    make_attachment,
-    mutated_copy,
-    page_hashes,
-    read_widgets,
-    run_forms,
-    widget_xref,
-)
+from tests.forms_tests.fixtures_build import dump_fill, fill_data, make_attachment
+from tests.forms_tests.fixtures_case import FormsCase, run_forms
+from tests.forms_tests.fixtures_read import mutated_copy, page_hashes, read_widgets, widget_xref
 
 
 class TeethCase(FormsCase):

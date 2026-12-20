@@ -510,15 +510,17 @@ def _handle_flows(args: argparse.Namespace, _llm_dir: Path) -> int:
 
 def _handle_derive_all(args: argparse.Namespace, llm_dir: Path) -> int:
     """Handle derive-all command."""
+    out_dir = Path(getattr(args, "out_dir", ".llm") or ".llm")
+    # PR_POLICIES.yaml is hand-authored: keep an existing file, else seed the default.
+    policies = _read_text(out_dir / DEFAULT_POLICIES_FILENAME) or _default_policies()
     outputs = [
         (llm_dir / DEFAULT_AGENTIC_FILENAME, _mail_agentic_capsule()),
         (llm_dir / DEFAULT_DOMAIN_MAP_FILENAME, _mail_domain_map()),
         (llm_dir / DEFAULT_INVENTORY_FILENAME, _default_inventory()),
         (llm_dir / DEFAULT_FAMILIAR_FILENAME, _familiar_content(verbose=False)),
-        (llm_dir / DEFAULT_POLICIES_FILENAME, _default_policies()),
+        (llm_dir / DEFAULT_POLICIES_FILENAME, policies),
     ]
     if getattr(args, "include_generated", False):
-        out_dir = Path(getattr(args, "out_dir", ".llm") or ".llm")
         out_dir.mkdir(parents=True, exist_ok=True)
         for target, content in outputs:
             target_path = out_dir / target.name

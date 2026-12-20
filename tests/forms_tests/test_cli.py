@@ -10,7 +10,7 @@ import unittest
 from core.cli_errors import UsageError
 from tests.cli_no_subcommand_contract import NoSubcommandContractMixin
 from tests.cli_separator_contract import SeparatorContractMixin
-from tests.forms_tests.fixtures import FormsCase, patch_used, run_forms, sentinel
+from tests.forms_tests.fixtures_case import FormsCase, patch_used, run_forms, sentinel
 
 
 def run_module(*argv: str, code: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -176,7 +176,7 @@ class TestImportHygiene(unittest.TestCase):
     def test_no_future_warning_on_stderr_for_a_real_run(self):
         import tempfile
 
-        from tests.forms_tests.fixtures import write_fixture
+        from tests.forms_tests.fixtures_build import write_fixture
 
         with tempfile.TemporaryDirectory() as tmp:
             fx = write_fixture(tmp, "flat")
@@ -213,7 +213,7 @@ class TestImportHygiene(unittest.TestCase):
             "import sys\n"
             "from forms.cli import main\n"
             "import io, contextlib, tempfile\n"
-            "from tests.forms_tests.fixtures import write_fixture\n"
+            "from tests.forms_tests.fixtures_build import write_fixture\n"
             "with tempfile.TemporaryDirectory() as d:\n"
             "    fx = write_fixture(d, 'flat')\n"
             "    with contextlib.redirect_stdout(io.StringIO()):\n"

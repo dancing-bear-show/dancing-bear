@@ -9,6 +9,8 @@ from core.paths import (
     APP_DIR_NAME,
     ENV_CONFIG_HOME,
     ENV_DATA_HOME,
+    claude_home,
+    claude_projects_dir,
     config_file,
     config_home,
     data_home,
@@ -211,6 +213,19 @@ class TestConfigFile(unittest.TestCase):
     def test_does_not_create_anything(self):
         with _cfg_env(**{ENV_CONFIG_HOME: "/fake/definitely-not-created-by-tests"}):
             self.assertFalse(config_file("filters_unified.yaml").exists())
+
+
+class ClaudePathsTests(unittest.TestCase):
+    def test_claude_home_is_dot_claude_under_home(self):
+        self.assertEqual(claude_home(), Path.home() / ".claude")
+
+    def test_projects_dir_is_under_claude_home(self):
+        self.assertEqual(claude_projects_dir(), claude_home() / "projects")
+
+    def test_resolved_at_call_time_when_home_patched(self):
+        with patch.object(Path, "home", return_value=Path("/fake/home")):
+            self.assertEqual(claude_home(), Path("/fake/home/.claude"))
+            self.assertEqual(claude_projects_dir(), Path("/fake/home/.claude/projects"))
 
 
 if __name__ == "__main__":

@@ -43,6 +43,9 @@ def build_agentic_capsule() -> str:
         "reconcile: ./bin/claims reconcile --format json",
         "reconcile to a path: ./bin/claims reconcile --out /tmp/claims-tracker.xlsx",
         "cap usage: ./bin/claims caps --format json",
+        "round.yaml from legacy: ./bin/claims round from-legacy 3 [--intake DIR] [--signed YYYY-MM-DD]",
+        "preview claim forms: ./bin/claims build-round 3 --dry-run",
+        "build claim forms + packets: ./bin/claims build-round 3 --format json",
     ]
     notes_body = "\n".join(
         [
@@ -52,6 +55,10 @@ def build_agentic_capsule() -> str:
             "- A statement whose per-person total does not tie aborts reconcile (exit 1);",
             "  nothing is written, so no receipt is reported missing off a partial set.",
             "- Matching never crosses groups; amount-differs fallback only for amount_fallback groups.",
+            "- Round source of truth: <round dir>/round.yaml (else legacy rows.csv/xlsx).",
+            "- build-round needs claim_form: in claims.yaml. Builds in a private staging dir and",
+            "  swaps in only if every form verifies; the previous outputs (build-manifest.json)",
+            "  are zipped to <round dir>-as-of-<stamp>.zip. Errors give codes/fields, never values.",
             "- Local only. No network.",
         ]
     )
@@ -67,11 +74,13 @@ def build_domain_map() -> str:
     return _core_build_domain_map(
         "Top-Level\n"
         "- bin/claims — CLI wrapper (routed through _router.py)\n"
-        "- claims/cli.py — CLIApp commands (statements import, reconcile, caps)\n"
+        "- claims/cli.py — CLIApp commands (statements import, reconcile, caps, build-round, round from-legacy)\n"
         "- claims/config.py — claims.yaml loading + strict validation\n"
         "- claims/statements.py — statement text parser, integrity gate, identity dedupe\n"
         "- claims/store.py — statement PDF import (content-hash dedupe)\n"
-        "- claims/receipts.py — round rows.csv / legacy xlsx loading, grouping\n"
+        "- claims/receipts.py — round.yaml / rows.csv / legacy xlsx loading, grouping\n"
+        "- claims/round.py — round.yaml validation; claims/legacy.py — round from-legacy\n"
+        "- claims/build.py — build-round; claims/swap.py — staging + swap; claims/summary.py\n"
         "- claims/match.py — ordered match passes; claims/status.py — receipt statuses\n"
         "- claims/caps.py — calendar-year cap usage; claims/report.py — reconciliation\n"
         "- claims/tracker.py — workbook writer",

@@ -82,7 +82,7 @@ def _status_fills(ws: Any, status_col: int) -> None:
             c.fill = PatternFill("solid", fgColor=FILLS[key])
 
 
-def _write_sheet(wb: Any, spec: SheetSpec) -> None:
+def write_sheet(wb: Any, spec: SheetSpec) -> None:
     from openpyxl.utils import get_column_letter
 
     ws = wb.create_sheet(spec.title)
@@ -246,7 +246,7 @@ def write_workbook(rec: Reconciliation, path: Path) -> Path:
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
     for spec in sheet_specs(rec):
-        _write_sheet(wb, spec)
+        write_sheet(wb, spec)
     caps = wb[f"Caps {rec.year}"]
     caps.append([])
     caps.append(

@@ -64,12 +64,12 @@ class TestOutlookRulesExportPayload(unittest.TestCase):
 
     def test_required_fields(self):
         client = Mock()
-        payload = OutlookRulesExportPayload(client=client, out_path=test_path("rules.yaml"))  # noqa: S108 - test fixture path
-        self.assertEqual(payload.out_path, test_path("rules.yaml"))  # noqa: S108 - test fixture path
+        payload = OutlookRulesExportPayload(client=client, out_path=test_path("rules.yaml"))
+        self.assertEqual(payload.out_path, test_path("rules.yaml"))
 
     def test_default_cache_values(self):
         client = Mock()
-        payload = OutlookRulesExportPayload(client=client, out_path=test_path("out.yaml"))  # noqa: S108 - test fixture path
+        payload = OutlookRulesExportPayload(client=client, out_path=test_path("out.yaml"))
         self.assertFalse(payload.use_cache)
         self.assertEqual(payload.cache_ttl, 600)
 
@@ -82,7 +82,7 @@ class TestOutlookRulesExportPayload(unittest.TestCase):
     def test_missing_client_raises_type_error(self):
         """client is required with no default; omitting it must raise TypeError."""
         with self.assertRaisesRegex(TypeError, "client"):
-            OutlookRulesExportPayload(out_path=test_path("out.yaml"))  # noqa: S108 - test fixture path
+            OutlookRulesExportPayload(out_path=test_path("out.yaml"))
 
 
 class TestOutlookRulesSyncPayload(unittest.TestCase):

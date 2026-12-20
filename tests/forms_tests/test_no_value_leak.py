@@ -19,20 +19,16 @@ from forms.readback import validate_post
 from forms.report import MESSAGES, Report
 from forms.rules import validate_pre
 from forms.spec import load_spec
-from tests.forms_tests.fixtures import (
+from tests.forms_tests.fixtures_build import Fixture, dump_fill, fill_data, make_attachment
+from tests.forms_tests.fixtures_case import (
     CliResult,
-    Fixture,
     FormsCase,
-    dump_fill,
-    fill_data,
     leaked,
-    make_attachment,
-    mutated_copy,
     patch_used,
     run_forms,
     sentinel,
-    widget_xref,
 )
+from tests.forms_tests.fixtures_read import mutated_copy, widget_xref
 
 TEXT_SENTINELS = {
     "member_name": sentinel(1),
@@ -57,7 +53,7 @@ NUMERIC = "4817263.59"
 
 
 class LeakCase(FormsCase):
-    def assertNoLeak(self, label: str, text: str, sentinels: list[str]) -> None:  # noqa: N802
+    def assertNoLeak(self, label: str, text: str, sentinels: list[str]) -> None:
         self.assertEqual(leaked(text, sentinels), [], f"{label} leaked a fixture value")
 
     def check(self, label: str, result: CliResult, sentinels: list[str]) -> None:

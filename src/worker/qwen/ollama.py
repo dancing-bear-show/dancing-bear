@@ -24,7 +24,7 @@ def _ollama_request(url: str, body: dict[str, object], timeout: float) -> dict[s
     import urllib.request
 
     data = json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(  # noqa: S310 - url is assembled from ollama_host param, not user input
+    req = urllib.request.Request(
         url, data=data, headers={"Content-Type": "application/json"}, method="POST"
     )
     try:
@@ -61,7 +61,7 @@ def _ollama_get(url: str, timeout: float) -> dict[str, object]:
     import urllib.error
     import urllib.request
 
-    req = urllib.request.Request(url, method="GET")  # noqa: S310 - fixed local ollama endpoint
+    req = urllib.request.Request(url, method="GET")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310 - fixed local ollama endpoint, not user-controlled
             raw = resp.read()

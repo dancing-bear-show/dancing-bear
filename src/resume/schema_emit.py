@@ -20,8 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 import types
-import typing
-from typing import Any
+from typing import Any, Union, get_args, get_origin, get_type_hints
 
 from .schema import Resume
 from .schema_base import _Item
@@ -44,7 +43,7 @@ _PERMISSIVE: dict[str, Any] = {}
 def _resolve_hints(cls: type) -> dict[str, Any]:
     """Resolve a dataclass's string annotations to real type objects."""
     try:
-        return typing.get_type_hints(cls)
+        return get_type_hints(cls)
     except (NameError, TypeError):
         # A forward reference that cannot be resolved degrades to permissive
         # rather than raising -- emitting is never worth crashing a caller.
@@ -53,8 +52,8 @@ def _resolve_hints(cls: type) -> dict[str, Any]:
 
 def _unwrap_optional(tp: Any) -> tuple[Any, bool]:
     """Return ``(inner, is_optional)`` for ``X | None`` / ``Optional[X]``."""
-    if typing.get_origin(tp) in (typing.Union, types.UnionType):
-        args = [a for a in typing.get_args(tp) if a is not type(None)]
+    if get_origin(tp) in (Union, types.UnionType):
+        args = [a for a in get_args(tp) if a is not type(None)]
         if len(args) == 1:
             return args[0], True
     return tp, False
@@ -63,10 +62,10 @@ def _unwrap_optional(tp: Any) -> tuple[Any, bool]:
 def _field_schema(tp: Any) -> dict[str, Any]:
     """JSON Schema fragment for a single resolved annotation."""
     tp, optional = _unwrap_optional(tp)
-    origin = typing.get_origin(tp)
+    origin = get_origin(tp)
 
     if origin is list:
-        args = typing.get_args(tp)
+        args = get_args(tp)
         item_tp = args[0] if args else str
         schema: dict[str, Any] = {"type": "array", "items": _field_schema(item_tp)}
     elif dataclasses.is_dataclass(tp):

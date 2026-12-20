@@ -173,7 +173,7 @@ def _generate_run_id(workflow_name: str) -> str:
     from core.date_utils import iso_now
 
     date_part = iso_now()[:10].replace("-", "")
-    suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=6))  # nosec B311 - run ID is not security-sensitive  # noqa: S311
+    suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=6))  # nosec B311 - run ID is not security-sensitive
     return f"{workflow_name}-{date_part}-{suffix}"
 
 

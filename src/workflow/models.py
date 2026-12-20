@@ -271,7 +271,6 @@ class FanOutSpec:
     key: str  # field within each array item to use as the per-item param
     mode: str = "agent"  # "agent" (default) | "worker_queue"
     script: str = ""  # shell command template for worker_queue mode; {key} substituted
-    output_schema: str = ""  # noqa - optional JSON schema path to validate each job's output file
 
 
 @dataclass(frozen=True)

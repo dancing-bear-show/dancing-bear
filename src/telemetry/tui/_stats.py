@@ -31,7 +31,7 @@ class _StatsRenderer:
         blame_engine: BlameEngine,
         transcript: TranscriptProvider,
     ) -> None:
-        from rich.text import Text  # noqa: PLC0415 - local import to avoid top-level dep
+        from rich.text import Text  # local import to avoid top-level dep
 
         self._text_cls = Text
         self.compact = compact

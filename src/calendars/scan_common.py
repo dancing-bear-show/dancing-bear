@@ -74,11 +74,11 @@ ACTIVITY_CLASS_LABEL_PAT = re.compile(
 )
 
 # Registrant ("child") name patterns, in priority order.
-#   Provider B: "Student: Bruce Sherwin"
-#   Provider A: "Order Summary: Blass sherwin Enrollment in ..."
-#   Provider A (pending):   "... bruce sherwin Pending enrollment in ..."
+#   Provider B: "Student: Avery Example"
+#   Provider A: "Order Summary: Rileyy example Enrollment in ..."
+#   Provider A (pending):   "... avery example Pending enrollment in ..."
 #   Provider A (processed): "Thank you. Your transaction has been processed.
-#                            bennet sherwin Enrollment in ..."
+#                            jordan example Enrollment in ..."
 # The Active RH forms anchor on the "[Pending] enrollment in" phrase that
 # *follows* the name rather than on an "Order Summary:" label, because the
 # processed-transaction variant carries no such label. "Pending" is part of the
@@ -162,7 +162,7 @@ NON_NAME_WORDS = frozenset(
 )
 
 CHILD_PAT_PARTS = [
-    # Stop before the next "Label:" token — "Student: Bruce Sherwin Class: ..."
+    # Stop before the next "Label:" token — "Student: Avery Example Class: ..."
     # would otherwise capture the word "Class" as part of the name.
     re.compile(r"Student:\s*(?P<name>[a-z][a-z\s'\-]*?[a-z])(?=\s+[a-z]+:|\s*[\r\n]|$)", re.I),
     re.compile(r"(?P<name>[a-z][a-z\s'\-]*?[a-z])\s+(?:pending\s+)?enrollment\s+in\b", re.I),
@@ -315,13 +315,13 @@ def _clean_registrant_name(raw: str | None) -> str | None:
     """Normalize a captured registrant name, or None if it is really prose.
 
     The Active RH pattern is not anchored on a fixed label, so a capture can
-    pick up preceding sentence text ("...has been processed. bennet sherwin",
+    pick up preceding sentence text ("...has been processed. jordan example",
     or in a newsletter, "...families have found"). Trim to the trailing words
     after any sentence boundary, then require every word to look like part of a
     personal name.
 
     Casing cannot make this distinction on its own: the real names arrive
-    lowercase from the vendor ("bennet sherwin") while the prose is
+    lowercase from the vendor ("jordan example") while the prose is
     sentence-case ("Have Found"), so a capitalization test would invert the
     correct answer. Screening against a function-word list separates them.
     """

@@ -45,7 +45,7 @@ src/                      # all Python source packages (installable via package-
   diagrams/               # Mermaid diagram generation (flowchart/sequence/gantt/pie; telemetry cost/token pies)
   slides/                 # generate PowerPoint decks from YAML deck definitions
   sheets/                 # generate styled .xlsx spreadsheets from YAML workbook definitions
-  workflow/               # YAML DAG workflow engine (27 subcommands; see docs/workflow-engine.md)
+  workflow/               # YAML DAG workflow engine (28 subcommands; see docs/workflow-engine.md)
   core/                   # shared helpers
   telemetry/              # Claude Code session telemetry (cost, tokens, TUI)
   worker/                 # background job queue and daemon
@@ -308,6 +308,10 @@ Always pass `-t .` with `-s tests/<pkg>` (the repo requires it anyway:
     failing on any error in a file that was clean at baseline
   - `make typecheck-ratchet` — repo-wide, failing only if a package's error
     count grew
+- `[tool.mypy] warn_unused_ignores = true` in `pyproject.toml` makes a stale
+  `# type: ignore` fail both gates (and IDE/ad-hoc `mypy`). For an ignore needed
+  on one platform only, write `# type: ignore[code, unused-ignore]`; don't drop
+  the flag.
 - CI runs both in a dedicated `typecheck` job. It needs `fetch-depth: 0`; a
   shallow clone has no merge-base, and the changed-files diff would come back
   empty — a pass that checked nothing. The script hard-fails on an unresolvable
@@ -661,7 +665,7 @@ and hit a gap the YAML didn't cover, fix the YAML — that is how these get bett
 # Visualization + orchestration
 ./bin/charts render <spec.json>          # render a chart (also: grid, reshape)
 ./bin/diagrams from-yaml <spec.yaml>     # Mermaid from YAML (also: render, validate, embed, telemetry)
-./bin/workflow run <workflow.yaml>       # run a YAML DAG (27 subcommands; see docs/workflow-engine.md)
+./bin/workflow run <workflow.yaml>       # run a YAML DAG (28 subcommands; see docs/workflow-engine.md)
 ```
 
 ## Auto-Familiarization
