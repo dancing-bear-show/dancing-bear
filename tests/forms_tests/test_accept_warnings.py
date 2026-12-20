@@ -5,7 +5,8 @@ from __future__ import annotations
 from forms.preflight import preflight
 from forms.report import Report
 from forms.spec import SpecError, dump_spec, parse_spec
-from tests.forms_tests.fixtures import ZERO_SHA, Fixture, FormsCase, mini, swap
+from tests.forms_tests.fixtures_build import Fixture
+from tests.forms_tests.fixtures_case import ZERO_SHA, FormsCase, mini, swap
 
 NO_MAX_LEN = ("required: true, max_len: 30", "required: true")  # member_name -> W_NO_MAX_LEN
 NO_LABEL = (', label: "Agree"}', "}")  # agree -> W_NO_LABEL
@@ -77,7 +78,7 @@ class TestPreflightStrict(AcceptCase):
         self.assertEqual({f.code for f in report.errors(strict=True)}, {"W_UNMAPPED"})
 
     def test_cli_preflight_strict_exit_codes(self):
-        from tests.forms_tests.fixtures import run_forms
+        from tests.forms_tests.fixtures_case import run_forms
 
         fx = self.fixture("flat")
         self.edit(fx, NO_MAX_LEN)
