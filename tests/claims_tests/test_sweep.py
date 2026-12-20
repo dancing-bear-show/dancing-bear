@@ -15,7 +15,7 @@ import unittest
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
-from unittest import mock
+from unittest.mock import patch
 
 import yaml
 
@@ -308,7 +308,7 @@ class TestApply(SweepCase):
         super().setUp()
         self.a = pdf(self.inbox / "physio-1.pdf", "one")
         self.b = pdf(self.inbox / "physio-2.pdf", "two")
-        self.text = mock.patch(
+        self.text = patch(
             "claims.statements.pdf_to_text",
             return_value="Invoice #A-1042\nDate: December 15, 2026\nTotal paid $85.00\n",
         )
@@ -387,7 +387,7 @@ class TestApply(SweepCase):
         result, planned = self.plan()
         conflict = pdf(self.intake / "APR-2026-12-16-b.pdf", "raced in")
         with (
-            mock.patch.object(sweep_mod, "_check_destinations"),
+            patch.object(sweep_mod, "_check_destinations"),
             self.assertRaises(ConfigError) as ctx,
         ):
             apply_sweep(self.cfg, result, planned)
@@ -428,7 +428,7 @@ class TestGuesses(unittest.TestCase):
         self.assertEqual(g.invoice, "INV-77")
 
     def test_no_pdftotext_means_no_guess(self) -> None:
-        with mock.patch("claims.statements.shutil.which", return_value=None):
+        with patch("claims.statements.shutil.which", return_value=None):
             self.assertIsNone(sweep_mod.guess_from_pdf(Path("x.pdf")))
 
 
@@ -560,7 +560,7 @@ class TestGmail(SweepCase):
 
     def test_cli_gmail_apply(self) -> None:
         fake = self.client()
-        with mock.patch("claims.sweep_sources.gmail_client", return_value=fake) as factory:
+        with patch("claims.sweep_sources.gmail_client", return_value=fake) as factory:
             rc, out, _ = run(
                 "round", "sweep", "3", "--since", "2026-12-01", "--gmail-profile", "p",
                 "--config", str(self.env.config_path), "--apply",
