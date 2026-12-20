@@ -358,29 +358,27 @@ def apply_sweep(cfg: ClaimsConfig, result: SweepResult, planned: list[_Planned])
     intake.mkdir(mode=0o700, parents=True, exist_ok=True)
     have = {e["sha256"] for e in existing}
     copied: list[_Planned] = []
-    copy_error: Exception | None = None
+
+    def record() -> None:
+        """Write sweep.yaml for whatever reached intake/."""
+        if not copied:
+            return
+        entries = existing + [_entry(p) for p in copied if p.item.sha256 not in have]
+        atomic_write_text(
+            sweep_path,
+            dump_sweep(result.round, entries),
+            refuse_symlink=True,
+            new_file_mode=0o600,
+            keep_existing_mode=False,
+        )
+
     try:
         for p in planned:
             _copy_one(intake, p)
             copied.append(p)
             p.item.guess = guess_from_pdf(intake / p.item.file)
-    except Exception as exc:  # re-raised below, after sweep.yaml records what landed
-        copy_error = exc
-    # Record whatever reached intake/, even when a later copy failed.
-    if copied:
-        entries = existing + [_entry(p) for p in copied if p.item.sha256 not in have]
-        try:
-            atomic_write_text(
-                sweep_path,
-                dump_sweep(result.round, entries),
-                refuse_symlink=True,
-                new_file_mode=0o600,
-                keep_existing_mode=False,
-            )
-        except Exception as write_error:
-            if copy_error is not None:
-                write_error.__cause__ = copy_error  # keep both causes
-            raise
-    if copy_error is not None:
-        raise copy_error
+    except BaseException:  # incl. Ctrl-C: record what landed, then re-raise
+        record()  # if this fails too, Python chains the copy error as its __context__
+        raise
+    record()
     return result

@@ -468,8 +468,24 @@ class TestApply(SweepCase):
         ):
             apply_sweep(self.cfg, result, planned)
         self.assertEqual(str(ctx.exception), "disk full")
-        self.assertIsInstance(ctx.exception.__cause__, ConfigError)
-        self.assertIn("second copy failed", str(ctx.exception.__cause__))
+        self.assertIsInstance(ctx.exception.__context__, ConfigError)
+        self.assertIn("second copy failed", str(ctx.exception.__context__))
+
+    def test_interrupt_mid_copy_still_records_what_landed(self) -> None:
+        result, planned = self.plan()
+        real_copy = sweep_mod._copy_one
+        calls: list[str] = []
+
+        def copy(intake: Path, p: Any) -> None:
+            calls.append(p.item.file)
+            if len(calls) == 2:
+                raise KeyboardInterrupt
+            real_copy(intake, p)
+
+        with patch("claims.sweep._copy_one", copy), self.assertRaises(KeyboardInterrupt):
+            apply_sweep(self.cfg, result, planned)
+        doc = yaml.safe_load((self.round_dir / SWEEP_FILE).read_text(encoding="utf-8"))
+        self.assertEqual([e["file"] for e in doc["candidates"]], [f"intake/{calls[0]}"])
 
     def test_copy_error_still_raised_after_sweep_yaml_is_written(self) -> None:
         result, planned = self.plan()
