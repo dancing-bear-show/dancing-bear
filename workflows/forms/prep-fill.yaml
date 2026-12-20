@@ -76,7 +76,9 @@ stages:
       an empty file readable by the owner only: run
         umask 077 && : > {fill_out}
       and confirm with ls -l that the mode is -rw-------. Do not print the
-      path contents. Never create anything inside the checkout.
+      path contents. Never create anything inside the checkout. The general
+      rule to write only inside the workspace has one exception here: {fill_out}
+      and its parent directory are authorised for this stage.
     agent:
       role: code-writer
       tools: [Read, Write, Bash]
@@ -103,7 +105,8 @@ stages:
       carrying:
         name, kind, required (true or false; true also when required_if is
         set, with required_if noted as a field name), and the constraints that
-        apply: max_len, length (comb), options (list of option keys and
+        apply: max_len, comb cell count as comb_cells (the spec's length for
+        an AcroForm comb field, its cells for an inject comb entry), options (list of option keys and
         labels for choice fields), split or widths, charset, order and sep for
         dates, and decimals or max_digits for amounts.
       For a table also record the slot count, min_rows and the column list
@@ -137,8 +140,9 @@ stages:
     kind: execute
     description: >
       Draft the fill file for the form described by {spec}, writing it to
-      {fill_out}. Always write {workspace}/draft/unknowns.txt and
-      {workspace}/draft/draft-result.json, on every path.
+      {fill_out}. The general rule to write only inside the workspace has one
+      exception here: {fill_out} is authorised for this stage. Always write {workspace}/outputs/draft/unknowns.txt and
+      {workspace}/outputs/draft/draft-result.json, on every path.
 
       If {workspace}/outputs/field-list.json holds only the line "refused",
       write unknowns.txt empty, write draft-result.json with status refused,
@@ -164,7 +168,9 @@ stages:
       including numbers, dates and identifiers such as "01234567" or
       "2025-03-14", so YAML never retypes them. Respect each field's
       constraints from the catalogue: choice values must be one of the option
-      keys, text must fit max_len, comb fields must be exactly their length.
+      keys, text must fit max_len, comb values must not exceed the comb cell count
+      (length, or cells for inject entries). A shorter comb value is fine:
+      it is placed in the leading cells, so never pad it.
       Use the carried-over value from the earlier fill only when the field
       means the same thing on this form.
 
@@ -173,7 +179,7 @@ stages:
       invent a plausible value or fill from general knowledge. If a value
       cannot be sourced with confidence, leave the field out of the file
       entirely and list it. For every field, table row column or option
-      group you leave out, add one line to {workspace}/draft/unknowns.txt of
+      group you leave out, add one line to {workspace}/outputs/draft/unknowns.txt of
       the form
         <field name> <reason>
       where the reason is exactly one of: not_in_sources, ambiguous,
@@ -183,7 +189,7 @@ stages:
       fields that you cannot fill must appear there. Table rows you cannot
       source are listed by table name and row number.
 
-      {workspace}/draft/draft-result.json is a single JSON object with the
+      {workspace}/outputs/draft/draft-result.json is a single JSON object with the
       keys status (drafted or refused), filled (list of field names written),
       unknown_count and sources_read (a count, not paths). Names and counts
       only.
@@ -205,11 +211,11 @@ stages:
         mode: generate
         description: >
           Drafted fill file at {fill_out}, unknown field names at
-          {workspace}/draft/unknowns.txt and a value-free result at
-          {workspace}/draft/draft-result.json.
+          {workspace}/outputs/draft/unknowns.txt and a value-free result at
+          {workspace}/outputs/draft/draft-result.json.
     writes_to:
-      - draft/unknowns.txt
-      - draft/draft-result.json
+      - outputs/draft/unknowns.txt
+      - outputs/draft/draft-result.json
 
   - name: validate-draft
     kind: gather
@@ -217,7 +223,7 @@ stages:
       Independently check the drafted fill; do not trust the drafter's result.
       Always write {workspace}/validation/draft-verdict.txt.
 
-      If {workspace}/draft/draft-result.json does not have status drafted,
+      If {workspace}/outputs/draft/draft-result.json does not have status drafted,
       write a first line of FAIL and the reason "no_draft", and stop. Otherwise
       first run chmod 600 {fill_out} and confirm with ls -l that the mode is
       -rw-------. Then run:
@@ -254,8 +260,8 @@ stages:
       Present the drafted fill for human review. The human edits the fill
       file themselves; this stage never changes it.
 
-      Read {workspace}/draft/draft-result.json,
-      {workspace}/draft/unknowns.txt and
+      Read {workspace}/outputs/draft/draft-result.json,
+      {workspace}/outputs/draft/unknowns.txt and
       {workspace}/validation/draft-verdict.txt. Show the user, by field name
       only: the filled fields, the unknown fields each with its reason word,
       the validation verdict and its findings (field names and codes), and
@@ -325,7 +331,7 @@ stages:
       Write the run report to {workspace}/outputs/prep-fill-report.md. Read
       {workspace}/validation/spec-preflight-verdict.txt,
       {workspace}/validation/output-path.json,
-      {workspace}/draft/draft-result.json, {workspace}/draft/unknowns.txt,
+      {workspace}/outputs/draft/draft-result.json, {workspace}/outputs/draft/unknowns.txt,
       {workspace}/validation/draft-verdict.txt,
       {workspace}/validation/draft-review-decision.md and
       {workspace}/validation/final-verdict.txt. Do not Read {fill_out}.

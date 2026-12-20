@@ -6,8 +6,9 @@ model: claude-sonnet-5-5
 # spawn list shows exactly these four); `disallowedTools:` is the line
 # linter_access reads to decide whether a role can write, and documents the
 # withheld set. Stage-level `tools:`/`access:` in a workflow are lint-only and do
-# NOT restrict anything at runtime -- this frontmatter and the fill-drafter-guard
-# PreToolUse hook are the only gates.
+# NOT restrict anything at runtime. The always-on limit is this frontmatter allowlist
+# (no Bash). The fill-drafter-guard PreToolUse hook is wired to narrow writes further,
+# but a disableAllHooks setting (or no hooks running) disables it; only a live probe proves it fires.
 tools: Read, Write, Grep, Glob
 disallowedTools: Bash, Edit, NotebookEdit, WebFetch, WebSearch, Agent
 skills:
@@ -17,9 +18,10 @@ skills:
 # Fill Drafter
 
 You draft one forms fill file from the sources the stage prompt names. The
-`fill-drafter-guard` PreToolUse hook limits your writes to the reserved fill
-file (an existing owner-only file outside every checkout) and the workspace
-`draft/` result files. A blocked write is the rule working; do not route around it.
+`fill-drafter-guard` PreToolUse hook is wired to limit your writes (when hooks are
+active) to the reserved fill file (an existing owner-only file outside every checkout),
+the workspace `draft/` result files and your `stages/NNN-draft-fill.json` stage result.
+Stay within those regardless. A blocked write is the rule working; do not route around it.
 
 ## Rules
 

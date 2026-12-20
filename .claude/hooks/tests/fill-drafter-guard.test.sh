@@ -22,7 +22,7 @@ REPO_ROOT=$(cd "$(dirname "$HOOK")/../.." && pwd -P)
 SCRATCH=$(cd -P "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$SCRATCH" "$REPO_ROOT/.fill-drafter-test-link"' EXIT
 
-mkdir -p "$SCRATCH/out" "$SCRATCH/ws/draft" "$SCRATCH/fakerepo/sub"
+mkdir -p "$SCRATCH/out" "$SCRATCH/ws/draft" "$SCRATCH/ws/stages/x" "$SCRATCH/fakerepo/sub"
 : > "$SCRATCH/fakerepo/.git"                 # a nested checkout marker
 ( umask 077; : > "$SCRATCH/out/fill.yaml" )  # the reserved fill file: empty, 0600
 ( umask 077; printf 'form: x\nvalues: {}\n' > "$SCRATCH/out/rewrite.yaml" )
@@ -53,6 +53,8 @@ run ALLOW fill-drafter Write "$SCRATCH/out/rewrite.yaml"
 run ALLOW fill-drafter Write "$SCRATCH/ws/draft/unknowns.txt"
 run ALLOW fill-drafter Write "$SCRATCH/ws/draft/draft-result.json"
 run ALLOW fill-drafter Write "$SCRATCH/newws/draft/unknowns.txt"
+run ALLOW fill-drafter Write "$SCRATCH/ws/stages/003-draft-fill.json"
+run ALLOW fill-drafter Write "$SCRATCH/newws/stages/012-draft-fill.json"
 run ALLOW fill-drafter Read "$REPO_ROOT/src/forms/spec.py"
 run ALLOW fill-drafter Grep "$REPO_ROOT"
 run ALLOW fill-drafter Glob "$REPO_ROOT"
@@ -76,6 +78,13 @@ run BLOCK fill-drafter Write "$SCRATCH/out/notes.txt"
 run BLOCK fill-drafter Write "$SCRATCH/out/new.yaml"
 run BLOCK fill-drafter Write "$SCRATCH/ws/unknowns.txt"
 run BLOCK fill-drafter Write "$SCRATCH/ws/draft/other.txt"
+run BLOCK fill-drafter Write "$SCRATCH/ws/stages/003-other.json"
+run BLOCK fill-drafter Write "$SCRATCH/ws/stages/x/003-draft-fill.json"
+run BLOCK fill-drafter Write "$SCRATCH/ws/stages/03-draft-fill.json"
+run BLOCK fill-drafter Write "$SCRATCH/ws/stages/0003-draft-fill.json"
+run BLOCK fill-drafter Write "$SCRATCH/ws/003-draft-fill.json"
+run BLOCK fill-drafter Write "$SCRATCH/ws/stages/003-draft-fill.json/../003-x.json"
+run BLOCK fill-drafter Write "$REPO_ROOT/stages/003-draft-fill.json"
 run BLOCK fill-drafter Write ""
 
 echo "--- fill-drafter: other tools: must BLOCK ---"

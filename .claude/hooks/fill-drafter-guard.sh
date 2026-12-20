@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
-# PreToolUse hook -- confine the `fill-drafter` agent (forms-prep-fill's draft-fill stage).
+# PreToolUse hook -- wired to confine the `fill-drafter` agent (forms-prep-fill's
+# draft-fill stage) when PreToolUse hooks are active.
+#
+# STATUS: a `disableAllHooks` setting (or no hooks running) disables this guard
+# entirely. Treat the confinement as unverified until a live probe shows this hook
+# firing. The always-on limit is the agent frontmatter `tools:`
+# allowlist (Read, Write, Grep, Glob; no Bash).
 #
 # Contract: exit 2 blocks the tool call and shows stderr to Claude. Exit 0 allows.
 #
@@ -24,7 +30,7 @@
 #        `.claude/worktrees/` path, and no resolved ancestor directory holds a `.git`
 #        entry (a file for worktrees, a directory for the main checkout). A symlink
 #        pointing into a checkout therefore lands inside it and is refused.
-#     3. It is one of two shapes (the hook cannot be told the workflow params, so the
+#     3. It is one of three shapes (the hook cannot be told the workflow params, so the
 #        allowed shapes are derived from what check-output-path / the prompt create):
 #          a. the reserved fill file: an EXISTING regular file, mode 0600, named
 #             *.yaml / *.yml, that is empty or already holds a top-level `form:` key.
@@ -34,6 +40,8 @@
 #             (credentials.ini, keys) does not qualify.
 #          b. the workspace result files: exactly `unknowns.txt` or
 #             `draft-result.json` directly inside a directory named `draft`.
+#          c. the stage result file: exactly `NNN-draft-fill.json` (three digits)
+#             directly inside a directory named `stages`.
 #   Anything else (Bash, Edit, NotebookEdit, WebFetch, WebSearch, Agent, MCP, ...) -> block.
 #
 # Pure bash + jq. Fails closed on an unparsable payload.
@@ -116,6 +124,13 @@ parent=$(basename "$(dirname "$RESOLVED")")
 if [ "$parent" = "draft" ] && { [ "$base" = "unknowns.txt" ] || [ "$base" = "draft-result.json" ]; }; then
   exit 0
 fi
+
+# Shape (c): the stage result file, exactly NNN-draft-fill.json directly inside `stages`.
+case "$base" in
+  [0-9][0-9][0-9]-draft-fill.json)
+    [ "$parent" = "stages" ] && exit 0
+    ;;
+esac
 
 # Shape (a): the reserved fill file.
 case "$base" in
