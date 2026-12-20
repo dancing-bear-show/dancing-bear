@@ -5,9 +5,10 @@ from __future__ import annotations
 import os
 import unittest
 
-from forms.preflight import preflight, text_width
+from forms.preflight import preflight
 from forms.report import Report
 from forms.spec import parse_spec
+from forms.textmetrics import text_width
 from tests.forms_tests.fixtures_build import Fixture, template_sha256, write_fixture
 from tests.forms_tests.fixtures_case import FormsCase, run_forms, swap
 from tests.forms_tests.fixtures_read import cap_text_maxlen, rewrite_template

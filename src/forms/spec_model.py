@@ -14,6 +14,8 @@ FieldKind = Literal[
     "text", "money", "integer", "date", "date-split", "split", "comb", "choice", "checkbox"
 ]
 MatchMode = Literal["full", "short"]
+InjectKind = Literal["text", "comb", "checkbox", "choice"]
+Rect = tuple[float, float, float, float]
 DATE_PARTS: tuple[str, ...] = ("year", "month", "day")
 MONEY_SPLIT_PARTS: tuple[str, ...] = ("dollars", "cents")
 FORM_ID_RE: str = r"[a-z0-9_-]+"
@@ -146,14 +148,44 @@ class TableSpec:
 
 @dataclass(frozen=True)
 class InjectSpec:
-    """Phase-2 coordinate injection target."""
+    """One coordinate-injection target on a widget-less template (PDF points, top-left origin).
+
+    ``text`` and ``checkbox`` use ``rect``; ``comb`` uses ``x``/``y0``/``y1``/``cells``/
+    ``cell_width``; ``choice`` uses ``options`` (option name -> rect).
+    """
 
     name: str
+    kind: InjectKind
     page: int
-    x: float
-    y: float
-    font: int = 9
+    rect: Rect | None = None
+    options: dict[str, Rect] | None = None
+    x: float = 0.0
+    y0: float = 0.0
+    y1: float = 0.0
+    cells: int = 0
+    cell_width: float = 0.0
+    font: float = 10.0
+    min_font: float = 5.0
+    pad: float = 3.0
     align: str = "left"
+    charset: str = "any"
+    required: bool = False
+
+    def rects(self) -> dict[str, Rect]:
+        """Every target rectangle by sub-name ("" for the entry itself, option names for a choice)."""
+        if self.kind == "choice":
+            return dict(self.options or {})
+        if self.kind == "comb":
+            return {
+                str(i): (
+                    self.x + i * self.cell_width,
+                    self.y0,
+                    self.x + (i + 1) * self.cell_width,
+                    self.y1,
+                )
+                for i in range(self.cells)
+            }
+        return {"": self.rect or (0.0, 0.0, 0.0, 0.0)}
 
 
 @dataclass(frozen=True)
@@ -187,6 +219,12 @@ class FormSpec:
     source_path: str
     ignore_prefixes: tuple[str, ...] = ()
     accept_warnings: frozenset[str] = frozenset()
+    pages: tuple[int, ...] = ()
+
+    @property
+    def is_overlay(self) -> bool:
+        """True for an inject-only spec (coordinate overlay, no widget mapping)."""
+        return bool(self.inject or self.pages)
 
     def template_abspath(self) -> str:
         """template_path resolved against the spec file's directory."""

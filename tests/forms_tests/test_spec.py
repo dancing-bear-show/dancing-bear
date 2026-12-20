@@ -259,15 +259,14 @@ class TestSpecErrors(unittest.TestCase):
     def test_logical_name_collisions(self):
         table = "tables:\n  a:\n    slots: 1\n    row:\n      c: {pdf: c, kind: text}"
         self.assertSpecError(mini("  a: {pdf: a, kind: text}", table))
-        inject = "inject:\n  a: {page: 1, x: 1, y: 1, font: 9, align: left}"
-        self.assertSpecError(mini("  a: {pdf: a, kind: text}", inject))
 
-    def test_inject_section_parses_when_names_are_distinct(self):
-        inject = "inject:\n  z: {page: 2, x: 10.5, y: 20, font: 8, align: right}"
-        spec = parse_spec(mini("  a: {pdf: a, kind: text}", inject))
-        self.assertEqual(
-            (spec.inject["z"].page, spec.inject["z"].x, spec.inject["z"].align), (2, 10.5, "right")
-        )
+    def test_inject_cannot_share_a_spec_with_fields(self):
+        inject = "inject:\n  z: {kind: text, page: 1, rect: [1, 1, 50, 20]}"
+        error = self.assertSpecError(mini("  a: {pdf: a, kind: text}", inject))
+        self.assertIn("overlay_with_fields", str(error))
+
+    def test_pages_cannot_share_a_spec_with_fields(self):
+        self.assertSpecError(mini("  a: {pdf: a, kind: text}", "pages: [1]"))
 
     def test_yaml_syntax_error_reports_line_and_column_only(self):
         error = self.assertSpecError("form: mini\nfields: [QZXQ7k01\n  : : :\n")

@@ -14,6 +14,7 @@ ALL_CODES = {
     "E_INTERNAL",
     "E_TEMPLATE",
     "E_NO_WIDGETS",
+    "E_INJECT_TARGET",
     "E_UNRESOLVED",
     "E_KIND_MISMATCH",
     "E_OVERFLOW",

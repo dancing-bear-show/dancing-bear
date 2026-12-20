@@ -6,6 +6,9 @@ no on-states. Values are compared in memory and never printed.
 
 Codes: E_XREF_DRIFT, E_READBACK, E_CHECKBOX_STATE, E_STALE_VALUE, E_TRUNCATED,
 E_TEMPLATE_HASH, E_PAGE_COUNT, E_ATTACHMENT_ORDER, E_SIDECAR, I_POST_FLATTENED.
+
+An inject (overlay) spec has no widgets: its regions are read back by
+``inject.verify_overlays`` (E_READBACK for text/comb, E_CHECKBOX_STATE for X marks).
 """
 
 from __future__ import annotations
@@ -15,6 +18,8 @@ from typing import TYPE_CHECKING, Any
 from core.fileutil import file_sha256
 
 from .attachments import AttachmentRecord, expected_records, page_hash
+from .inject import form_page_count, verify_overlays
+from .inject_plan import plan_overlays
 from .inspect import FieldInfo, list_fields_doc, open_pdf
 from .labels import bind_choices
 from .names import choice_slots, resolve
@@ -190,6 +195,17 @@ def _check_widgets(
     report.checked += len(plan.writes) + len(resolution.unmapped)
 
 
+def _check_overlays(
+    report: Report, spec: FormSpec, fill: FillFile, tdoc: pymupdf.Document, out: pymupdf.Document
+) -> None:
+    """Re-plan the overlays from the fill and compare each region of ``out`` with the plan."""
+    replan = Report("validate")
+    overlays = plan_overlays(spec, fill, replan)
+    for finding in replan.errors():
+        report.add("error", "E_READBACK", finding.field)
+    verify_overlays(report, spec, overlays, tdoc, out)
+
+
 def validate_post(
     spec: FormSpec,
     fill: FillFile,
@@ -221,9 +237,11 @@ def validate_post(
     out = open_pdf(pdf_path)
     try:
         fields = template_fields if template_fields is not None else list_fields_doc(tdoc)
-        _check_pages(report, out, sc, tdoc.page_count)
+        _check_pages(report, out, sc, form_page_count(spec, tdoc.page_count))
         _check_attachments(report, out, sc, fill)
-        if sc.flattened:
+        if spec.is_overlay:
+            _check_overlays(report, spec, fill, tdoc, out)
+        elif sc.flattened:
             _check_flattened(report, out, sc.template_pages)
         else:
             _check_widgets(report, spec, fill, tdoc, fields, out)

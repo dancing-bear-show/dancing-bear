@@ -1,6 +1,6 @@
 """Preflight: check a form spec against its BLANK template. Pure read.
 
-Codes: E_TEMPLATE, E_NO_WIDGETS, E_UNRESOLVED, E_KIND_MISMATCH, E_OVERFLOW,
+Codes: E_TEMPLATE, E_NO_WIDGETS, E_INJECT_TARGET, E_UNRESOLVED, E_KIND_MISMATCH, E_OVERFLOW,
 W_UNMAPPED, W_NO_LABEL, E_LABEL_NOT_FOUND, E_LABEL_AMBIGUOUS, W_NO_MAX_LEN,
 E_TEMPLATE_HASH, I_LABEL_MAP, W_XFA. Findings carry names only.
 """
@@ -13,24 +13,18 @@ from typing import cast
 from core.fileutil import file_sha256
 
 from .formats import worst_case
+from .inject import check_targets
 from .inspect import FieldInfo, has_xfa, list_fields_doc, open_pdf
 from .labels import bind_choices
 from .names import Resolution, Resolved, choice_slots, resolve
 from .report import Report
 from .spec_model import FieldSpec, FormSpec
+from .textmetrics import text_width
 
 PADDING = 2.0  # internal padding, pt per side
 _TEXT_KINDS = frozenset({"text", "money", "integer", "date", "date-split", "split"})
 _TEXT_WIDGETS = frozenset({"text", "combobox"})
 _BUTTON_WIDGETS = frozenset({"checkbox", "radio"})
-_FONT = "helv"
-
-
-def text_width(text: str, font_size: float) -> float:
-    """Helv width of ``text`` at ``font_size`` (padding is the caller's)."""
-    import pymupdf
-
-    return float(pymupdf.get_text_length(text, fontname=_FONT, fontsize=font_size))
 
 
 def fits(text: str, info: FieldInfo, font_size: float) -> bool:
@@ -191,6 +185,11 @@ def preflight(spec: FormSpec, *, strict: bool = False, template_path: str | None
         report.add("error", "E_TEMPLATE", "")
         return report
     try:
+        if spec.is_overlay:
+            check_targets(report, spec, doc)
+            if digest != spec.template_sha256.casefold():
+                report.add("error", "E_TEMPLATE_HASH", "", change="sha256")
+            return report
         fields = list_fields_doc(doc)
         if not fields:
             report.add("error", "E_NO_WIDGETS", "")

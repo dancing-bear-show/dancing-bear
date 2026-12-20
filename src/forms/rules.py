@@ -13,6 +13,7 @@ from typing import Any
 
 from .fillfile import FillFile
 from .formats import FormatError, canonical, exact_context, format_value, typed_value
+from .inject_plan import plan_overlays
 from .report import Finding, Report
 from .spec_model import FieldSpec, FormSpec, Rule, did_you_mean, is_logical_name, safe_key
 
@@ -149,10 +150,12 @@ def validate_pre(spec: FormSpec, fill: FillFile) -> Report:
     _check_unknown(report, fill.extra_keys, _TOP_LEVEL)
     for path in fill.unquoted:
         report.add("warn", "W_UNQUOTED_VALUE", _display_path(path))
-    _check_unknown(report, list(fill.values), spec.fields)
+    _check_unknown(report, list(fill.values), {**spec.fields, **spec.inject})
     for name, field_spec in spec.fields.items():
         _check_value(report, field_spec, name, fill.values, spec.fields)
     _check_tables(report, spec, fill)
+    report.checked += len(spec.inject)
+    plan_overlays(spec, fill, report)
     report.extend(check_rules(spec, fill))
     _check_attachments(report, fill)
     return report

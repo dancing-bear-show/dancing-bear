@@ -55,7 +55,7 @@ CLI help:
 | Diagrams | `./bin/diagrams` | Mermaid diagram generation |
 | Slides | `./bin/slides` | Generate PowerPoint decks from YAML |
 | Sheets | `./bin/sheets` | Generate styled .xlsx spreadsheets from YAML |
-| Forms | `./bin/forms` | Fill AcroForm PDFs from a form spec; inspect, preflight, validate |
+| Forms | `./bin/forms` | Fill AcroForm PDFs from a form spec, or draw values at coordinates on widget-less PDFs (`inject:`); inspect, preflight, validate |
 | Claims | `./bin/claims` | Reconcile insurance receipts against claim statements; track caps; fill per-round claim forms |
 | Telemetry | `./bin/telemetry` | Claude Code session cost and token telemetry |
 | Worker | `./bin/worker` | Background job queue and daemon |

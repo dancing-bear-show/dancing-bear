@@ -35,7 +35,7 @@ app = CLIApp("forms", "AcroForm PDF fill toolkit", add_common_args=False)
 
 FORMATS = ("text", "json")
 INSPECT_FORMATS = ("text", "json", "yaml")
-ZERO_WIDGETS = "0 widgets; use an inject: section (phase 2); see forms spec docs"
+ZERO_WIDGETS = "0 widgets; use an inject: section; see forms spec docs"
 
 
 @lru_cache(maxsize=1)
@@ -154,13 +154,17 @@ def _inspect_text(args: argparse.Namespace) -> str:
     fields = _inspect.list_fields(args.pdf)
     if not args.starter_spec:
         return _inspect_payload(list(fields), args.format)
-    if not fields:
-        return ZERO_WIDGETS
     from .spec import dump_spec
 
     form_id = _form_id(args.pdf)
-    spec = _inspect.starter_spec(fields, os.path.abspath(args.pdf), file_sha256(args.pdf), form_id)
-    text = dump_spec(spec)
+    template, digest = os.path.abspath(args.pdf), file_sha256(args.pdf)
+    if fields:
+        text = dump_spec(_inspect.starter_spec(fields, template, digest, form_id))
+    else:
+        sizes = _inspect.page_sizes(args.pdf)
+        text = _page_size_comments(sizes) + dump_spec(
+            _inspect.overlay_starter_spec(len(sizes), template, digest, form_id)
+        )
     if not args.out_dir:
         return text.rstrip("\n")
     from core.paths import output_dir
@@ -170,6 +174,15 @@ def _inspect_text(args: argparse.Namespace) -> str:
     path = target / f"{form_id}.yaml"
     _write_starter(path, text, force=args.force)
     return f"wrote {path}"
+
+
+def _page_size_comments(sizes: list[tuple[float, float]]) -> str:
+    """Comment header for a widget-less starter: page sizes in points (origin top-left)."""
+    lines = [
+        "# 0 widgets: add inject entries (rects are [x0, y0, x1, y1] in points, origin top-left)"
+    ]
+    lines += [f"# page {n}: {w:.0f} x {h:.0f} pt" for n, (w, h) in enumerate(sizes, start=1)]
+    return "\n".join(lines) + "\n"
 
 
 def _write_starter(path: Path, text: str, *, force: bool) -> None:
