@@ -331,6 +331,17 @@ class WarnUnusedIgnoresTests(TestCase):
         self.assertNotIn("--no-warn-unused-ignores", mr._mypy_cmd())
 
 
+class MypyPathTests(TestCase):
+    def test_pyproject_resolves_first_party_imports_from_src(self):
+        """`changed` passes only some files; without mypy_path, src imports become Any."""
+        import tomllib
+
+        data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
+        # Anchored to the config file, not the cwd: a bare "src" resolves nothing
+        # when mypy is run from another directory.
+        self.assertEqual(data["tool"]["mypy"].get("mypy_path"), "$MYPY_CONFIG_FILE_DIR/src")
+
+
 class CliTests(TestCase):
     def test_requires_a_subcommand(self):
         with self.assertRaises(SystemExit):
