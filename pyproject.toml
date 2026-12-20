@@ -152,6 +152,11 @@ slides = "slides.__main__:main"
 # `# type: ignore[code, unused-ignore]`, not handled by dropping this flag.
 # ignore_missing_imports stays on the command line, unchanged.
 warn_unused_ignores = true
+# Resolve first-party imports from src/ when mypy is given only some files
+# (typecheck-changed). Without it a test-only run cannot find src packages:
+# --ignore-missing-imports turns them into Any, so real errors are hidden and
+# ignores that the full run needs are reported as unused.
+mypy_path = "$MYPY_CONFIG_FILE_DIR/src"
 
 [tool.vulture]
 # Scan src/ wholesale rather than enumerating packages. An enumerated list
