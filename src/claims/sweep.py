@@ -184,6 +184,12 @@ def plan_sweep(
     )
     known = known_hashes(cfg, result.warnings)
     taken = {p.name.lower() for p in intake.iterdir()} if intake.is_dir() else set()
+    # Names already recorded in sweep.yaml stay reserved even if the file left intake/.
+    sweep_path = rnd.dir / SWEEP_FILE
+    if sweep_path.is_file():
+        taken.update(
+            Path(str(e.get("file", ""))).name.lower() for e in load_sweep_entries(sweep_path)
+        )
     found: Counter[str] = Counter()
     dupes: Counter[str] = Counter()
     dupe_of: Counter[str] = Counter()
@@ -352,15 +358,18 @@ def apply_sweep(cfg: ClaimsConfig, result: SweepResult, planned: list[_Planned])
     intake.mkdir(mode=0o700, parents=True, exist_ok=True)
     have = {e["sha256"] for e in existing}
     copied: list[_Planned] = []
+    copy_error: Exception | None = None
     try:
         for p in planned:
             _copy_one(intake, p)
             copied.append(p)
             p.item.guess = guess_from_pdf(intake / p.item.file)
-    finally:
-        # Record whatever reached intake/, even when a later copy failed.
+    except Exception as exc:  # re-raised below, after sweep.yaml records what landed
+        copy_error = exc
+    # Record whatever reached intake/, even when a later copy failed.
+    if copied:
         entries = existing + [_entry(p) for p in copied if p.item.sha256 not in have]
-        if copied:
+        try:
             atomic_write_text(
                 sweep_path,
                 dump_sweep(result.round, entries),
@@ -368,4 +377,10 @@ def apply_sweep(cfg: ClaimsConfig, result: SweepResult, planned: list[_Planned])
                 new_file_mode=0o600,
                 keep_existing_mode=False,
             )
+        except Exception as write_error:
+            if copy_error is not None:
+                write_error.__cause__ = copy_error  # keep both causes
+            raise
+    if copy_error is not None:
+        raise copy_error
     return result

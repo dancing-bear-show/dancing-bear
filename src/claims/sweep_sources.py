@@ -69,17 +69,30 @@ def _head(path: Path) -> bytes:
 # ------------------------------------------------------------------ folder
 
 
+def _skip_warning(source: str, path: Path, exc: OSError) -> str:
+    """Names the file only: never its contents."""
+    return f"{source}: skipped {path.name}: {type(exc).__name__}"
+
+
 def folder_candidates(
-    folder: Path, since: datetime, sweep: SweepConfig | None
+    folder: Path,
+    since: datetime,
+    sweep: SweepConfig | None,
+    warnings: list[str] | None = None,
 ) -> Iterator[Candidate]:
-    """Regular receipt files directly in ``folder`` modified at or after ``since``."""
+    """Receipt files directly in ``folder`` with mtime at/after ``since``; unreadable ones warn."""
     if not folder.is_dir():
         raise UsageError(f"--folder is not a directory: {folder}")
     for p in sorted(folder.iterdir()):
         if p.is_symlink() or not p.is_file():
             continue
-        mtime = datetime.fromtimestamp(p.stat().st_mtime)
-        if mtime < since or not is_receipt_file(p.name, _head(p)):
+        try:
+            mtime = datetime.fromtimestamp(p.stat().st_mtime)
+            if mtime < since or not is_receipt_file(p.name, _head(p)):
+                continue
+        except OSError as exc:
+            if warnings is not None:
+                warnings.append(_skip_warning(FOLDER, p, exc))
             continue
         yield Candidate(
             source=FOLDER,
@@ -94,8 +107,18 @@ def folder_candidates(
 # ------------------------------------------------------------------ whatsapp
 
 
-def whatsapp_candidates(sweep: SweepConfig, since: datetime) -> Iterator[Candidate]:
-    """Media files from each provider's ``whatsapp_chats`` sent at or after ``since``."""
+def _media_name(title: str, path: Path) -> str:
+    """The caption as a name only when it carries the media file's own receipt suffix."""
+    suffix = Path(title).suffix.lower()
+    if suffix in RECEIPT_SUFFIXES and suffix == path.suffix.lower():
+        return Path(title).name
+    return path.name
+
+
+def whatsapp_candidates(
+    sweep: SweepConfig, since: datetime, warnings: list[str] | None = None
+) -> Iterator[Candidate]:
+    """Media from each provider's ``whatsapp_chats`` sent at/after ``since``; unreadable ones warn."""
     from whatsapp.search import search_media  # lazy: optional domain
 
     owner = {c.lower(): p.key for p in sweep.providers.values() for c in p.whatsapp_chats}
@@ -104,8 +127,13 @@ def whatsapp_candidates(sweep: SweepConfig, since: datetime) -> Iterator[Candida
     db = str(sweep.whatsapp_db) if sweep.whatsapp_db else None
     for row in search_media(owner, since.timestamp(), db_path=db):
         path = Path(row.path)
-        name = Path(row.title).name if Path(row.title).suffix else path.name
-        if not is_receipt_file(name, _head(path)):
+        name = _media_name(row.title or "", path)
+        try:
+            if not is_receipt_file(name, _head(path)):
+                continue
+        except OSError as exc:
+            if warnings is not None:
+                warnings.append(_skip_warning(WHATSAPP, path, exc))
             continue
         yield Candidate(
             source=WHATSAPP,

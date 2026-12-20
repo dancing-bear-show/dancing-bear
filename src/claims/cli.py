@@ -278,7 +278,9 @@ def _since(value: str) -> datetime:
     raise argparse.ArgumentTypeError(f"expected YYYY-MM-DD[THH:MM], got {value!r}")
 
 
-def _sweep_candidates(args: argparse.Namespace, cfg: ClaimsConfig) -> list[Candidate]:
+def _sweep_candidates(
+    args: argparse.Namespace, cfg: ClaimsConfig, warnings: list[str]
+) -> list[Candidate]:
     from .sweep_sources import folder_candidates, gmail_candidates, whatsapp_candidates
 
     folders = [Path(os.path.expanduser(f)) for f in args.folder or []]
@@ -288,9 +290,9 @@ def _sweep_candidates(args: argparse.Namespace, cfg: ClaimsConfig) -> list[Candi
         raise UsageError("--whatsapp/--gmail-profile need a sweep: section in claims.yaml")
     out: list[Candidate] = []
     for folder in folders:
-        out.extend(folder_candidates(folder, args.since, cfg.sweep))
+        out.extend(folder_candidates(folder, args.since, cfg.sweep, warnings))
     if args.whatsapp and cfg.sweep:
-        out.extend(whatsapp_candidates(cfg.sweep, args.since))
+        out.extend(whatsapp_candidates(cfg.sweep, args.since, warnings))
     if args.gmail_profile and cfg.sweep:
         out.extend(gmail_candidates(cfg.sweep, args.since, args.gmail_profile))
     return out
@@ -301,7 +303,9 @@ def _sweep_candidates(args: argparse.Namespace, cfg: ClaimsConfig) -> list[Candi
 @round_group.argument(
     "--since", type=_since, required=True, help="Only files received at/after YYYY-MM-DD[THH:MM]"
 )
-@round_group.argument("--folder", action="append", help="Folder to scan (repeatable)")
+@round_group.argument(
+    "--folder", action="append", help="Folder to scan (repeatable; --since uses mtime)"
+)
 @round_group.argument("--whatsapp", action="store_true", help="Scan sweep.providers whatsapp_chats")
 @round_group.argument("--gmail-profile", help="Scan Gmail (credentials.ini profile)")
 @round_group.argument("--apply", action="store_true", help="Copy into intake/ + write sweep.yaml")
@@ -313,7 +317,10 @@ def cmd_round_sweep(args: argparse.Namespace) -> int:
     cfg = _config(args)
     if args.number not in cfg.rounds:
         raise UsageError(f"round {args.number} is not configured (add it under rounds:)")
-    result, planned = plan_sweep(cfg, args.number, args.since, _sweep_candidates(args, cfg))
+    source_warnings: list[str] = []
+    candidates = _sweep_candidates(args, cfg, source_warnings)
+    result, planned = plan_sweep(cfg, args.number, args.since, candidates)
+    result.warnings.extend(source_warnings)
     if args.apply:
         apply_sweep(cfg, result, planned)
     for w in result.warnings:

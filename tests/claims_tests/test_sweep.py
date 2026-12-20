@@ -20,6 +20,7 @@ from unittest.mock import patch
 import yaml
 
 from claims import sweep as sweep_mod
+from claims import sweep_sources
 from claims.cli import main
 from claims.config import SweepConfig, load_config
 from claims.sweep import (
@@ -205,6 +206,40 @@ class TestFolderSource(SweepCase):
         with self.assertRaises(UsageError):
             list(folder_candidates(self.inbox / "nope", SINCE, None))
 
+    def test_unreadable_file_is_skipped_with_a_warning(self) -> None:
+        pdf(self.inbox / "physio-1.pdf", "fine")
+        pdf(self.inbox / "locked.pdf", "secret body")
+        real_head = sweep_sources._head
+
+        def head(path: Path) -> bytes:
+            if path.name == "locked.pdf":
+                raise PermissionError(13, "denied")
+            return real_head(path)
+
+        warnings: list[str] = []
+        with patch("claims.sweep_sources._head", head):
+            found = list(folder_candidates(self.inbox, SINCE, self.cfg.sweep, warnings))
+        self.assertEqual([c.name for c in found], ["physio-1.pdf"])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("locked.pdf", warnings[0])
+        self.assertNotIn("secret", warnings[0])
+
+    def test_cli_reports_unreadable_file_warning(self) -> None:
+        pdf(self.inbox / "physio-1.pdf", "fine")
+        pdf(self.inbox / "locked.pdf", "locked")
+        real_head = sweep_sources._head
+
+        def head(path: Path) -> bytes:
+            if path.name == "locked.pdf":
+                raise PermissionError(13, "denied")
+            return real_head(path)
+
+        with patch("claims.sweep_sources._head", head):
+            rc, out, err = self.sweep_cli()
+        self.assertEqual(rc, 0)
+        self.assertIn("warning: folder: skipped locked.pdf", err)
+        self.assertIn("new 1", out)
+
 
 class TestNaming(SweepCase):
     def test_letters_extend_past_z(self) -> None:
@@ -233,6 +268,17 @@ class TestNaming(SweepCase):
 
     def test_existing_intake_name_is_skipped(self) -> None:
         pdf(self.intake / "APR-2026-12-16-a.pdf", "already reviewed")
+        pdf(self.inbox / "physio-1.pdf", "new one")
+        result, _ = self.plan()
+        self.assertEqual([i.file for i in result.new], ["APR-2026-12-16-b.pdf"])
+
+    def test_name_recorded_in_sweep_yaml_stays_reserved(self) -> None:
+        # The reviewer deleted the rejected file; its name must not be reused.
+        self.round_dir.mkdir(parents=True, exist_ok=True)
+        entry = {"file": "intake/APR-2026-12-16-a.pdf", "sha256": "0" * 64}
+        (self.round_dir / SWEEP_FILE).write_text(
+            yaml.safe_dump({"round": 3, "candidates": [entry]}), encoding="utf-8"
+        )
         pdf(self.inbox / "physio-1.pdf", "new one")
         result, _ = self.plan()
         self.assertEqual([i.file for i in result.new], ["APR-2026-12-16-b.pdf"])
@@ -404,6 +450,35 @@ class TestApply(SweepCase):
             apply_sweep(self.cfg, result, planned)
         self.assertIn("source changed", str(ctx.exception))
 
+    def test_sweep_yaml_write_failure_keeps_the_copy_error(self) -> None:
+        result, planned = self.plan()
+        real_copy = sweep_mod._copy_one
+        calls: list[str] = []
+
+        def copy(intake: Path, p: Any) -> None:
+            calls.append(p.item.file)
+            if len(calls) == 2:
+                raise ConfigError("second copy failed")
+            real_copy(intake, p)
+
+        with (
+            patch("claims.sweep._copy_one", copy),
+            patch("claims.sweep.atomic_write_text", side_effect=OSError("disk full")),
+            self.assertRaises(OSError) as ctx,
+        ):
+            apply_sweep(self.cfg, result, planned)
+        self.assertEqual(str(ctx.exception), "disk full")
+        self.assertIsInstance(ctx.exception.__cause__, ConfigError)
+        self.assertIn("second copy failed", str(ctx.exception.__cause__))
+
+    def test_copy_error_still_raised_after_sweep_yaml_is_written(self) -> None:
+        result, planned = self.plan()
+        self.b.write_bytes(b"%PDF-1.4\n% edited\n")
+        with self.assertRaises(ConfigError):
+            apply_sweep(self.cfg, result, planned)
+        self.assertEqual(len(list(self.intake.glob("APR-*"))), 1)
+        self.assertTrue((self.round_dir / SWEEP_FILE).is_file())
+
     def test_symlinked_sweep_yaml_is_refused(self) -> None:
         self.round_dir.mkdir(parents=True)
         target = self.env.root / "target.yaml"
@@ -482,6 +557,49 @@ class TestWhatsApp(SweepCase):
         self.assertEqual(found[0].provider, "APR")
         self.assertEqual(found[0].source, WHATSAPP)
         self.assertEqual(found[0].received, datetime(2026, 12, 16, 9, 30))
+
+    def test_caption_is_not_taken_as_a_file_name(self) -> None:
+        media = self.env.root / "wa" / "Message" / "Media"
+        for rel in ("a/1.jpg", "a/2.jpg", "a/3.jpg", "a/4.jpg"):
+            (media / rel).parent.mkdir(parents=True, exist_ok=True)
+            (media / rel).write_bytes(b"\xff\xd8\xff" + rel.encode())
+        chat = "Example Physio Desk"
+        make_whatsapp(
+            self.env.root,
+            [
+                (chat, RECENT, "Media/a/1.jpg", "Paid 42.50"),
+                (chat, RECENT, "Media/a/2.jpg", "Thanks Dr. Smith"),
+                (chat, RECENT, "Media/a/3.jpg", "Dec receipt.JPG"),
+                (chat, RECENT, "Media/a/4.jpg", "scan.pdf"),
+            ],
+        )
+        found = list(whatsapp_candidates(require_sweep(self, self.cfg.sweep), SINCE))
+        self.assertEqual(
+            sorted(c.name for c in found), ["1.jpg", "2.jpg", "4.jpg", "Dec receipt.JPG"]
+        )
+
+    def test_unreadable_media_is_skipped_with_a_warning(self) -> None:
+        media = self.env.root / "wa" / "Message" / "Media"
+        pdf(media / "a" / "ok.pdf", "ok")
+        pdf(media / "a" / "locked.pdf", "locked")
+        chat = "Example Physio Desk"
+        make_whatsapp(
+            self.env.root,
+            [(chat, RECENT, "Media/a/ok.pdf", ""), (chat, RECENT, "Media/a/locked.pdf", "")],
+        )
+        real_head = sweep_sources._head
+
+        def head(path: Path) -> bytes:
+            if path.name == "locked.pdf":
+                raise PermissionError(13, "denied")
+            return real_head(path)
+
+        warnings: list[str] = []
+        with patch("claims.sweep_sources._head", head):
+            found = list(whatsapp_candidates(require_sweep(self, self.cfg.sweep), SINCE, warnings))
+        self.assertEqual([c.name for c in found], ["ok.pdf"])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("locked.pdf", warnings[0])
 
     def test_search_media_no_chats(self) -> None:
         self.assertEqual(search_media([], 0.0, db_path="/nonexistent"), [])
