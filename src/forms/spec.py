@@ -14,11 +14,21 @@ from pathlib import Path
 from typing import Any, cast
 
 from .report import ACCEPTABLE_WARNINGS
-from .spec_builders import _build_field, _build_inject, _build_rule, _build_table, _enum, _ignore
+from .spec_builders import (
+    _INJECT_KEYS,
+    _INJECT_REQUIRED,
+    _build_field,
+    _build_inject,
+    _build_rule,
+    _build_table,
+    _enum,
+    _ignore,
+)
 from .spec_model import (
     FORM_ID_RE,
     FieldSpec,
     FormSpec,
+    InjectSpec,
     MatchMode,
     Rule,
     SpecError,
@@ -26,6 +36,7 @@ from .spec_model import (
     spec_error,
 )
 from .spec_readers import (
+    _as_int,
     _as_list,
     _as_mapping,
     _as_str,
@@ -43,9 +54,41 @@ _TOP_KEYS = (
     "ignore",
     "rules",
     "inject",
+    "pages",
     "accept_warnings",
 )
+# Minimal valid geometry per kind, only to learn each kind's defaults for dumping.
+_REF_GEOMETRY: dict[str, dict[str, Any]] = {
+    "text": {"rect": [0, 0, 1, 1]},
+    "comb": {"x": 0, "y0": 0, "y1": 1, "cells": 1, "cell_width": 1},
+    "checkbox": {"rect": [0, 0, 1, 1]},
+    "choice": {"options": {"a": {"rect": [0, 0, 1, 1]}}},
+}
 _SHA_RE = re.compile(r"[0-9a-fA-F]{64}")
+
+
+def _build_pages(raw: Any) -> tuple[int, ...]:
+    """1-based template page numbers to keep, in output order; unique."""
+    pages = tuple(
+        _as_int(v, f"pages[{i}]", minimum=1) for i, v in enumerate(_as_list(raw, "pages"))
+    )
+    if len(set(pages)) != len(pages):
+        raise spec_error("pages", "duplicate_page")
+    return pages
+
+
+def _build_overlay(
+    data: dict[str, Any], has_widget_fields: bool
+) -> tuple[dict[str, InjectSpec], tuple[int, ...]]:
+    """The ``inject:`` entries and ``pages:`` list; an overlay spec cannot also map widgets."""
+    inject = {
+        name: _build_inject(name, body, f"inject.{name}")
+        for name, body in _as_mapping(data.get("inject"), "inject").items()
+    }
+    pages = _build_pages(data.get("pages"))
+    if (inject or pages) and has_widget_fields:
+        raise spec_error("inject" if inject else "pages", "overlay_with_fields")
+    return inject, pages
 
 
 def _operand_kind(spec: FormSpec, operand: str, path: str) -> str:
@@ -172,13 +215,10 @@ def parse_spec(text: str, source_path: str = "") -> FormSpec:
         name: _build_table(name, body, f"tables.{name}")
         for name, body in _as_mapping(data.get("tables"), "tables").items()
     }
-    inject = {
-        name: _build_inject(name, body, f"inject.{name}")
-        for name, body in _as_mapping(data.get("inject"), "inject").items()
-    }
-    for name in [*tables, *inject]:
-        if sum(name in group for group in (fields, tables, inject)) > 1:
+    for name in tables:
+        if name in fields:
             raise spec_error(name, "duplicate_name")
+    inject, pages = _build_overlay(data, bool(fields or tables))
     exact, prefixes = _ignore(data.get("ignore"), "ignore")
     rules = tuple(
         _build_rule(r, f"rules[{i}]") for i, r in enumerate(_as_list(data.get("rules"), "rules"))
@@ -194,6 +234,7 @@ def parse_spec(text: str, source_path: str = "") -> FormSpec:
         rules=rules,
         inject=inject,
         source_path=source_path,
+        pages=pages,
         ignore_prefixes=prefixes,
         accept_warnings=_accept_warnings(data.get("accept_warnings"), "accept_warnings"),
     )
@@ -267,6 +308,23 @@ def _field_dict(f: FieldSpec) -> dict[str, Any]:
     return out
 
 
+def _inject_dict(i: InjectSpec) -> dict[str, Any]:
+    """Canonical mapping for one inject entry; optional keys equal to their defaults are omitted."""
+    ref = _build_inject(i.name, {"kind": i.kind, "page": 1, **_REF_GEOMETRY[i.kind]}, "")
+    out: dict[str, Any] = {"kind": i.kind, "page": i.page}
+    for key in _INJECT_KEYS[i.kind]:
+        if key in ("kind", "page", "rect", "options"):
+            continue
+        value = getattr(i, key)
+        if key in _INJECT_REQUIRED[i.kind] or value != getattr(ref, key):
+            out[key] = value
+    if i.rect is not None:
+        out["rect"] = list(i.rect)
+    if i.options is not None:
+        out["options"] = {n: {"rect": list(r)} for n, r in i.options.items()}
+    return out
+
+
 def _rule_dict(r: Rule) -> dict[str, Any]:
     if r.op == "sum":
         return {"sum": {"of": list(r.of) if len(r.of) != 1 else r.of[0], "equals": r.equals}}
@@ -324,9 +382,8 @@ def dump_spec(spec: FormSpec) -> str:
         data["accept_warnings"] = sorted(spec.accept_warnings)
     if spec.rules:
         data["rules"] = [_rule_dict(r) for r in spec.rules]
-    if spec.inject:
-        data["inject"] = {
-            n: {"page": i.page, "x": i.x, "y": i.y, "font": i.font, "align": i.align}
-            for n, i in spec.inject.items()
-        }
+    if spec.pages:
+        data["pages"] = list(spec.pages)
+    if spec.inject or spec.pages:
+        data["inject"] = {n: _inject_dict(i) for n, i in spec.inject.items()}
     return dump_yaml_text(data)

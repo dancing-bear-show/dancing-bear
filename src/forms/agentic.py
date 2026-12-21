@@ -48,6 +48,7 @@ def build_agentic_capsule() -> str:
     notes_body = "\n".join(
         [
             "- Spec = one YAML per blank template; fill = one YAML per instance (quote every value).",
+            "- No widgets: spec uses inject: (text|comb|checkbox|choice; rects [x0,y0,x1,y1] pt, top-left origin) + pages: [n,..] to keep/reorder template pages; not combinable with fields:. inspect --starter-spec lists page sizes.",
             "- Spec key accept_warnings: [W_NO_LABEL, W_NO_MAX_LEN] keeps those warnings from failing --strict.",
             "- Reports name fields only and never print a fill value.",
             "- Exit: 0 ok, 1 findings, 2 usage, 3 internal. --strict promotes warnings (not W_XFA*).",
@@ -73,7 +74,8 @@ def build_domain_map() -> str:
         "- forms/spec_model.py — spec dataclasses; spec_readers.py — YAML readers; spec_builders.py — builders\n"
         "- forms/formats.py — value parse/render; forms/rules.py — PRE checks + rules\n"
         "- forms/report.py — findings, message registry, exit codes\n"
-        "- forms/{inspect,names,labels,preflight,writer,readback,build}.py — PDF engine",
+        "- forms/{inspect,names,labels,preflight,writer,readback,build}.py — PDF engine\n"
+        "- forms/inject_plan.py — fill -> overlay plan; forms/inject.py — draw, target checks, readback; textmetrics.py — helv widths",
         _cli_tree(),
         None,
     )

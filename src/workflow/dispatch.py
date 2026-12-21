@@ -33,6 +33,7 @@ KNOWN_ROLES: frozenset[str] = frozenset(
         "workflow-author",
         "thread-fixer",
         "form-spec-author",
+        "fill-drafter",
         "code-writer-opus",
         "tester-opus",
         "code-writer-haiku-scaffold",

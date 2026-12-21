@@ -143,6 +143,20 @@ Protected **directory** segments (`.ssh/`, `.gnupg/`, `.aws/`, `.git/`) are chec
 **before** the template carve-out. A filename that looks like a template must never
 vouch for the directory it sits in — `.ssh/.env.example` is a write into `.ssh/`.
 
+### `fill-drafter-guard.sh` -- PreToolUse, matcher `Write|Edit|Bash|NotebookEdit|WebFetch|WebSearch|Agent|Task|mcp__.*`
+
+Wired to confine the `fill-drafter` agent (forms-prep-fill `draft-fill`) when
+PreToolUse hooks are active. Other agents are untouched. Workflow stage
+`tools:`/`access:` are lint-only; the agent frontmatter allowlist (Read/Write/Grep/Glob,
+no Bash) is the always-on limit. A `disableAllHooks` setting (or no hooks running)
+disables it, so only a live probe proves this hook fires. For `fill-drafter`: Read/Grep/Glob allowed; Write
+allowed only outside every git checkout (no `..`, target not a symlink, resolved
+location not under `$CLAUDE_PROJECT_DIR`, a `.claude/worktrees/` path, or any
+directory with a `.git` entry) and only to (a) an existing 0600 `*.yaml`/`*.yml` that
+is empty or has a top-level `form:` key (the file `check-output-path` reserves), or
+(b) `draft/unknowns.txt` / `draft/draft-result.json`, or (c) `stages/NNN-draft-fill.json`
+(three digits). Everything else is blocked.
+
 ### `block-readonly-role-writes.sh` — PreToolUse, matcher `Write|Edit|Bash`
 
 A different concern from its two siblings: they protect *secrets*, this one protects
@@ -508,6 +522,7 @@ or one at a time:
 bash .claude/hooks/tests/block-destructive-bash.test.sh
 bash .claude/hooks/tests/block-protected-paths.test.sh
 bash .claude/hooks/tests/block-readonly-role-writes.test.sh
+bash .claude/hooks/tests/fill-drafter-guard.test.sh
 bash .claude/hooks/tests/guard-contract.test.sh
 bash .claude/hooks/tests/statusline.test.sh
 ```

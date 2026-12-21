@@ -23,7 +23,8 @@ MESSAGES: dict[str, str] = {
     "E_INTERNAL": "internal error: {type}",
     # preflight
     "E_TEMPLATE": "template missing or unreadable",
-    "E_NO_WIDGETS": "template has 0 AcroForm widgets; use an inject: section (phase 2); see forms spec docs",
+    "E_NO_WIDGETS": "template has 0 AcroForm widgets; use an inject: section; see forms spec docs",
+    "E_INJECT_TARGET": "inject target invalid: {reason}",
     "E_UNRESOLVED": "pdf name {pdf} does not resolve to exactly one widget ({reason})",
     "E_KIND_MISMATCH": "kind {kind} does not fit widget type {widget_type}",
     "E_OVERFLOW": "worst-case value does not fit the widget ({width} pt wide at font {font}); largest max_len that fits: {fit}",

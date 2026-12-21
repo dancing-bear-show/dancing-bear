@@ -1,5 +1,10 @@
 """Build a filled PDF from a fill file and its form spec, verify, then promote.
 
+An inject (overlay) spec takes a shorter route, ``_build_overlay``: refuse an
+aliased ``--out`` -> preflight and PRE validate -> draw overlays on the
+template pages -> select ``pages`` -> attachments -> temp pair -> POST ->
+promote. ``--flatten`` bakes any widgets the template carries.
+
 Sequence (spec.md E.build): refuse an aliased ``--out`` -> preflight and PRE
 validate -> pre-write fit gate -> xref-safe writes -> ``/NeedAppearances``
 and ``/XFA`` -> attachments -> temp pair -> POST on the temp pair ->
@@ -26,13 +31,15 @@ from core.cli_errors import UsageError
 from core.fileutil import file_sha256
 
 from .attachments import AttachmentRecord, append_attachments
+from .inject import draw_overlays, entry_bounds, output_page, select_pages
+from .inject_plan import Overlay, plan_overlays
 from .inspect import FieldInfo, list_fields_doc, open_pdf
 from .labels import bind_choices
 from .names import Resolution, choice_slots, resolve
 from .perms import PRIVATE_FILE, owner_only
 from .preflight import fits, preflight
 from .readback import validate_post
-from .render import render_fields
+from .render import render_fields, render_regions
 from .report import Report
 from .rules import validate_pre
 from .sidecar import SIDECAR_VERSION, Sidecar, sidecar_path, write_sidecar
@@ -154,15 +161,19 @@ def _fit_gate(report: Report, plan: WritePlan) -> None:
             )
 
 
+def _written_names(plan: WritePlan) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(f"{p.key}:{p.info.name}" for p in plan.writes))
+
+
 def _sidecar(
     spec: FormSpec,
     pages: int,
     pdf: str,
     flattened: bool,
-    plan: WritePlan,
+    names: tuple[str, ...],
     records: list[AttachmentRecord],
+    selection: tuple[int, ...],
 ) -> Sidecar:
-    names = tuple(dict.fromkeys(f"{p.key}:{p.info.name}" for p in plan.writes))
     return Sidecar(
         version=SIDECAR_VERSION,
         form=spec.form,
@@ -172,6 +183,7 @@ def _sidecar(
         flattened=flattened,
         fields_written=names,
         attachments=tuple(records),
+        template_page_selection=selection,
     )
 
 
@@ -318,7 +330,11 @@ def _stage(
     records = append_attachments(doc, fill.attachment_paths())
     with owner_only():
         doc.save(p.tmp, garbage=0)
-    write_sidecar(p.tmp_sc, _sidecar(spec, template_pages, p.tmp, False, plan, records))
+    selection = tuple(range(1, template_pages + 1))
+    write_sidecar(
+        p.tmp_sc,
+        _sidecar(spec, template_pages, p.tmp, False, _written_names(plan), records, selection),
+    )
     post = validate_post(spec, fill, p.tmp, sidecar_path=p.tmp_sc, template_fields=template_fields)
     report.extend(post)
     if post.errors() or not flatten:
@@ -329,18 +345,98 @@ def _stage(
             flat.save(p.tmp, garbage=0)
     finally:
         flat.close()
-    write_sidecar(p.tmp_sc, _sidecar(spec, template_pages, p.tmp, True, plan, records))
+    write_sidecar(
+        p.tmp_sc,
+        _sidecar(spec, template_pages, p.tmp, True, _written_names(plan), records, selection),
+    )
     report.extend(
         validate_post(spec, fill, p.tmp, sidecar_path=p.tmp_sc, template_fields=template_fields)
     )
     return report
 
 
+def _finish(result: BuildResult, p: _Paths, staged: Report, strict: bool) -> None:
+    """Fold the staged report in, then keep the temp pair as ``.failed`` or promote it."""
+    result.report.extend(staged)
+    if staged.errors(strict):
+        result.failed_path = _fail(p)
+        return
+    result.written, result.backup_path = _promote(result.report, p)
+    if result.written:
+        _remove(p.failed, p.failed_sc)  # a stale failed pair holds values of an older fill
+
+
+def _stage_overlay(
+    spec: FormSpec,
+    fill: FillFile,
+    p: _Paths,
+    doc: pymupdf.Document,
+    overlays: list[Overlay],
+    flatten: bool,
+) -> Report:
+    """Save the temp pair for an overlay build and POST it."""
+    report = Report("build", accepted=spec.accept_warnings)
+    form_pages = doc.page_count
+    records = append_attachments(doc, fill.attachment_paths())
+    with owner_only():
+        doc.save(p.tmp, garbage=1)  # drop the objects select_pages left unreferenced
+    names = tuple(f"{o.key}:p{o.page}" for o in overlays)
+    selection = spec.pages or tuple(range(1, form_pages + 1))
+    write_sidecar(p.tmp_sc, _sidecar(spec, form_pages, p.tmp, flatten, names, records, selection))
+    report.extend(validate_post(spec, fill, p.tmp, sidecar_path=p.tmp_sc))
+    return report
+
+
+def _render_overlays(report: Report, spec: FormSpec, out_path: str, render_dir: str) -> None:
+    """PNG spot-check of each entry's region; failure is a warning (the pair is already promoted)."""
+    import pymupdf
+
+    regions = [
+        (entry.name, output_page(spec, entry.page), entry_bounds(entry))
+        for entry in spec.inject.values()
+    ]
+    try:
+        doc = open_pdf(out_path)
+        try:
+            render_regions(doc, regions, render_dir)
+        finally:
+            doc.close()
+    except (OSError, RuntimeError, ValueError, pymupdf.mupdf.FzErrorBase) as exc:
+        report.add("warn", "W_RENDER", "", type=type(exc).__name__)
+
+
+def _build_overlay(
+    spec: FormSpec,
+    fill: FillFile,
+    result: BuildResult,
+    strict: bool,
+    render_dir: str | None,
+    flatten: bool,
+) -> BuildResult:
+    """Draw the inject overlays on the template pages, keep ``pages``, verify, promote."""
+    overlays = plan_overlays(spec, fill, Report("build"))  # value problems were reported by PRE
+    doc = open_pdf(spec.template_abspath())
+    try:
+        draw_overlays(doc, overlays)
+        if flatten:
+            doc.bake()  # any widgets in the template become page content
+        select_pages(doc, spec.pages)
+        p = _Paths.for_out(result.out_path)
+        try:
+            _finish(result, p, _stage_overlay(spec, fill, p, doc, overlays, flatten), strict)
+        finally:
+            _remove(p.tmp, p.tmp_sc)
+        result.fields_written = len(overlays)
+    finally:
+        doc.close()
+    if result.written and render_dir:
+        _render_overlays(result.report, spec, result.out_path, render_dir)
+    return result
+
+
 def _pre_checks(report: Report, spec: FormSpec, fill: FillFile) -> None:
     report.extend(preflight(spec))
     report.extend(validate_pre(spec, fill))
-    if spec.inject:
-        report.add("error", "E_SPEC", "inject", reason="inject_unsupported")
 
 
 def _plan(
@@ -364,7 +460,7 @@ def check(spec: FormSpec, fill: FillFile, *, strict: bool = False) -> Report:
     """Every check build() runs before it writes (preflight, PRE, fit gate); writes nothing."""
     report = Report("build", accepted=spec.accept_warnings)
     _pre_checks(report, spec, fill)
-    if report.errors(strict):
+    if report.errors(strict) or spec.is_overlay:
         return report
     doc = open_pdf(spec.template_abspath())
     try:
@@ -390,6 +486,8 @@ def build(
     _pre_checks(report, spec, fill)
     if report.errors(strict):
         return result
+    if spec.is_overlay:
+        return _build_overlay(spec, fill, result, strict, render_dir, flatten)
 
     doc = open_pdf(spec.template_abspath())
     try:
@@ -421,13 +519,9 @@ def build(
                 plan,
                 template_pages,
             )
-            report.extend(staged)
-            if staged.errors(strict):
-                result.failed_path = _fail(p)
+            _finish(result, p, staged, strict)
+            if result.failed_path:
                 return result
-            result.written, result.backup_path = _promote(report, p)
-            if result.written:
-                _remove(p.failed, p.failed_sc)  # a stale failed pair holds values of an older fill
         finally:
             _remove(p.tmp, p.tmp_sc)
     finally:

@@ -55,6 +55,7 @@ SUITES = (
     "block-destructive-bash.test.sh",
     "block-protected-paths.test.sh",
     "block-readonly-role-writes.test.sh",
+    "fill-drafter-guard.test.sh",
     # Derived from guard-contract.yaml rather than from past bugs. Kept alongside
     # the regression suite above, not instead of it: the two catch different things,
     # and a probe reproducing PR #395's round-8 traversal bypass failed the contract
@@ -427,6 +428,7 @@ class TestGuardHooksAreWired(unittest.TestCase):
         "block-destructive-bash.sh": {"Bash"},
         "block-protected-paths.sh": {"Write", "Edit"},
         "block-readonly-role-writes.sh": {"Write", "Edit", "Bash"},
+        "fill-drafter-guard.sh": {"Write", "Bash"},
     }
 
     def _settings_path(self) -> Path:
@@ -641,6 +643,12 @@ class TestGuardHooksAreWired(unittest.TestCase):
             "cwd": "{repo_root}",
             "tool_name": "Write",
             "tool_input": {"file_path": "src/mail/cli.py", "content": "x"},
+        },
+        "fill-drafter-guard.sh": {
+            "agent_type": "fill-drafter",
+            "cwd": "{repo_root}",
+            "tool_name": "Bash",
+            "tool_input": {"command": "ls"},
         },
     }
 
