@@ -11,7 +11,7 @@ import pymupdf
 
 from forms.inspect import list_fields
 from forms.names import resolve
-from forms.render import render_field_png, render_fields
+from forms.render import render_field_png, render_fields, render_regions
 from forms.spec import load_spec
 from tests.forms_tests.fixtures_case import FormsCase
 
@@ -82,6 +82,34 @@ class TestRenderFields(FormsCase):
         with pymupdf.open(str(fx.pdf)) as doc:
             self.assertEqual(render_fields(doc, [], out_dir), [])
         self.assertEqual(os.listdir(out_dir), [])
+
+
+class TestRenderRegions(FormsCase):
+    def render(self, names: list[str]) -> list[str]:
+        fx = self.fixture("flat")
+        info = next(i for i in list_fields(fx.pdf) if i.name == "lastName")
+        out_dir = os.path.join(self.tmpdir, "pngs")
+        regions = [(n, info.page - 1, info.rect) for n in names]
+        with pymupdf.open(str(fx.pdf)) as doc:
+            return render_regions(doc, regions, out_dir)
+
+    def test_distinct_names_keep_their_own_png(self):
+        paths = self.render(["alpha", "beta"])
+        self.assertEqual([os.path.basename(p) for p in paths], ["alpha.png", "beta.png"])
+
+    def test_names_sanitizing_to_one_stem_get_distinct_files(self):
+        paths = self.render(["name", "_name", "name!"])
+        self.assertEqual(
+            [os.path.basename(p) for p in paths], ["name.png", "name-2.png", "name-3.png"]
+        )
+        on_disk = sorted(os.listdir(os.path.dirname(paths[0])))
+        self.assertEqual(on_disk, sorted(os.path.basename(p) for p in paths))
+
+    def test_names_differing_only_in_case_get_casefold_distinct_files(self):
+        paths = self.render(["name", "Name", "NAME"])
+        names = [os.path.basename(p) for p in paths]
+        self.assertEqual(names, ["name.png", "Name-2.png", "NAME-3.png"])
+        self.assertEqual(len({n.casefold() for n in names}), 3)
 
 
 class TestRenderPrivacy(FormsCase):
