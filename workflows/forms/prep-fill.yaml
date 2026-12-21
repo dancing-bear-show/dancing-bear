@@ -56,7 +56,7 @@ stages:
       {workspace}/validation/output-path.json as a single JSON object with the
       keys status (reserved or refused) and reason, on every path, and
       nothing else. The reason is an enum word such as in_checkout,
-      exists, create_failed, mode_failed, spec_preflight_failed, no_parent or ok.
+      exists, create_failed, mode_failed, allowlist_failed, spec_preflight_failed, no_parent or ok.
 
       Checks, in order; the first failure writes status refused and stops
       without creating anything:
@@ -85,10 +85,22 @@ stages:
       a regular file and not a symlink (test -f and not test -L) and that
       ls -l shows the mode -rw-------; if either check fails, remove only the
       file this run just created, refuse with reason mode_failed, and stop
-      before any drafting. Do not print the path contents. Never create
+      before any drafting.
+
+      Once the mode check passes, record this run's exact output paths for
+      the drafter's write guard. Resolve {fill_out} (realpath of its parent
+      plus its basename) and {workspace} (realpath), then in one shell run:
+        umask 077; mkdir -p "$D" && printf 'fill %s\nworkspace %s\n' "$FILL" "$WS" > "$D/fill-drafter-allow.txt"
+      where D is the forms directory under the data home: the value of
+      DANCING_BEAR_DATA_HOME if set, else $XDG_DATA_HOME/dancing-bear if
+      XDG_DATA_HOME is set, else $HOME/.local/share/dancing-bear, with
+      /forms appended; FILL and WS are the two resolved paths. This replaces
+      any earlier allowlist, so one run is active per data home at a time. If
+      the write fails, remove the file this run created, refuse with reason
+      allowlist_failed and stop. Do not print the path contents. Never create
       anything inside the checkout. The general
-      rule to write only inside the workspace has one exception here: {fill_out}
-      and its parent directory are authorised for this stage.
+      rule to write only inside the workspace has one exception here: {fill_out},
+      its parent directory and the guard allowlist file are authorised for this stage.
     agent:
       role: code-writer
       tools: [Read, Write, Bash]

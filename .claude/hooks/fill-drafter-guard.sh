@@ -30,18 +30,17 @@
 #        `.claude/worktrees/` path, and no resolved ancestor directory holds a `.git`
 #        entry (a file for worktrees, a directory for the main checkout). A symlink
 #        pointing into a checkout therefore lands inside it and is refused.
-#     3. It is one of three shapes (the hook cannot be told the workflow params, so the
-#        allowed shapes are derived from what check-output-path / the prompt create):
-#          a. the reserved fill file: an EXISTING regular file, mode 0600, named
-#             *.yaml / *.yml, that is empty or already holds a top-level `form:` key.
-#             check-output-path creates it with `umask 077 && : > {fill_out}`, so
-#             "pre-existing and owner-only" is exactly the reservation. An agent
-#             cannot create a new file elsewhere, and an arbitrary 0600 non-YAML file
-#             (credentials.ini, keys) does not qualify.
-#          b. the workspace result files: exactly `unknowns.txt` or
-#             `draft-result.json` directly inside a directory named `draft`.
-#          c. the stage result file: exactly `NNN-draft-fill.json` (three digits)
-#             directly inside a directory named `stages`.
+#     3. It is an EXACT path on the run's allowlist, a trusted file that
+#        check-output-path writes (owner-only, under the data home, or
+#        $FILL_DRAFTER_ALLOWLIST). No allowlist, or one that is a symlink, not owned
+#        by the current user, or group/world accessible, blocks every Write. Entries:
+#          fill <abs path>       the reserved fill file: it must also exist, be mode
+#                                0600, named *.yaml / *.yml, and be empty or already
+#                                hold a top-level `form:` key.
+#          workspace <abs path>  authorises exactly <ws>/outputs/draft/unknowns.txt,
+#                                <ws>/outputs/draft/draft-result.json and
+#                                <ws>/stages/NNN-draft-fill.json (three digits).
+#        The allowlist file itself is not an allowed target.
 #   Anything else (Bash, Edit, NotebookEdit, WebFetch, WebSearch, Agent, MCP, ...) -> block.
 #
 # Pure bash + jq. Fails closed on an unparsable payload.
@@ -118,24 +117,55 @@ while :; do
   walk=$(dirname "$walk")
 done
 
-# Shape (b): workspace result files.
-base=$(basename "$RESOLVED")
-parent=$(basename "$(dirname "$RESOLVED")")
-if [ "$parent" = "draft" ] && { [ "$base" = "unknowns.txt" ] || [ "$base" = "draft-result.json" ]; }; then
-  exit 0
+# The run's exact output paths come from a trusted allowlist that check-output-path
+# writes. No Write shape below is allowed without it, and the allowlist file is not
+# itself an allowed target, so the drafter cannot extend it.
+if [ -n "${DANCING_BEAR_DATA_HOME:-}" ]; then
+  DATA_HOME="$DANCING_BEAR_DATA_HOME"
+else
+  DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/dancing-bear"
 fi
-
-# Shape (c): the stage result file, exactly NNN-draft-fill.json directly inside `stages`.
-case "$base" in
-  [0-9][0-9][0-9]-draft-fill.json)
-    [ "$parent" = "stages" ] && exit 0
-    ;;
+ALLOWLIST="${FILL_DRAFTER_ALLOWLIST:-$DATA_HOME/forms/fill-drafter-allow.txt}"
+{ [ -f "$ALLOWLIST" ] && [ ! -L "$ALLOWLIST" ]; } || deny "no trusted allowlist (run check-output-path first)"
+AL_MODE=$(stat -c '%a' "$ALLOWLIST" 2>/dev/null || stat -f '%Lp' "$ALLOWLIST" 2>/dev/null || echo "")
+AL_OWNER=$(stat -c '%u' "$ALLOWLIST" 2>/dev/null || stat -f '%u' "$ALLOWLIST" 2>/dev/null || echo "")
+[ "$AL_OWNER" = "$(id -u)" ] || deny "allowlist is not owned by the current user"
+case "$AL_MODE" in
+  ?00) ;;
+  *) deny "allowlist is group- or world-accessible (mode $AL_MODE)" ;;
 esac
 
-# Shape (a): the reserved fill file.
+# Exact files inside an allowlisted workspace, or the one reserved fill file.
+base=$(basename "$RESOLVED")
+dir=$(dirname "$RESOLVED")
+FILL_ALLOWED=0
+while IFS= read -r line; do
+  kind="${line%% *}"
+  path="${line#* }"
+  case "$path" in /*) ;; *) continue ;; esac
+  case "/$path/" in */../*) continue ;; esac
+  case "$kind" in
+    workspace)
+      if [ "$dir" = "${path%/}/outputs/draft" ] \
+        && { [ "$base" = "unknowns.txt" ] || [ "$base" = "draft-result.json" ]; }; then
+        exit 0
+      fi
+      case "$base" in
+        [0-9][0-9][0-9]-draft-fill.json)
+          [ "$dir" = "${path%/}/stages" ] && exit 0
+          ;;
+      esac
+      ;;
+    fill)
+      [ "$RESOLVED" = "$path" ] && FILL_ALLOWED=1
+      ;;
+  esac
+done < "$ALLOWLIST"
+
+[ "$FILL_ALLOWED" = 1 ] || deny "path is not on this run's allowlist"
 case "$base" in
   *.yaml|*.yml) ;;
-  *) deny "not a reserved fill file (.yaml/.yml) or a draft/ result file" ;;
+  *) deny "not a reserved fill file (.yaml/.yml)" ;;
 esac
 [ -f "$RESOLVED" ] || deny "fill file must already exist (reserved by check-output-path)"
 # Mode: GNU stat -c, BSD stat -f.

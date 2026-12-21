@@ -22,7 +22,7 @@ REPO_ROOT=$(cd "$(dirname "$HOOK")/../.." && pwd -P)
 SCRATCH=$(cd -P "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$SCRATCH" "$REPO_ROOT/.fill-drafter-test-link"' EXIT
 
-mkdir -p "$SCRATCH/out" "$SCRATCH/ws/draft" "$SCRATCH/ws/stages/x" "$SCRATCH/fakerepo/sub"
+mkdir -p "$SCRATCH/out" "$SCRATCH/ws/draft" "$SCRATCH/ws/outputs/draft" "$SCRATCH/ws/stages/x" "$SCRATCH/fakerepo/sub"
 : > "$SCRATCH/fakerepo/.git"                 # a nested checkout marker
 ( umask 077; : > "$SCRATCH/out/fill.yaml" )  # the reserved fill file: empty, 0600
 ( umask 077; printf 'form: x\nvalues: {}\n' > "$SCRATCH/out/rewrite.yaml" )
@@ -33,6 +33,10 @@ chmod 644 "$SCRATCH/out/open.yaml"
 ( umask 077; : > "$SCRATCH/fakerepo/sub/fill.yaml" )
 ln -s "$REPO_ROOT/README.md" "$SCRATCH/out/link-to-file.yaml"
 ln -s "$REPO_ROOT/src" "$SCRATCH/out/link-to-dir"
+( umask 077; : > "$SCRATCH/out/prior.yaml" )  # valid shape, but not reserved by this run
+# The trusted allowlist check-output-path would write: one fill file, one workspace.
+export FILL_DRAFTER_ALLOWLIST="$SCRATCH/allow.txt"
+( umask 077; printf 'fill %s\nworkspace %s\n' "$SCRATCH/out/fill.yaml" "$SCRATCH/ws" > "$FILL_DRAFTER_ALLOWLIST" )
 
 pipe() { # pipe <agent> <tool> <file_path>
   jq -n --arg a "$1" --arg t "$2" --arg p "$3" --arg c "$REPO_ROOT" \
@@ -49,12 +53,10 @@ run() { # run <BLOCK|ALLOW> <agent> <tool> <file_path>
 
 echo "--- fill-drafter: allowed ---"
 run ALLOW fill-drafter Write "$SCRATCH/out/fill.yaml"
-run ALLOW fill-drafter Write "$SCRATCH/out/rewrite.yaml"
-run ALLOW fill-drafter Write "$SCRATCH/ws/draft/unknowns.txt"
-run ALLOW fill-drafter Write "$SCRATCH/ws/draft/draft-result.json"
-run ALLOW fill-drafter Write "$SCRATCH/newws/draft/unknowns.txt"
+run ALLOW fill-drafter Write "$SCRATCH/ws/outputs/draft/unknowns.txt"
+run ALLOW fill-drafter Write "$SCRATCH/ws/outputs/draft/draft-result.json"
 run ALLOW fill-drafter Write "$SCRATCH/ws/stages/003-draft-fill.json"
-run ALLOW fill-drafter Write "$SCRATCH/newws/stages/012-draft-fill.json"
+run ALLOW fill-drafter Write "$SCRATCH/ws/stages/012-draft-fill.json"
 run ALLOW fill-drafter Read "$REPO_ROOT/src/forms/spec.py"
 run ALLOW fill-drafter Grep "$REPO_ROOT"
 run ALLOW fill-drafter Glob "$REPO_ROOT"
@@ -86,6 +88,28 @@ run BLOCK fill-drafter Write "$SCRATCH/ws/003-draft-fill.json"
 run BLOCK fill-drafter Write "$SCRATCH/ws/stages/003-draft-fill.json/../003-x.json"
 run BLOCK fill-drafter Write "$REPO_ROOT/stages/003-draft-fill.json"
 run BLOCK fill-drafter Write ""
+
+echo "--- fill-drafter: not on this run's allowlist: must BLOCK ---"
+run BLOCK fill-drafter Write "$SCRATCH/out/rewrite.yaml"
+run BLOCK fill-drafter Write "$SCRATCH/out/prior.yaml"
+run BLOCK fill-drafter Write "$SCRATCH/ws/draft/unknowns.txt"
+run BLOCK fill-drafter Write "$SCRATCH/other/outputs/draft/unknowns.txt"
+run BLOCK fill-drafter Write "$SCRATCH/other/stages/003-draft-fill.json"
+run BLOCK fill-drafter Write "$SCRATCH/allow.txt"
+
+echo "--- fill-drafter: untrusted or missing allowlist: must BLOCK everything ---"
+GOOD_AL="$FILL_DRAFTER_ALLOWLIST"
+export FILL_DRAFTER_ALLOWLIST="$SCRATCH/missing.txt"
+run BLOCK fill-drafter Write "$SCRATCH/out/fill.yaml"
+run BLOCK fill-drafter Write "$SCRATCH/ws/outputs/draft/unknowns.txt"
+cp "$GOOD_AL" "$SCRATCH/loose.txt"
+chmod 664 "$SCRATCH/loose.txt"
+export FILL_DRAFTER_ALLOWLIST="$SCRATCH/loose.txt"
+run BLOCK fill-drafter Write "$SCRATCH/out/fill.yaml"
+ln -s "$GOOD_AL" "$SCRATCH/link.txt"
+export FILL_DRAFTER_ALLOWLIST="$SCRATCH/link.txt"
+run BLOCK fill-drafter Write "$SCRATCH/out/fill.yaml"
+export FILL_DRAFTER_ALLOWLIST="$GOOD_AL"
 
 echo "--- fill-drafter: other tools: must BLOCK ---"
 run BLOCK fill-drafter Edit "$SCRATCH/out/fill.yaml"
