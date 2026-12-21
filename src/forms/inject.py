@@ -128,12 +128,26 @@ def _entry_problems(entry: InjectSpec, page: pymupdf.Page) -> list[tuple[str, st
     return list(found)
 
 
+def _overlapping_entries(entries: list[InjectSpec]) -> list[str]:
+    """Names of entries whose target rects overlap another entry's on the same page."""
+    found: dict[str, None] = {}
+    for i, a in enumerate(entries):
+        for b in entries[i + 1 :]:
+            if a.page != b.page:
+                continue
+            if any(_overlap(ra, rb) for ra in a.rects().values() for rb in b.rects().values()):
+                found[a.name] = None
+                found[b.name] = None
+    return list(found)
+
+
 def check_targets(report: Report, spec: FormSpec, doc: pymupdf.Document) -> None:
-    """E_INJECT_TARGET for every page, bounds, size or occupancy problem of an overlay spec."""
+    """E_INJECT_TARGET for every page, bounds, size, occupancy or cross-entry overlap problem of an overlay spec."""
     count = doc.page_count
     for number in spec.pages:
         if number > count:
             report.add("error", "E_INJECT_TARGET", "pages", reason="page_range")
+    placed: list[InjectSpec] = []
     for entry in spec.inject.values():
         report.checked += 1
         if entry.page > count:
@@ -141,8 +155,11 @@ def check_targets(report: Report, spec: FormSpec, doc: pymupdf.Document) -> None
         elif spec.pages and entry.page not in spec.pages:
             report.add("error", "E_INJECT_TARGET", entry.name, reason="page_dropped")
         else:
+            placed.append(entry)
             for name, reason in _entry_problems(entry, doc[entry.page - 1]):
                 report.add("error", "E_INJECT_TARGET", name, reason=reason)
+    for name in _overlapping_entries(placed):
+        report.add("error", "E_INJECT_TARGET", name, reason="overlap")
 
 
 # ------------------------------------------------------------------ readback
@@ -211,6 +228,9 @@ def verify_overlays(
 
     for overlay in overlays:
         report.checked += 1
+        if (spec.pages and overlay.page not in spec.pages) or overlay.page > template.page_count:
+            report.add("error", "E_INJECT_TARGET", overlay.key, reason="page_dropped")
+            continue
         index = output_page(spec, overlay.page)
         if index >= out.page_count:
             report.add("error", "E_READBACK", overlay.key)

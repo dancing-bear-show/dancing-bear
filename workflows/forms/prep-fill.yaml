@@ -17,7 +17,7 @@ trigger:
     prior_fill: ""        # earlier fill for the same or a sibling form to carry values from (optional)
   param_rules:
     spec: '[A-Za-z0-9._/+@%=,:~-]+'
-    fill_out: '[A-Za-z0-9._/+@%=,:~-]+'
+    fill_out: '(?!.*(?:^|/)\.\.(?:/|$))/[A-Za-z0-9._/+@%=,:~-]+'
     sources: '[A-Za-z0-9._/+@%=,:~-]*'
     prior_fill: '[A-Za-z0-9._/+@%=,:~-]*'
   required: [spec, fill_out]
@@ -56,27 +56,37 @@ stages:
       {workspace}/validation/output-path.json as a single JSON object with the
       keys status (reserved or refused) and reason, on every path, and
       nothing else. The reason is an enum word such as in_checkout,
-      exists_nonempty, spec_preflight_failed, no_parent or ok.
+      exists, create_failed, mode_failed, spec_preflight_failed, no_parent or ok.
 
       Checks, in order; the first failure writes status refused and stops
       without creating anything:
         1. {workspace}/validation/spec-preflight-verdict.txt must start with
            PASS.
-        2. {fill_out} must not be inside the repository checkout. Get the
-           checkout root with: git rev-parse --show-toplevel
-           Resolve the parent directory of {fill_out} and the root with
-           realpath and refuse if the resolved parent equals the root or lies
-           below it. realpath fails on a parent that does not exist yet: then
-           resolve its nearest existing ancestor (walk up with dirname) and
-           apply the same test to that; if nothing resolves, refuse. Refuse a
-           {fill_out} that is relative to the checkout for the same reason.
-        3. {fill_out} must not already exist with content; never overwrite a
-           fill file. An existing zero-length file is acceptable.
-      Then create the parent directory with mkdir -p and create {fill_out} as
-      an empty file readable by the owner only: run
-        umask 077 && : > {fill_out}
-      and confirm with ls -l that the mode is -rw-------. Do not print the
-      path contents. Never create anything inside the checkout. The general
+        2. {fill_out} must be an absolute path with no .. segment; refuse
+           otherwise. It must not be inside any git checkout or worktree.
+           Resolve the parent directory of {fill_out} with realpath; if it
+           does not exist yet, resolve its nearest existing ancestor (walk up
+           with dirname); if nothing resolves, refuse. Then walk from that
+           resolved directory up to / and refuse (reason in_checkout) if any
+           directory on the way contains a .git file or directory. A worktree
+           has a .git file, so this covers the main checkout and every other
+           worktree, not only the current one.
+        3. Nothing may exist at {fill_out}: refuse (reason exists) if
+           test -e or test -L is true for it, so an existing file, a symlink
+           and a dangling symlink are all refused. Never overwrite a fill
+           file.
+      Then create the parent directory with mkdir -p (refuse with reason
+      no_parent if it fails) and create {fill_out} atomically as a new empty file readable by the owner only. Run, in one
+      shell:
+        umask 077; set -C; : > {fill_out}
+      The noclobber option makes the shell open the file with O_EXCL, which
+      neither follows a symlink nor replaces an existing file; if the command
+      fails, refuse with reason create_failed. Then verify that {fill_out} is
+      a regular file and not a symlink (test -f and not test -L) and that
+      ls -l shows the mode -rw-------; if either check fails, remove only the
+      file this run just created, refuse with reason mode_failed, and stop
+      before any drafting. Do not print the path contents. Never create
+      anything inside the checkout. The general
       rule to write only inside the workspace has one exception here: {fill_out}
       and its parent directory are authorised for this stage.
     agent:
@@ -100,7 +110,9 @@ stages:
       Build the field catalogue the drafter will follow. It is derived from
       the spec YAML {spec}, which holds names and constraints and no fill
       values. Read {spec} directly and write
-      {workspace}/outputs/field-list.json: a JSON object with the lists
+      {workspace}/outputs/field-list.json: a JSON object with the key form
+      (the spec's top-level form id, copied verbatim, which the drafter must
+      write into the fill file) and the lists
       fields, tables and inject, each entry covering one logical name and
       carrying:
         name, kind, required (true or false; true also when required_if is
@@ -224,7 +236,9 @@ stages:
       Always write {workspace}/validation/draft-verdict.txt.
 
       If {workspace}/outputs/draft/draft-result.json does not have status drafted,
-      write a first line of FAIL and the reason "no_draft", and stop. Otherwise
+      write a first line of FAIL and the reason "no_draft". Also write
+      {workspace}/validation/draft-validate.json as the single value-free
+      object {"status": "skipped", "reason": "no_draft"}, then stop. Otherwise
       first run chmod 600 {fill_out} and confirm with ls -l that the mode is
       -rw-------. Then run:
         ./bin/forms validate {fill_out} --spec {spec} --strict --format json
@@ -272,12 +286,16 @@ stages:
       every value), and that approving only re-validates the file: nothing is
       built until forms-fill-form is run.
 
-      Ask for explicit approval and wait. Silence is not approval. If the
-      verdict is FAIL, say so prominently and recommend finishing the edits
-      before approving, then ask again. Write
-      {workspace}/validation/draft-review-decision.md: first line APPROVED or
-      REJECTED (anything unclear is REJECTED), then a timestamp. Do not quote
-      the user's reply if it repeats any fill value.
+      Write this summary to {workspace}/outputs/draft-review.md (names,
+      reason words and counts only) and show it. If the verdict is FAIL, say
+      so prominently and recommend finishing the edits before approving. Do
+      not ask for approval and do not wait: the human gate on this stage is
+      handled by the parent after this stage completes. The engine records no
+      gate decision, so tell the user that to approve they must themselves
+      create {workspace}/validation/draft-review-decision.md with the single
+      first line APPROVED before resuming the run; without that file
+      revalidate skips and the run is not approved. Do not write that file
+      yourself.
     agent:
       role: doc-writer
       tools: [Read, Write]
@@ -286,12 +304,12 @@ stages:
     reads_from: [draft-fill, validate-draft]
     required: true
     outputs:
-      - name: decision
+      - name: review_summary
         mode: generate
         description: >
-          Human decision at {workspace}/validation/draft-review-decision.md.
+          Value-free review summary at {workspace}/outputs/draft-review.md.
     writes_to:
-      - validation/draft-review-decision.md
+      - outputs/draft-review.md
 
   - name: revalidate
     kind: gather
@@ -299,8 +317,20 @@ stages:
       Re-check the fill after the human's edits. Always write
       {workspace}/validation/final-verdict.txt.
 
-      If {workspace}/validation/draft-review-decision.md does not start with
-      APPROVED, write a first line of SKIPPED and stop. Otherwise run:
+      The approval is supplied by the human, not inferred: the engine records
+      no gate decision, and running this stage proves nothing. Read
+      {workspace}/validation/draft-review-decision.md, which the human creates
+      during review-draft. Never create or edit it. Approval requires that
+      the file exists, is a regular file and its first line is exactly
+      APPROVED. A missing, empty, unreadable or any other content means not
+      approved (fail closed). Do not quote the file if it repeats any fill
+      value.
+
+      If not approved, write a first line of SKIPPED to the verdict file and
+      write
+      {workspace}/validation/final-validate.json as the single value-free
+      object {"status": "skipped", "reason": "not_approved"}, then stop.
+      Otherwise run:
         ./bin/forms validate {fill_out} --spec {spec} --strict --format json
       Write stdout to {workspace}/validation/final-validate.json. Write the
       verdict file with a first line of PASS (exit 0) or FAIL (any other
@@ -333,7 +363,8 @@ stages:
       {workspace}/validation/output-path.json,
       {workspace}/outputs/draft/draft-result.json, {workspace}/outputs/draft/unknowns.txt,
       {workspace}/validation/draft-verdict.txt,
-      {workspace}/validation/draft-review-decision.md and
+      {workspace}/validation/draft-review-decision.md (it may be absent if
+      the run stopped earlier; treat that as not approved) and
       {workspace}/validation/final-verdict.txt. Do not Read {fill_out}.
 
       The report has one line per stage with PASS, FAIL, WARN or SKIPPED,
@@ -342,7 +373,10 @@ stages:
       columns field name and code. It names fields only: no fill values, no
       source text, no review quotes. Before finishing, grep your own report
       for anything that looks like a value and remove it. The overall result
-      is PASS only if the review was APPROVED and the final verdict is PASS.
+      is PASS only if output-path.json has status reserved, draft-result.json
+      has status drafted, the review was APPROVED and the final verdict is
+      PASS. A run that refused reservation or drafting is never PASS, even if
+      an existing fill file would validate.
 
       End the report with a Next step section. Only if the overall result is
       PASS, give this command, with the output PDF path left for the user to

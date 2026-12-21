@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -441,6 +442,8 @@ def _build_rule(raw: Any, path: str) -> Rule:
 def _as_number(v: Any, path: str, *, minimum: float | None = None) -> float:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         raise spec_error(path, "bad_type")
+    if not math.isfinite(v):
+        raise spec_error(path, "bad_value")
     if minimum is not None and v < minimum:
         raise spec_error(path, "bad_value")
     return float(v)
@@ -482,7 +485,7 @@ def _build_inject(name: str, raw: Any, path: str) -> InjectSpec:
             raise spec_error(f"{path}.{key}", "missing_key")
     font = _get(d, "font", path, _as_number, _INJECT_DEFAULT_FONT.get(kind, 10.0), minimum=1)
     min_font = _get(d, "min_font", path, _as_number, 5.0, minimum=1)
-    if min_font > font:
+    if kind == "text" and min_font > font:
         raise spec_error(f"{path}.min_font", "bad_value")
     entry = InjectSpec(
         name=name,

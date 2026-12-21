@@ -3,7 +3,7 @@
 An inject (overlay) spec takes a shorter route, ``_build_overlay``: refuse an
 aliased ``--out`` -> preflight and PRE validate -> draw overlays on the
 template pages -> select ``pages`` -> attachments -> temp pair -> POST ->
-promote. There are no widgets, so ``--flatten`` is a no-op for it.
+promote. ``--flatten`` bakes any widgets the template carries.
 
 Sequence (spec.md E.build): refuse an aliased ``--out`` -> preflight and PRE
 validate -> pre-write fit gate -> xref-safe writes -> ``/NeedAppearances``
@@ -369,7 +369,7 @@ def _stage_overlay(
     form_pages = doc.page_count
     records = append_attachments(doc, fill.attachment_paths())
     with owner_only():
-        doc.save(p.tmp, garbage=0)
+        doc.save(p.tmp, garbage=1)  # drop the objects select_pages left unreferenced
     names = tuple(f"{o.key}:p{o.page}" for o in overlays)
     write_sidecar(p.tmp_sc, _sidecar(spec, form_pages, p.tmp, False, names, records))
     report.extend(validate_post(spec, fill, p.tmp, sidecar_path=p.tmp_sc))
@@ -395,13 +395,20 @@ def _render_overlays(report: Report, spec: FormSpec, out_path: str, render_dir: 
 
 
 def _build_overlay(
-    spec: FormSpec, fill: FillFile, result: BuildResult, strict: bool, render_dir: str | None
+    spec: FormSpec,
+    fill: FillFile,
+    result: BuildResult,
+    strict: bool,
+    render_dir: str | None,
+    flatten: bool,
 ) -> BuildResult:
     """Draw the inject overlays on the template pages, keep ``pages``, verify, promote."""
     overlays = plan_overlays(spec, fill, Report("build"))  # value problems were reported by PRE
     doc = open_pdf(spec.template_abspath())
     try:
         draw_overlays(doc, overlays)
+        if flatten:
+            doc.bake()  # any widgets in the template become page content
         select_pages(doc, spec.pages)
         p = _Paths.for_out(result.out_path)
         try:
@@ -469,7 +476,7 @@ def build(
     if report.errors(strict):
         return result
     if spec.is_overlay:
-        return _build_overlay(spec, fill, result, strict, render_dir)
+        return _build_overlay(spec, fill, result, strict, render_dir, flatten)
 
     doc = open_pdf(spec.template_abspath())
     try:

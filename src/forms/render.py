@@ -58,9 +58,15 @@ def render_regions(
     """One PNG per (name, 0-based page, rect) under ``out_dir``, named from the entry name."""
     os.makedirs(out_dir, mode=PRIVATE_DIR, exist_ok=True)
     paths: list[str] = []
+    used: set[str] = set()
     for name, page_no, rect in regions:
         stem = _UNSAFE.sub("_", name).strip("_") or "region"
-        paths.append(_render_png(doc, page_no, rect, os.path.join(out_dir, f"{stem}.png")))
+        unique, n = stem, 1
+        while unique in used:  # distinct names can sanitize to one stem
+            n += 1
+            unique = f"{stem}-{n}"
+        used.add(unique)
+        paths.append(_render_png(doc, page_no, rect, os.path.join(out_dir, f"{unique}.png")))
     return paths
 
 

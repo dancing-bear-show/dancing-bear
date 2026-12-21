@@ -14,6 +14,7 @@ Layout rules (PDF points, top-left origin):
 
 from __future__ import annotations
 
+import math
 import unicodedata
 from dataclasses import dataclass
 
@@ -28,6 +29,8 @@ MARK_WIDTH = 1.3
 MIN_MARK_SIZE = 2 * MARK_INSET + 0.8
 SHRINK_STEP = 0.25
 BASELINE_FACTOR = 0.36  # baseline sits this many font sizes below the vertical centre
+HELV_ASCENT = 0.718  # Helvetica AFM ascender, in font sizes
+HELV_DESCENT = 0.207  # Helvetica AFM descender, in font sizes
 
 
 @dataclass(frozen=True)
@@ -72,13 +75,33 @@ def _printable(text: str, charset: str) -> bool:
     return True
 
 
-def _fit_font(text: str, entry: InjectSpec, width: float) -> float | None:
-    """Largest size from ``font`` down to ``min_font`` (0.25 pt steps) at which ``text`` fits, else None."""
-    size = entry.font
-    while size >= entry.min_font - 1e-9:
-        if text_width(text, size) <= width - 2 * entry.pad:
+def _vertical_limit(y0: float, y1: float) -> float:
+    """Largest font size whose helv ascent and descent stay inside ``y0``..``y1`` at the planned baseline."""
+    half = (y1 - y0) / 2
+    reach = max(HELV_ASCENT - BASELINE_FACTOR, BASELINE_FACTOR + HELV_DESCENT)
+    return half / reach if half > 0 else 0.0
+
+
+def _fits(text: str, size: float, avail: float, limit: float) -> bool:
+    return size <= limit + 1e-9 and text_width(text, size) <= avail
+
+
+def _fit_font(text: str, entry: InjectSpec, width: float, limit: float) -> float | None:
+    """Largest size from ``font`` down to ``min_font`` (0.25 pt steps) at which ``text`` fits, else None.
+
+    Width is linear in size, so the first fitting step is computed directly rather than looped
+    to, and the minimum is always tried as the final endpoint.
+    """
+    avail = width - 2 * entry.pad
+    if _fits(text, entry.font, avail, limit):
+        return entry.font
+    unit = text_width(text, 1.0)
+    cap = min(limit, avail / unit if unit > 0 else limit)
+    steps = math.ceil((entry.font - cap) / SHRINK_STEP - 1e-9) if cap > 0 else 0
+    stepped = entry.font - max(steps, 0) * SHRINK_STEP
+    for size in (stepped, entry.min_font):
+        if entry.min_font - 1e-9 <= size <= entry.font and _fits(text, size, avail, limit):
             return size
-        size -= SHRINK_STEP
     return None
 
 
@@ -92,7 +115,7 @@ def _plan_text(report: Report, entry: InjectSpec, text: str) -> Overlay | None:
     except UnicodeEncodeError:
         report.add("error", "E_BAD_VALUE", entry.name, kind="text", reason="charset")
         return None
-    size = _fit_font(text, entry, x1 - x0)
+    size = _fit_font(text, entry, x1 - x0, _vertical_limit(y0, y1))
     if size is None:
         report.add("error", "E_TRUNCATED", entry.name, width=round(x1 - x0, 1), font=entry.min_font)
         return None
@@ -118,6 +141,10 @@ def _plan_comb(report: Report, entry: InjectSpec, text: str) -> Overlay | None:
         report.add("error", "E_BAD_VALUE", entry.name, kind="comb", reason=reason)
         return None
     cells = text.rjust(entry.cells) if entry.align == "right" else text.ljust(entry.cells)
+    if entry.font > _vertical_limit(entry.y0, entry.y1) + 1e-9:
+        height = round(entry.y1 - entry.y0, 1)
+        report.add("error", "E_TRUNCATED", entry.name, height=height, font=entry.font)
+        return None
     base = _baseline(entry.y0, entry.y1, entry.font)
     glyphs: list[Glyphs] = []
     for i, ch in enumerate(cells):

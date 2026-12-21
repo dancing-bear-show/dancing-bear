@@ -9,11 +9,15 @@ import os
 import stat
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pymupdf
 
+from forms.inject_plan import plan_overlays
+from forms.report import Report
 from forms.spec import dump_spec, parse_spec
+from forms.textmetrics import text_width
 from tests.forms_tests import fixtures_overlay as ov
 from tests.forms_tests.fixtures_build import Fixture, dump_fill, make_attachment
 from tests.forms_tests.fixtures_case import (
@@ -111,6 +115,10 @@ class TestInjectSpec(unittest.TestCase):
         text = "inject:\n  c: {kind: comb, page: 1, x: 1, y0: 1, y1: 20, cells: 3, cell_width: 10, font: 10}\n"
         self.assertEqual(parse_spec(dump_spec(spec_of(text))).inject["c"].font, 10.0)
 
+    def test_comb_font_below_the_text_min_font_default_is_accepted(self):
+        text = "inject:\n  c: {kind: comb, page: 1, x: 1, y0: 1, y1: 20, cells: 3, cell_width: 10, font: 4}\n"
+        self.assertEqual(spec_of(text).inject["c"].font, 4.0)
+
     def test_bad_entries_are_rejected_with_their_path(self):
         bad = {
             "kind missing": "{page: 1, rect: " + RECT + "}",
@@ -124,6 +132,9 @@ class TestInjectSpec(unittest.TestCase):
             "min_font above font": "{kind: text, page: 1, rect: "
             + RECT
             + ", font: 8, min_font: 9}",
+            "font inf": "{kind: text, page: 1, rect: " + RECT + ", font: .inf}",
+            "font nan": "{kind: text, page: 1, rect: " + RECT + ", font: .nan}",
+            "rect inf": "{kind: text, page: 1, rect: [1, 2, .inf, 40]}",
             "comb key on text": "{kind: text, page: 1, rect: " + RECT + ", cells: 3}",
             "text key on checkbox": "{kind: checkbox, page: 1, rect: " + RECT + ", font: 9}",
             "typo key": "{kind: text, page: 1, rect: " + RECT + ", requird: true}",
@@ -157,6 +168,53 @@ class TestInjectSpec(unittest.TestCase):
 # ------------------------------------------------------------------ preflight
 
 
+class TestInjectFit(unittest.TestCase):
+    """Font fitting is bounded and honours min_font and the rect height."""
+
+    def plan(self, entry_body: str, text: str):
+        spec = spec_of(f"inject:\n  a: {entry_body}\n")
+        report = Report("validate")
+        fill: Any = SimpleNamespace(values={"a": text})
+        overlay = plan_overlays(spec, fill, report)
+        return overlay, report
+
+    def test_huge_font_that_fits_vertically_is_not_looped(self):
+        overlay, report = self.plan(
+            "{kind: text, page: 1, rect: [0, 0, 100, 30], font: 1.0e+30}", "x" * 40
+        )
+        self.assertEqual(overlay, [])
+        self.assertEqual([f.code for f in report.findings], ["E_TRUNCATED"])
+
+    def test_final_step_is_clamped_to_min_font(self):
+        text = "W" * 8
+        fits_at = text_width(text, 9.9)
+        rect = f"[0, 0, {fits_at + 0.01 + 4}, 30]"
+        overlay, report = self.plan(
+            f"{{kind: text, page: 1, rect: {rect}, font: 10, min_font: 9.9, pad: 2}}", text
+        )
+        self.assertEqual(report.findings, [])
+        self.assertEqual(overlay[0].font, 9.9)
+
+    def test_text_taller_than_its_rect_is_reported_before_drawing(self):
+        overlay, report = self.plan(
+            "{kind: text, page: 1, rect: [0, 0, 100, 1], font: 10, min_font: 5}", "ab"
+        )
+        self.assertEqual(overlay, [])
+        self.assertEqual([f.code for f in report.findings], ["E_TRUNCATED"])
+
+    def test_comb_font_taller_than_its_cells_is_reported(self):
+        body = "{kind: comb, page: 1, x: 10, y0: 20, y1: 21, cells: 4, cell_width: 12.5, font: 10}"
+        overlay, report = self.plan(body, "ab")
+        self.assertEqual(overlay, [])
+        self.assertEqual([f.code for f in report.findings], ["E_TRUNCATED"])
+
+    def test_comb_that_fits_vertically_is_planned(self):
+        body = "{kind: comb, page: 1, x: 10, y0: 20, y1: 36, cells: 4, cell_width: 12.5, font: 10}"
+        overlay, report = self.plan(body, "ab")
+        self.assertEqual(report.findings, [])
+        self.assertEqual(len(overlay[0].glyphs), 2)
+
+
 class TestInjectPreflight(OverlayCase):
     def test_a_widget_less_template_with_an_inject_section_is_clean(self):
         result = self.preflight(self.overlay())
@@ -188,6 +246,23 @@ class TestInjectPreflight(OverlayCase):
             [(f["field"], f["message"]) for f in found],
             [("pages", "inject target invalid: page_range")],
         )
+
+    def test_entries_overlapping_on_one_page_are_both_named(self):
+        fx = self.overlay()
+        self.edit_spec(fx, str(list(ov.AGREE_RECT)), "[160.0, 104.0, 172.0, 116.0]")
+        found = self.findings(self.preflight(fx), "E_INJECT_TARGET")
+        self.assertEqual(
+            sorted((f["field"], f["message"]) for f in found),
+            [
+                ("agree", "inject target invalid: overlap"),
+                ("full_name", "inject target invalid: overlap"),
+            ],
+        )
+
+    def test_entries_on_different_pages_with_the_same_rect_are_fine(self):
+        self.assertEqual(ov.NAME_RECT, ov.NOTE_RECT)
+        result = self.preflight(self.overlay())
+        self.assertEqual(self.findings(result, "E_INJECT_TARGET"), [])
 
     def test_overlapping_choice_options_are_rejected(self):
         fx = self.overlay()
@@ -319,8 +394,8 @@ class TestInjectValues(OverlayCase):
 
 
 class TestInjectBuild(OverlayCase):
-    def build_ok(self, fx: Fixture) -> Path:
-        self.built(fx)
+    def build_ok(self, fx: Fixture, *extra: str) -> Path:
+        self.built(fx, *extra)
         return fx.out()
 
     def test_build_keeps_only_the_selected_pages_and_draws_the_values(self):
@@ -453,6 +528,47 @@ class TestInjectBuild(OverlayCase):
         self.built(fx, "--flatten")
         self.assertEqual(self.post(fx).findings(), [])
 
+    def widget_template(self) -> bytes:
+        doc = pymupdf.open("pdf", ov.build_template())
+        widget = pymupdf.Widget()
+        widget.field_name = "stray"
+        widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT  # noqa
+        widget.rect = pymupdf.Rect(400, 400, 500, 420)
+        doc[1].add_widget(widget)  # page 2 is a kept page
+        data = doc.tobytes()
+        doc.close()
+        return data
+
+    def widget_count(self, pdf: Path) -> int:
+        with pymupdf.open(str(pdf)) as doc:
+            return sum(len(list(page.widgets() or [])) for page in doc)
+
+    def test_flatten_bakes_the_widgets_of_a_widget_bearing_template(self):
+        fx = self.overlay(template=self.widget_template())
+        out = self.build_ok(fx, "--flatten")
+        self.assertEqual(self.widget_count(out), 0)
+
+    def test_without_flatten_template_widgets_stay_interactive(self):
+        fx = self.overlay(template=self.widget_template())
+        out = self.build_ok(fx)
+        self.assertEqual(self.widget_count(out), 1)
+
+    def test_dropped_pages_content_is_not_recoverable_from_the_output(self):
+        out = self.build_ok(self.overlay())
+        with pymupdf.open(str(out)) as doc:
+            streams = b"".join(
+                doc.xref_stream(x) or b""
+                for x in range(1, doc.xref_length())
+                if doc.xref_is_stream(x)
+            )
+
+        def hexed(text):
+            # content streams hex-encode TJ text
+            return text.encode().hex().encode()
+
+        self.assertNotIn(hexed("Sample overlay form page 1"), streams)
+        self.assertIn(hexed("Sample overlay form page 2"), streams)
+
     def test_a_bad_fill_writes_nothing(self):
         fx = self.overlay(member_id="X" * 12)
         result = self.build(fx)
@@ -545,6 +661,23 @@ class TestInjectTeeth(OverlayCase):
 
     def test_a_dropped_page_is_caught(self):
         self.caught(self.defect(lambda d: d.delete_page(1), rewrite=True), "E_PAGE_COUNT", "")
+
+    def test_a_dropped_template_page_in_an_edited_spec_is_a_target_finding(self):
+        self.edit_spec(self.fx, "pages: [2, 3]", "pages: [3]")
+        result = self.post(self.fx)
+        self.assertEqual(result.rc, 1, result.out)
+        self.assertNotIn("E_INTERNAL", result.codes())
+        self.assertIn(
+            ("E_INJECT_TARGET", "full_name"), [(f["code"], f["field"]) for f in result.findings()]
+        )
+
+    def test_an_out_of_range_template_page_in_an_edited_spec_is_a_target_finding(self):
+        self.edit_spec(self.fx, "page: 3", "page: 9")
+        result = self.post(self.fx)
+        self.assertNotIn("E_INTERNAL", result.codes())
+        self.assertIn(
+            ("E_INJECT_TARGET", "note"), [(f["code"], f["field"]) for f in result.findings()]
+        )
 
     def test_a_swapped_page_order_is_caught(self):
         result = self.post(self.fx, self.defect(lambda d: d.move_page(1, 0), rewrite=True))

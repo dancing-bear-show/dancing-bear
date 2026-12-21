@@ -5,10 +5,13 @@ from __future__ import annotations
 import os
 import unittest
 
+import pymupdf
+
 from forms.preflight import preflight
 from forms.report import Report
 from forms.spec import parse_spec
 from forms.textmetrics import text_width
+from tests.forms_tests import fixtures_overlay as ov
 from tests.forms_tests.fixtures_build import Fixture, template_sha256, write_fixture
 from tests.forms_tests.fixtures_case import FormsCase, run_forms, swap
 from tests.forms_tests.fixtures_read import cap_text_maxlen, rewrite_template
@@ -387,6 +390,22 @@ class TestTemplate(PreflightCase):
         self.assertIn("0 AcroForm widgets", found[0].message)
         self.assertIn("inject:", found[0].message)
         self.assertEqual(report.exit_code(), 1)
+
+    def overlay_report(self, template: bytes) -> Report:
+        fx = ov.write_overlay_fixture(os.path.join(self.tmpdir, "o"), template=template)
+        return preflight(parse_spec(fx.spec.read_text(encoding="utf-8"), source_path=str(fx.spec)))
+
+    def test_overlay_template_with_xfa_is_rejected(self):
+        with pymupdf.open(stream=ov.build_template(), filetype="pdf") as doc:
+            doc.xref_set_key(doc.pdf_catalog(), "AcroForm/XFA", "[]")
+            template = doc.tobytes()
+        report = self.overlay_report(template)
+        self.assertEqual(self.codes(report, "error"), ["E_TEMPLATE"])
+        self.assertEqual(dict(report.findings[0].params), {"reason": "xfa"})
+        self.assertEqual(report.exit_code(), 1)
+
+    def test_overlay_template_without_xfa_is_clean(self):
+        self.assertEqual(self.codes(self.overlay_report(ov.build_template())), [])
 
     def test_template_path_override(self):
         fx = self.fixture("flat")
