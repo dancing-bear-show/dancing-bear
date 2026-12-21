@@ -121,27 +121,42 @@ stages:
       Never print the file contents.
 
       Run lock. One run may be active per allowlist path, because the guard
-      reads a single allowlist. Right after check 1 reads the preflight
-      verdict, and before the first call to P, take the lock with
+      reads a single allowlist. First resolve {workspace} with realpath (W)
+      and read the staleness limit TTL: FILL_DRAFTER_ALLOWLIST_TTL if set
+      and non-empty, else 86400, the same variable the guard reads. If it is
+      not all digits, refuse with reason allowlist_failed. Right after check
+      1 reads the preflight verdict, and before the first call to P, take
+      the lock with
         L="$A.lock"; mkdir "$L"
-      (mkdir is atomic). If mkdir fails, read the modification time of $L
-      (GNU stat -c %Y or BSD stat -f %m). If it is 86400 seconds old or
-      less, another run holds the lock: refuse with reason run_active
-      without changing the allowlist. If it is older, the lock is stale:
-      remove it with rmdir after deleting the workspace file inside it, and
-      take it again; if that fails too, refuse with run_active. After
-      taking the lock, write the resolved workspace path into
-      "$L/workspace". The report stage releases it. The guard ignores an
-      allowlist older than the same 86400 seconds, so a stale lock never
-      leaves a run holding access.
+      (mkdir is atomic). If mkdir fails:
+        - Resume: if "$L/workspace" holds exactly W, this run owns the lock
+          from an earlier attempt; run touch "$L" and continue as if it was
+          just taken.
+        - Stale: otherwise read the modification time of $L (GNU stat -c %Y
+          or BSD stat -f %m). If its age is TTL seconds or less, it is held.
+          If older, read the mtime again immediately before removing and
+          remove only if it is still older than TTL: delete the workspace
+          file inside, then rmdir "$L". Never remove a lock younger than TTL.
+          Then take it again with mkdir "$L"; if that fails, it is held.
+        - Held: another run is active. Append W to the existing allowlist
+          without dropping the other run's access: read the current lines of
+          A (none if A is missing), keep them verbatim, add the line
+          "workspace <W>", and call P with all of them. Never add a fill
+          line. If that fails, refuse with reason allowlist_failed; else
+          refuse with reason run_active, and add to the refusal text how to
+          release a stuck lock manually: delete "$L/workspace", then rmdir
+          "$L". The later stages end refused or skipped and still reach
+          report, which leaves the other run's lock alone.
+      After taking the lock, write W into "$L/workspace". The report stage
+      releases it. The guard ignores an allowlist older than TTL seconds, so
+      a stale lock never leaves a run holding access.
 
-      Order. Resolve {workspace} with realpath, and call P with the single
-      line "workspace <that path>" right after the lock is taken, whether
-      or not check 1 passed and before any later check or
-      refusal return. This guarantees that the drafter's refusal artifacts
-      and stage result stay writable, and that no previous run's fill line
-      stays authorised. If P fails here, write the output-path.json refusal
-      with reason allowlist_failed and stop.
+      Order. Call P with the single line "workspace <W>" right after the
+      lock is taken, whether or not check 1 passed and before any later
+      check or refusal return. This guarantees that the drafter's refusal
+      artifacts and stage result stay writable, and that no previous run's
+      fill line stays authorised. If P fails here, write the output-path.json
+      refusal with reason allowlist_failed and stop.
 
       Once the mode check passes, resolve {fill_out} (realpath of its parent
       plus its basename) and call P again with two lines: "fill <resolved
@@ -298,6 +313,19 @@ stages:
     description: >
       Independently check the drafted fill; do not trust the drafter's result.
       Always write {workspace}/validation/draft-verdict.txt.
+
+      First, before anything else, close the drafter's access to the fill:
+      resolve the allowlist path A (FILL_DRAFTER_ALLOWLIST if set and
+      non-empty, else forms/fill-drafter-allow.txt under the data home:
+      DANCING_BEAR_DATA_HOME, else $XDG_DATA_HOME/dancing-bear, else
+      $HOME/.local/share/dancing-bear) and the resolved workspace W (realpath
+      of {workspace}). Only if "$A.lock/workspace" holds exactly W, publish
+      the single line "workspace <W>" as procedure P: in dirname of A create
+      T=$(umask 077; mktemp "$DA/.allow.XXXXXX"), write the line to T, run
+      mv -f "$T" "$A", then verify A is a regular file, not a symlink,
+      owned by the current user and owner-only (mode 600 or 400); on any
+      failure remove A and T and record allowlist_failed as a finding line
+      in the verdict. Otherwise leave A alone. Never print its contents.
 
       If {workspace}/outputs/draft/draft-result.json does not have status drafted,
       write a first line of FAIL and the reason "no_draft". Also write
@@ -459,11 +487,16 @@ stages:
       or SKIPPED with reason fill_not_private. A run that refused reservation or drafting is never PASS, even if
       an existing fill file would validate.
 
-      Release the run lock last, whatever the result: resolve the allowlist
-      path A as check-output-path did, and if "$A.lock/workspace" holds this
-      run's resolved workspace path, delete that file and rmdir "$A.lock".
-      If it names another workspace, leave the lock alone. Report released,
-      not_held or kept as the lock state.
+      Close the drafter's access again, then release the run lock last,
+      whatever the result: resolve the allowlist path A and the resolved
+      workspace W as in validate-draft. If "$A.lock/workspace" holds W, first
+      republish A with only the line "workspace <W>" using procedure P as
+      described in validate-draft (temp file, mv -f, same verification), then
+      delete "$A.lock/workspace" and rmdir "$A.lock". If it names another
+      workspace, leave both the lock and A alone. Report released, not_held
+      or kept as the lock state. When the state is kept, or a release step
+      failed, include the manual release: delete "$A.lock/workspace", then
+      rmdir "$A.lock".
 
       End the report with a Next step section. Only if the overall result is
       PASS, give this command, with the output PDF path left for the user to

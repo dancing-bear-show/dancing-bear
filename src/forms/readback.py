@@ -246,9 +246,9 @@ def validate_post(
     try:
         fields = template_fields if template_fields is not None else list_fields_doc(tdoc)
         _check_pages(report, out, sc, form_page_count(spec, tdoc.page_count))
-        _check_page_selection(report, sc, spec, tdoc.page_count)
         _check_attachments(report, out, sc, fill)
         if spec.is_overlay:
+            _check_page_selection(report, sc, spec, tdoc.page_count)
             _check_overlays(report, spec, fill, tdoc, out)
             if sc.flattened:
                 _check_flattened(report, out, sc.template_pages)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from forms.sidecar import read_sidecar, sidecar_path
+from tests.forms_tests.fixtures_case import FormsCase
 from tests.forms_tests.test_inject import OverlayCase
 
 NO_VALUES = {"full_name": None, "member_id": None, "agree": None, "plan": None, "note": None}
@@ -66,3 +67,19 @@ class TestPageSelectionReadback(OverlayCase):
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(data, fh)
         self.assertEqual(self.sidecar_reasons(fx), ["sidecar problem: page_selection_missing"])
+
+
+class TestWidgetSpecIgnoresPageSelection(FormsCase):
+    def test_a_widget_sidecar_without_the_selection_does_not_report_it_missing(self):
+        fx = self.fixture("flat")
+        self.assertEqual(self.build(fx).rc, 0)
+        path = sidecar_path(str(fx.out()))
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        data.pop("template_page_selection", None)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        result = self.post(fx)
+        reasons = [f["message"] for f in result.findings() if f["code"] == "E_SIDECAR"]
+        self.assertEqual(reasons, [])
+        self.assertEqual(result.rc, 0, result.out)

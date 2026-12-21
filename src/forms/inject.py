@@ -22,6 +22,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 BLACK = (0.0, 0.0, 0.0)
 _EDGE = 0.01  # tolerance for "inside the page" and "inside the rect", pt
+_BORDER = 0.5  # how far from a rect edge a stroke still counts as the printed border, pt
 _MARK_LINES = 2  # an X is two segments
 
 
@@ -97,9 +98,33 @@ def _overlap(a: Rect, b: Rect) -> bool:
 
 
 def _premarked(page: pymupdf.Page, rect: Rect) -> bool:
-    """Whether the template page already draws one of the X diagonals inside ``rect``."""
-    diagonals = _x_diagonals(rect)
-    return any(_same_segment(s, d) for s in _segments(page) for d in diagonals)
+    """Whether the template page already draws a mark (any non-border line or curve) inside ``rect``."""
+    return any(_is_interior_mark(points, rect) for points in _stroke_points(page))
+
+
+def _stroke_points(page: pymupdf.Page) -> list[list[tuple[float, float]]]:
+    """Endpoints (curves: all four control points) of every line and curve item on ``page``."""
+    found: list[list[tuple[float, float]]] = []
+    for drawing in page.get_drawings():
+        for item in drawing["items"]:
+            if item[0] in ("l", "c"):
+                found.append([(p.x, p.y) for p in item[1:]])
+    return found
+
+
+def _is_interior_mark(points: list[tuple[float, float]], rect: Rect) -> bool:
+    """Whether a stroke lies within ``rect`` but is not a border stroke along one of its edges."""
+    x0, y0, x1, y1 = rect
+    if not all(x0 - _EDGE <= x <= x1 + _EDGE and y0 - _EDGE <= y <= y1 + _EDGE for x, y in points):
+        return False
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    on_edge = (
+        all(abs(x - x0) <= _BORDER for x in xs)
+        or all(abs(x - x1) <= _BORDER for x in xs)
+        or all(abs(y - y0) <= _BORDER for y in ys)
+        or all(abs(y - y1) <= _BORDER for y in ys)
+    )
+    return not on_edge
 
 
 def _rect_problems(entry: InjectSpec, rect: Rect, page: pymupdf.Page) -> list[str]:
