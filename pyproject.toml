@@ -27,7 +27,7 @@ dependencies = [
   "requests==2.34.2",
   "shapely==2.2.0",
   "trimesh==5.2.4",
-  "urllib3==2.8.0",
+  "urllib3==2.8.1",
 ]
 
 [project.optional-dependencies]
