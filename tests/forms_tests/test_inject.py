@@ -314,7 +314,7 @@ class TestInjectPreflight(OverlayCase):
         doc = pymupdf.open("pdf", ov.build_template())
         widget = pymupdf.Widget()
         widget.field_name = "cover"
-        widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT  # noqa
         widget.rect = pymupdf.Rect(*ov.NAME_RECT)
         doc[1].add_widget(widget)  # template page 2 carries full_name
         covered = doc.tobytes()
