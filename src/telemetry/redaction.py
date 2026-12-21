@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 REDACTED_AGENT_TYPES = frozenset({"fill-drafter"})
 REDACTED_TOOLS = frozenset({"Write"})
@@ -38,7 +39,7 @@ def _byte_count(value: object) -> int:
     return 0
 
 
-def redact_tool_input(name: str, raw_input: object, agent_type: str) -> object:
+def redact_tool_input(name: str, raw_input: object, agent_type: str) -> Any:
     """Return raw_input, or a redacted copy for a fill-drafter Write call.
 
     A malformed (non-dict) input from a redacted call is replaced entirely, so

@@ -6,7 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from telemetry.parse_transcripts_io import _process_jsonl_file
 from telemetry.providers.transcript import TranscriptProvider
@@ -118,7 +118,7 @@ class TestParserRedaction(_TranscriptCase):
 
 class TestIndexRedaction(_TranscriptCase):
     def _previews(self, path: Path) -> list[str]:
-        idx: dict[str, object] = {
+        idx: dict[str, Any] = {
             "prompts": [],
             "bash_commands": [],
             "tool_calls": [],
