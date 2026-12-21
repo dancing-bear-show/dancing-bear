@@ -15,5 +15,5 @@ Source of truth: `concerns/tests.md` (+ `correctness.md`). The guide wins on dis
 - Subprocess tests assert argv element by element, with no `shell=`, and assert the process is not invoked when a pre-check fails (repo rule).
 - No hardcoded `/tmp`. No fixed timestamps in time-window or `--since` fixtures. No `Path(__file__).parents[N]` guessing and no cwd-as-repo-root assumptions. Avoid date-rollover flakiness. Env isolation restores the incoming value.
 - Fixtures are never seeded from real profile data; goldens are committed permanently (repo rule).
-- Run with `make test`, `./bin/py -m unittest`, or `PYTHONPATH="$PWD/src"` pinned. Bare `python3 -m unittest` in a worktree can resolve to another checkout and pass vacuously (repo rule).
+- Run with `make test` or `./bin/py -m unittest`. Bare `python3 -m unittest` in a worktree can resolve to another checkout and pass vacuously (repo rule).
 - Exit code 0 is not proof the suite ran: require the `Ran N tests` line (repo rule).

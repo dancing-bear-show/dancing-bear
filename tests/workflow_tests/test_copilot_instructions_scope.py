@@ -9,7 +9,6 @@ declared scope and are selected onto the cited guides by ``selection.yaml``.
 
 from __future__ import annotations
 
-import fnmatch
 import re
 import unittest
 from pathlib import Path
@@ -94,6 +93,7 @@ _FRONTMATTER = re.compile(r"\A---\napplyTo: \"([^\"]+)\"\n---\n")
 _SOURCE_LINE = re.compile(r"^Source of truth: (.+)$", re.M)
 _BRACE_CITATION = re.compile(r"\{([^}]+)\}\.md")
 _BARE_CITATION = re.compile(r"`(?:concerns/)?([a-z][a-z-]*\.md)`")
+_LEFTOVER_GUIDE = re.compile(r"[a-z0-9_-]+\.md\b")
 
 
 def _cited_guides(text: str) -> set[str]:
@@ -108,7 +108,12 @@ def _cited_guides(text: str) -> set[str]:
     names: set[str] = set()
     for braces in _BRACE_CITATION.findall(line):
         names.update(f"{n.strip()}.md" for n in braces.split(","))
-    names.update(_BARE_CITATION.findall(_BRACE_CITATION.sub("", line)))
+    rest = _BRACE_CITATION.sub("", line)
+    names.update(_BARE_CITATION.findall(rest))
+    # A guide-shaped name the patterns above skipped would otherwise vanish.
+    leftover = _LEFTOVER_GUIDE.findall(_BARE_CITATION.sub("", rest))
+    if leftover:
+        raise ValueError(f"unparsed guide citation(s): {leftover}")
     return names
 
 
@@ -120,11 +125,35 @@ def _apply_to(name: str) -> list[str]:
     return [p.strip() for p in front.group(1).split(",")]
 
 
+def _glob_regex(pattern: str) -> re.Pattern[str]:
+    """GitHub-style glob: ``*`` stays inside a segment, ``**/`` spans zero or more.
+
+    ``fnmatch`` lets ``*`` cross ``/``, so a pattern such as ``src/phone/*``
+    would pass here while Copilot skips every nested file.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(out))
+
+
 def _matches(path: str, pattern: str) -> bool:
-    # fnmatch's "*" crosses "/", so "src/**/*.py" covers nested paths; a
-    # "**/" prefix also has to match zero directories.
-    candidates = {pattern, pattern.replace("**/", "")}
-    return any(fnmatch.fnmatch(path, c) for c in candidates)
+    return _glob_regex(pattern).fullmatch(path) is not None
 
 
 class TestScopedCopilotInstructions(unittest.TestCase):
@@ -192,6 +221,37 @@ class TestScopedCopilotInstructions(unittest.TestCase):
             "Source of truth: `concerns/tests.md` (+ `correctness.md`) and `concerns/{a,b}.md`.\n"
         )
         self.assertEqual(_cited_guides(text), {"tests.md", "correctness.md", "a.md", "b.md"})
+
+
+class TestGlobMatcher(unittest.TestCase):
+    def test_single_star_does_not_cross_a_slash(self) -> None:
+        self.assertFalse(_matches("src/phone/a/b.py", "src/phone/*"))
+        self.assertTrue(_matches("src/phone/a.py", "src/phone/*"))
+
+    def test_double_star_prefix_matches_zero_directories(self) -> None:
+        self.assertTrue(_matches("test_x.py", "**/test_*.py"))
+        self.assertTrue(_matches("a/b/test_x.py", "**/test_*.py"))
+
+    def test_double_star_suffix_spans_nested_paths(self) -> None:
+        self.assertTrue(_matches("src/phone/a/b.py", "src/phone/**"))
+
+    def test_literal_dot_is_not_a_wildcard(self) -> None:
+        self.assertFalse(_matches("xyaml", "x.yaml"))
+
+
+class TestCitationParsing(unittest.TestCase):
+    def test_unparsed_guide_name_is_rejected(self) -> None:
+        for line in (
+            "Source of truth: concerns/phone-layout.md.",
+            "Source of truth: `concerns/phone_layout.md`.",
+        ):
+            with self.subTest(line=line):
+                with self.assertRaises(ValueError):
+                    _cited_guides(line)
+
+    def test_uppercase_repo_file_mention_is_not_a_citation(self) -> None:
+        text = "Source of truth: `concerns/a.md`. Rules from CLAUDE.md are marked."
+        self.assertEqual(_cited_guides(text), {"a.md"})
 
 
 if __name__ == "__main__":
