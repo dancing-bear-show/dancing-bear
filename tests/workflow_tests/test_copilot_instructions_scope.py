@@ -43,6 +43,8 @@ _SAMPLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
             "bin/x.py",
             ".claude/hooks/x.py",
             "configs/llm/x.py",
+            "tests/mail_tests/test_x.py",
+            "scripts/x.py",
         ),
         ("review-fix",),
     ),
@@ -67,7 +69,12 @@ _SAMPLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "docs.instructions.md": (("README.md", "docs/guide.md", "README", "docs/README"), ()),
     "slides.instructions.md": (("src/slides/build.py", "deck.pptx", "decks/a.pptx"), ()),
     "phone.instructions.md": (
-        ("src/phone/layout.py", "out/ios.iconlayout.json", "ios.iconlayout.json"),
+        (
+            "src/phone/layout.py",
+            "out/ios.iconlayout.json",
+            "ios.iconlayout.json",
+            "out/ios.iconmap.current.json",
+        ),
         (),
     ),
     "resume-copy.instructions.md": (

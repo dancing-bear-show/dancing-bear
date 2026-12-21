@@ -1,5 +1,5 @@
 ---
-applyTo: "src/**/*.py,bin/**/*.py,.claude/**/*.py,configs/**/*.py"
+applyTo: "**/*.py"
 ---
 # Python review concerns
 
