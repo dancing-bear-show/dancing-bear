@@ -1,5 +1,5 @@
 ---
-applyTo: "src/resume/examples/**,**/linkedin*.yaml,**/linkedin*.yml"
+applyTo: "src/resume/config/**,src/resume/examples/**,**/linkedin*.yaml,**/linkedin*.yml"
 ---
 # Resume and profile copy concerns
 
