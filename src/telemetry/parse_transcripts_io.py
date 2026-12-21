@@ -20,6 +20,7 @@ from core.paths import claude_projects_dir
 from telemetry._menubar_budget import _to_int
 from telemetry._transcript_record_parser import _process_one_record
 from telemetry.parse_transcripts_emit import ParseResult
+from telemetry.redaction import agent_type_for_transcript
 
 DEFAULT_INDEX_DIR = Path.home() / ".config" / "dancing-bear" / "work" / "prompt-index"
 STATE_FILE = ".state.json"
@@ -152,6 +153,7 @@ def _process_one_line(
     session_index: dict[str, object],
     prompt_index_base: int,
     prompts_added_so_far: int,
+    agent_type: str = "",
 ) -> tuple[int, int] | None:
     """Parse and apply one raw JSONL line to session_index.
 
@@ -168,13 +170,16 @@ def _process_one_line(
         return None
     if not isinstance(record, dict):
         return None
-    return _process_one_record(record, session_index, prompt_index_base, prompts_added_so_far)
+    return _process_one_record(
+        record, session_index, prompt_index_base, prompts_added_so_far, agent_type
+    )
 
 
 def _stream_jsonl_lines(
     f: BinaryIO,
     effective_offset: int,
     session_index: dict[str, object],
+    agent_type: str = "",
 ) -> tuple[int, int, int, int]:
     """Iterate complete lines from an open binary file handle, applying each.
 
@@ -195,7 +200,9 @@ def _stream_jsonl_lines(
             break
         new_offset += len(raw_line)
         bytes_processed += len(raw_line)
-        deltas = _process_one_line(raw_line, session_index, prompt_index_base, prompts_added)
+        deltas = _process_one_line(
+            raw_line, session_index, prompt_index_base, prompts_added, agent_type
+        )
         if deltas is not None:
             prompts_added += deltas[0]
             bash_added += deltas[1]
@@ -213,6 +220,7 @@ def _process_jsonl_file(
 
     Returns (prompts_added, bash_added, bytes_processed, new_offset).
     """
+    agent_type = agent_type_for_transcript(path)
     try:
         with open(path, "rb") as f:
             file_size = f.seek(0, 2)
@@ -220,7 +228,7 @@ def _process_jsonl_file(
             effective_offset = start_offset if start_offset <= file_size else 0
             f.seek(effective_offset)
             prompts_added, bash_added, bytes_processed, new_offset = _stream_jsonl_lines(
-                f, effective_offset, session_index
+                f, effective_offset, session_index, agent_type
             )
     except OSError:
         return 0, 0, 0, start_offset

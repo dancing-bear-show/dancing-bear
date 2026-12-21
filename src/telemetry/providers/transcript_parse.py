@@ -16,6 +16,7 @@ from typing import Protocol
 
 from core.date_utils import now_utc, parse_iso_utc
 from telemetry.models import AgentSummary, SessionEvent
+from telemetry.redaction import agent_type_for_transcript, redact_tool_input
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +149,7 @@ def parse_assistant_record(
     agent_tool_inputs: dict[str, dict],
     sequence: int,
     compute_cost_fn: CostFn,
+    agent_type: str = "",
 ) -> tuple[list[SessionEvent], int]:
     """Parse one assistant JSONL record into SessionEvent objects.
 
@@ -159,6 +161,8 @@ def parse_assistant_record(
             updated in-place when an Agent tool_use block is encountered.
         sequence: Current sequence counter; incremented for each new event.
         compute_cost_fn: ``CostFn`` pricing one call in USD.
+        agent_type: Agent type of the transcript's subagent, "" for the main
+            session; fill-drafter Write inputs are redacted.
     """
     new_events: list[SessionEvent] = []
     session_id = record.get("sessionId", "")
@@ -205,7 +209,7 @@ def parse_assistant_record(
     for block in tool_blocks:
         tool_name = block.get("name", "")
         tool_id = block.get("id", "")
-        tool_input = block.get("input", {})
+        tool_input = redact_tool_input(tool_name, block.get("input", {}), agent_type)
         if tool_name == "Agent":
             agent_tool_inputs[tool_id] = tool_input
         sequence += 1
@@ -302,6 +306,7 @@ def parse_session_file(
     events: list[SessionEvent] = []
     agents: list[AgentSummary] = []
     agent_tool_inputs: dict[str, dict] = {}
+    agent_type = agent_type_for_transcript(path)
     sequence = 0
 
     with open(path, encoding="utf-8") as fh:
@@ -317,7 +322,7 @@ def parse_session_file(
             msg_type = record.get("type")
             if msg_type == "assistant":
                 new_evts, sequence = parse_assistant_record(
-                    record, agent_tool_inputs, sequence, compute_cost_fn
+                    record, agent_tool_inputs, sequence, compute_cost_fn, agent_type
                 )
                 events.extend(new_evts)
             elif msg_type == "user":
