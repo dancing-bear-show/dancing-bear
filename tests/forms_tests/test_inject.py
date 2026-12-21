@@ -140,6 +140,8 @@ class TestInjectSpec(unittest.TestCase):
             "text key on checkbox": "{kind: checkbox, page: 1, rect: " + RECT + ", font: 9}",
             "typo key": "{kind: text, page: 1, rect: " + RECT + ", requird: true}",
             "comb cells zero": "{kind: comb, page: 1, x: 1, y0: 1, y1: 9, cells: 0, cell_width: 5}",
+            "comb cells huge": "{kind: comb, page: 1, x: 1, y0: 1, y1: 9, cells: 1000000000, cell_width: 5}",
+            "comb cells over cap": "{kind: comb, page: 1, x: 1, y0: 1, y1: 9, cells: 257, cell_width: 5}",
             "comb inverted": "{kind: comb, page: 1, x: 1, y0: 9, y1: 1, cells: 2, cell_width: 5}",
             "comb align centre": "{kind: comb, page: 1, x: 1, y0: 1, y1: 9, cells: 2, cell_width: 5, align: center}",
             "choice empty": "{kind: choice, page: 1, options: {}}",
@@ -149,6 +151,12 @@ class TestInjectSpec(unittest.TestCase):
             with self.subTest(label), self.assertRaises(Exception) as ctx:  # noqa: B017
                 spec_of(f"inject:\n  x: {entry}\n")
             self.assertEqual(getattr(ctx.exception, "code", None), "E_SPEC", label)
+
+    def test_comb_cells_at_the_cap_are_accepted(self):
+        text = (
+            "inject:\n  c: {kind: comb, page: 1, x: 1, y0: 1, y1: 20, cells: 256, cell_width: 1}\n"
+        )
+        self.assertEqual(spec_of(text).inject["c"].cells, 256)
 
     def test_typo_key_names_the_closest_key(self):
         with self.assertRaises(Exception) as ctx:  # noqa: B017

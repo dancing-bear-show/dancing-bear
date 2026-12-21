@@ -65,6 +65,9 @@ _INJECT_ALIGNS: dict[str, tuple[str, ...]] = {
     "comb": ("left", "right"),
 }
 _INJECT_CHARSETS = ("any", "digits", "alnum")
+# Generous cap on comb cells per entry (real forms use well under 100); rejects
+# absurd counts at parse time, before preflight/validation allocate per cell.
+_INJECT_MAX_COMB_CELLS = 256
 _INJECT_DEFAULT_FONT = {"text": 10.0, "comb": 11.0}
 # option -> kinds that accept it
 _KIND_OPTIONS: dict[str, tuple[str, ...]] = {
@@ -507,6 +510,8 @@ def _build_inject(name: str, raw: Any, path: str) -> InjectSpec:
     )
     if kind == "comb" and entry.y0 >= entry.y1:
         raise spec_error(f"{path}.y1", "bad_value")
+    if entry.cells > _INJECT_MAX_COMB_CELLS:
+        raise spec_error(f"{path}.cells", "bad_value")
     return entry
 
 
