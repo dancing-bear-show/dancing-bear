@@ -66,6 +66,14 @@ def _out_font_sizes(doc: pymupdf.Document) -> dict[int, float]:
     return sizes
 
 
+def _check_page_selection(report: Report, sc: Sidecar, spec: FormSpec, tdoc_pages: int) -> None:
+    """The kept template pages, in order, must be what the spec asks for now (fail-closed if unrecorded)."""
+    if sc.template_page_selection is None:
+        report.add("error", "E_SIDECAR", "", reason="page_selection_missing")
+    elif sc.template_page_selection != (spec.pages or tuple(range(1, tdoc_pages + 1))):
+        report.add("error", "E_SIDECAR", "", reason="page_selection")
+
+
 def _check_pages(report: Report, out: pymupdf.Document, sc: Sidecar, template_pages: int) -> None:
     expected = sc.template_pages + sum(a.pages for a in sc.attachments)
     if out.page_count != expected or sc.template_pages != template_pages:
@@ -238,6 +246,7 @@ def validate_post(
     try:
         fields = template_fields if template_fields is not None else list_fields_doc(tdoc)
         _check_pages(report, out, sc, form_page_count(spec, tdoc.page_count))
+        _check_page_selection(report, sc, spec, tdoc.page_count)
         _check_attachments(report, out, sc, fill)
         if spec.is_overlay:
             _check_overlays(report, spec, fill, tdoc, out)

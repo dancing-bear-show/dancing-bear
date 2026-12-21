@@ -172,6 +172,7 @@ def _sidecar(
     flattened: bool,
     names: tuple[str, ...],
     records: list[AttachmentRecord],
+    selection: tuple[int, ...],
 ) -> Sidecar:
     return Sidecar(
         version=SIDECAR_VERSION,
@@ -182,6 +183,7 @@ def _sidecar(
         flattened=flattened,
         fields_written=names,
         attachments=tuple(records),
+        template_page_selection=selection,
     )
 
 
@@ -328,8 +330,10 @@ def _stage(
     records = append_attachments(doc, fill.attachment_paths())
     with owner_only():
         doc.save(p.tmp, garbage=0)
+    selection = tuple(range(1, template_pages + 1))
     write_sidecar(
-        p.tmp_sc, _sidecar(spec, template_pages, p.tmp, False, _written_names(plan), records)
+        p.tmp_sc,
+        _sidecar(spec, template_pages, p.tmp, False, _written_names(plan), records, selection),
     )
     post = validate_post(spec, fill, p.tmp, sidecar_path=p.tmp_sc, template_fields=template_fields)
     report.extend(post)
@@ -342,7 +346,8 @@ def _stage(
     finally:
         flat.close()
     write_sidecar(
-        p.tmp_sc, _sidecar(spec, template_pages, p.tmp, True, _written_names(plan), records)
+        p.tmp_sc,
+        _sidecar(spec, template_pages, p.tmp, True, _written_names(plan), records, selection),
     )
     report.extend(
         validate_post(spec, fill, p.tmp, sidecar_path=p.tmp_sc, template_fields=template_fields)
@@ -376,7 +381,8 @@ def _stage_overlay(
     with owner_only():
         doc.save(p.tmp, garbage=1)  # drop the objects select_pages left unreferenced
     names = tuple(f"{o.key}:p{o.page}" for o in overlays)
-    write_sidecar(p.tmp_sc, _sidecar(spec, form_pages, p.tmp, flatten, names, records))
+    selection = spec.pages or tuple(range(1, form_pages + 1))
+    write_sidecar(p.tmp_sc, _sidecar(spec, form_pages, p.tmp, flatten, names, records, selection))
     report.extend(validate_post(spec, fill, p.tmp, sidecar_path=p.tmp_sc))
     return report
 

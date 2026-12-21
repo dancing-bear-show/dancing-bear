@@ -96,6 +96,12 @@ def _overlap(a: Rect, b: Rect) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
+def _premarked(page: pymupdf.Page, rect: Rect) -> bool:
+    """Whether the template page already draws one of the X diagonals inside ``rect``."""
+    diagonals = _x_diagonals(rect)
+    return any(_same_segment(s, d) for s in _segments(page) for d in diagonals)
+
+
 def _rect_problems(entry: InjectSpec, rect: Rect, page: pymupdf.Page) -> list[str]:
     import pymupdf
 
@@ -106,8 +112,10 @@ def _rect_problems(entry: InjectSpec, rect: Rect, page: pymupdf.Page) -> list[st
     small = entry.kind in ("checkbox", "choice") and min(width, height) < MIN_MARK_SIZE
     if small or (entry.kind == "text" and width <= 2 * entry.pad):
         problems.append("rect_size")
-    if page.get_text("text", clip=pymupdf.Rect(*rect)).strip():
-        problems.append("occupied")  # readback could not tell printed text from ours
+    has_text = bool(page.get_text("text", clip=pymupdf.Rect(*rect)).strip())
+    # printed text can't be told from ours on readback; a premarked X would survive an unticked value
+    if has_text or (entry.kind in ("checkbox", "choice") and _premarked(page, rect)):
+        problems.append("occupied")
     if any(_overlap(rect, (w.rect.x0, w.rect.y0, w.rect.x1, w.rect.y1)) for w in page.widgets()):
         problems.append("widget")  # an opaque widget can hide the overlay unseen by readback
     return problems

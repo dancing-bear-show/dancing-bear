@@ -59,7 +59,7 @@ stages:
       {workspace}/validation/output-path.json as a single JSON object with the
       keys status (reserved or refused) and reason, on every path, and
       nothing else. The reason is an enum word such as in_checkout,
-      exists, workspace_in_checkout, create_failed, mode_failed, allowlist_failed, spec_preflight_failed, no_parent or ok.
+      exists, run_active, workspace_in_checkout, create_failed, mode_failed, allowlist_failed, spec_preflight_failed, no_parent or ok.
 
       Checks, in order; the first failure writes status refused and stops
       without creating anything:
@@ -120,9 +120,24 @@ stages:
            temp file, then refuse with reason allowlist_failed.
       Never print the file contents.
 
+      Run lock. One run may be active per allowlist path, because the guard
+      reads a single allowlist. Right after check 1 reads the preflight
+      verdict, and before the first call to P, take the lock with
+        L="$A.lock"; mkdir "$L"
+      (mkdir is atomic). If mkdir fails, read the modification time of $L
+      (GNU stat -c %Y or BSD stat -f %m). If it is 86400 seconds old or
+      less, another run holds the lock: refuse with reason run_active
+      without changing the allowlist. If it is older, the lock is stale:
+      remove it with rmdir after deleting the workspace file inside it, and
+      take it again; if that fails too, refuse with run_active. After
+      taking the lock, write the resolved workspace path into
+      "$L/workspace". The report stage releases it. The guard ignores an
+      allowlist older than the same 86400 seconds, so a stale lock never
+      leaves a run holding access.
+
       Order. Resolve {workspace} with realpath, and call P with the single
-      line "workspace <that path>" right after check 1 reads the preflight
-      verdict, whether or not it is PASS and before any later check or
+      line "workspace <that path>" right after the lock is taken, whether
+      or not check 1 passed and before any later check or
       refusal return. This guarantees that the drafter's refusal artifacts
       and stage result stay writable, and that no previous run's fill line
       stays authorised. If P fails here, write the output-path.json refusal
@@ -443,6 +458,12 @@ stages:
       current user and owner-only (stat, never Read); otherwise report FAIL
       or SKIPPED with reason fill_not_private. A run that refused reservation or drafting is never PASS, even if
       an existing fill file would validate.
+
+      Release the run lock last, whatever the result: resolve the allowlist
+      path A as check-output-path did, and if "$A.lock/workspace" holds this
+      run's resolved workspace path, delete that file and rmdir "$A.lock".
+      If it names another workspace, leave the lock alone. Report released,
+      not_held or kept as the lock state.
 
       End the report with a Next step section. Only if the overall result is
       PASS, give this command, with the output PDF path left for the user to

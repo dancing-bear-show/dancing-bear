@@ -41,6 +41,9 @@
 #                                <ws>/outputs/draft/draft-result.json and
 #                                <ws>/stages/NNN-draft-fill.json (three digits).
 #        The allowlist file itself is not an allowed target.
+#        An allowlist whose mtime is older than FILL_DRAFTER_ALLOWLIST_TTL seconds
+#        (default 86400) is treated as missing, so a finished or abandoned run's
+#        paths stop being authorised and a stale lock can be taken over safely.
 #   Anything else (Bash, Edit, NotebookEdit, WebFetch, WebSearch, Agent, MCP, ...) -> block.
 #
 # Pure bash + jq. Fails closed on an unparsable payload.
@@ -134,6 +137,16 @@ case "$AL_MODE" in
   ?00) ;;
   *) deny "allowlist is group- or world-accessible (mode $AL_MODE)" ;;
 esac
+# Expiry: GNU stat -c %Y, BSD stat -f %m.
+AL_TTL="${FILL_DRAFTER_ALLOWLIST_TTL:-86400}"
+case "$AL_TTL" in
+  ''|*[!0-9]*) deny "FILL_DRAFTER_ALLOWLIST_TTL must be a whole number of seconds" ;;
+esac
+AL_MTIME=$(stat -c '%Y' "$ALLOWLIST" 2>/dev/null || stat -f '%m' "$ALLOWLIST" 2>/dev/null || echo "")
+case "$AL_MTIME" in
+  ''|*[!0-9]*) deny "cannot read the allowlist mtime" ;;
+esac
+[ $(( $(date +%s) - AL_MTIME )) -le "$AL_TTL" ] || deny "allowlist has expired (older than ${AL_TTL}s)"
 
 # Exact files inside an allowlisted workspace, or the one reserved fill file.
 base=$(basename "$RESOLVED")

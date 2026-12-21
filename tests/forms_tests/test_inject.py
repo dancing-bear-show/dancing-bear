@@ -701,6 +701,9 @@ class TestInjectTeeth(OverlayCase):
         self.caught(self.defect(stray), "E_CHECKBOX_STATE", "plan")
 
     def test_two_horizontal_lines_in_a_ticked_box_are_not_an_x(self):
+        self.set_values(self.fx, plan=None)
+        self.built(self.fx)
+        self.assertEqual(self.post(self.fx).findings(), [])
         self.set_values(self.fx, plan="basic")
 
         def bars(doc: pymupdf.Document) -> None:
