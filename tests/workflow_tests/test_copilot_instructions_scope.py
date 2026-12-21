@@ -93,13 +93,17 @@ _FRONTMATTER = re.compile(r"\A---\napplyTo: \"([^\"]+)\"\n---\n")
 _SOURCE_LINE = re.compile(r"^Source of truth: (.+)$", re.M)
 _BRACE_CITATION = re.compile(r"\{([^}]+)\}\.md")
 _BARE_CITATION = re.compile(r"`(?:concerns/)?([a-z][a-z-]*\.md)`")
-_LEFTOVER_GUIDE = re.compile(r"[a-z0-9_-]+\.md\b")
+# A bare or ``concerns/``-prefixed lowercase name. The lookbehinds stop it
+# matching the tail of ``Claude.md`` or a path such as ``docs/x.md``.
+_LEFTOVER_GUIDE = re.compile(r"(?:(?<![\w/.-])|(?<=concerns/))[a-z0-9_-]+\.md\b")
 
 
 def _cited_guides(text: str) -> set[str]:
     """Guide filenames on the 'Source of truth:' line.
 
     Handles ``concerns/x.md``, bare ```x.md``` and the ``concerns/{a,b}.md`` form.
+    Raises ``ValueError`` on a bare or ``concerns/``-prefixed lowercase ``*.md``
+    name it cannot parse, so a citation is never dropped silently.
     """
     match = _SOURCE_LINE.search(text)
     if match is None:
@@ -129,15 +133,19 @@ def _glob_regex(pattern: str) -> re.Pattern[str]:
     """GitHub-style glob: ``*`` stays inside a segment, ``**/`` spans zero or more.
 
     ``fnmatch`` lets ``*`` cross ``/``, so a pattern such as ``src/phone/*``
-    would pass here while Copilot skips every nested file.
+    would pass here while Copilot skips every nested file. ``**`` is recursive
+    only as a whole path segment; elsewhere (``src/**.py``) it acts like ``*``.
+    ``[...]`` and ``{a,b}`` are deliberately literal: a pattern using them
+    matches nothing and fails the sample-coverage test loudly.
     """
     out: list[str] = []
     i = 0
     while i < len(pattern):
-        if pattern.startswith("**/", i):
+        segment_start = i == 0 or pattern[i - 1] == "/"
+        if segment_start and pattern.startswith("**/", i):
             out.append("(?:.*/)?")
             i += 3
-        elif pattern.startswith("**", i):
+        elif segment_start and pattern.startswith("**", i) and i + 2 == len(pattern):
             out.append(".*")
             i += 2
         elif pattern[i] == "*":
@@ -235,6 +243,10 @@ class TestGlobMatcher(unittest.TestCase):
     def test_double_star_suffix_spans_nested_paths(self) -> None:
         self.assertTrue(_matches("src/phone/a/b.py", "src/phone/**"))
 
+    def test_double_star_inside_a_segment_acts_like_single_star(self) -> None:
+        self.assertFalse(_matches("src/a/b.py", "src/**.py"))
+        self.assertTrue(_matches("src/b.py", "src/**.py"))
+
     def test_literal_dot_is_not_a_wildcard(self) -> None:
         self.assertFalse(_matches("xyaml", "x.yaml"))
 
@@ -249,9 +261,16 @@ class TestCitationParsing(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     _cited_guides(line)
 
-    def test_uppercase_repo_file_mention_is_not_a_citation(self) -> None:
-        text = "Source of truth: `concerns/a.md`. Rules from CLAUDE.md are marked."
-        self.assertEqual(_cited_guides(text), {"a.md"})
+    def test_repo_file_mentions_are_not_citations(self) -> None:
+        for mention in (
+            "CLAUDE.md",
+            "Claude.md",
+            "docs/workflow-engine.md",
+            ".github/copilot-instructions.md",
+        ):
+            with self.subTest(mention=mention):
+                text = f"Source of truth: `concerns/a.md`. Rules from {mention}."
+                self.assertEqual(_cited_guides(text), {"a.md"})
 
 
 if __name__ == "__main__":
