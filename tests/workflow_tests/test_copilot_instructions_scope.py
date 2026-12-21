@@ -56,20 +56,31 @@ _SAMPLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
             "workflows/x.yaml",
             "workflows/a/x.yaml",
             "workflows/a/b.yml",
+            "workflows/a/b/c.yml",
             "skills/SKILL.md",
             "SKILL.md",
         ),
         (),
     ),
     "llm-context.instructions.md": (
-        (".llm/FLOWS.yaml", ".llm/CONTEXT.md", ".claude/agents/x.md"),
+        (
+            ".llm/FLOWS.yaml",
+            ".llm/CONTEXT.md",
+            ".llm/a/b.md",
+            ".claude/agents/x.md",
+            ".claude/agents/a/x.md",
+        ),
         (),
     ),
     "docs.instructions.md": (("README.md", "docs/guide.md", "README", "docs/README"), ()),
-    "slides.instructions.md": (("src/slides/build.py", "deck.pptx", "decks/a.pptx"), ()),
+    "slides.instructions.md": (
+        ("src/slides/build.py", "src/slides/a/b.py", "deck.pptx", "decks/a.pptx"),
+        (),
+    ),
     "phone.instructions.md": (
         (
             "src/phone/layout.py",
+            "src/phone/a/b.py",
             "out/ios.iconlayout.json",
             "ios.iconlayout.json",
             "out/ios.iconmap.current.json",
@@ -79,9 +90,12 @@ _SAMPLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "resume-copy.instructions.md": (
         (
             "src/resume/config/p.yaml",
+            "src/resume/config/a/p.yaml",
             "src/resume/examples/p.yaml",
+            "src/resume/examples/a/p.yaml",
             "profiles/linkedin.yaml",
             "linkedin.yaml",
+            "linkedin_export.yml",
             "a/linkedin_export.yml",
         ),
         (),
@@ -95,7 +109,7 @@ _BRACE_CITATION = re.compile(r"\{([^}]+)\}\.md")
 _BARE_CITATION = re.compile(r"`(?:concerns/)?([a-z][a-z-]*\.md)`")
 # A bare or ``concerns/``-prefixed lowercase name. The lookbehinds stop it
 # matching the tail of ``Claude.md`` or a path such as ``docs/x.md``.
-_LEFTOVER_GUIDE = re.compile(r"(?:(?<![\w/.-])|(?<=concerns/))[a-z0-9_-]+\.md\b")
+_LEFTOVER_GUIDE = re.compile(r"(?:(?<![\w/.-])|(?<=concerns/))[a-z0-9_.-]+\.md\b")
 
 
 def _cited_guides(text: str) -> set[str]:
@@ -203,6 +217,20 @@ class TestScopedCopilotInstructions(unittest.TestCase):
                         f"no sample exercises {pattern}",
                     )
 
+    def test_every_recursive_pattern_has_a_sample_that_needs_the_recursion(self) -> None:
+        # Narrowing "**" to "*" must fail: some sample has to match the pattern
+        # but not its single-level form, or the narrowing goes unnoticed.
+        for name, (samples, _) in _SAMPLES.items():
+            for pattern in _apply_to(name):
+                if "**" not in pattern:
+                    continue
+                narrowed = pattern.replace("**", "*")
+                with self.subTest(file=name, pattern=pattern):
+                    self.assertTrue(
+                        any(_matches(s, pattern) and not _matches(s, narrowed) for s in samples),
+                        f"no sample needs the recursion in {pattern}",
+                    )
+
     def test_cited_guides_exist(self) -> None:
         existing = set(all_concern_guides())
         for name in _SAMPLES:
@@ -256,6 +284,7 @@ class TestCitationParsing(unittest.TestCase):
         for line in (
             "Source of truth: concerns/phone-layout.md.",
             "Source of truth: `concerns/phone_layout.md`.",
+            "Source of truth: `concerns/tests.md` and concerns/phone.layout.md.",
         ):
             with self.subTest(line=line):
                 with self.assertRaises(ValueError):
