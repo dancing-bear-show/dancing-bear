@@ -9,7 +9,6 @@ declared scope and are selected onto the cited guides by ``selection.yaml``.
 
 from __future__ import annotations
 
-import fnmatch
 import re
 import unittest
 from pathlib import Path
@@ -57,20 +56,31 @@ _SAMPLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
             "workflows/x.yaml",
             "workflows/a/x.yaml",
             "workflows/a/b.yml",
+            "workflows/a/b/c.yml",
             "skills/SKILL.md",
             "SKILL.md",
         ),
         (),
     ),
     "llm-context.instructions.md": (
-        (".llm/FLOWS.yaml", ".llm/CONTEXT.md", ".claude/agents/x.md"),
+        (
+            ".llm/FLOWS.yaml",
+            ".llm/CONTEXT.md",
+            ".llm/a/b.md",
+            ".claude/agents/x.md",
+            ".claude/agents/a/x.md",
+        ),
         (),
     ),
     "docs.instructions.md": (("README.md", "docs/guide.md", "README", "docs/README"), ()),
-    "slides.instructions.md": (("src/slides/build.py", "deck.pptx", "decks/a.pptx"), ()),
+    "slides.instructions.md": (
+        ("src/slides/build.py", "src/slides/a/b.py", "deck.pptx", "decks/a.pptx"),
+        (),
+    ),
     "phone.instructions.md": (
         (
             "src/phone/layout.py",
+            "src/phone/a/b.py",
             "out/ios.iconlayout.json",
             "ios.iconlayout.json",
             "out/ios.iconmap.current.json",
@@ -80,9 +90,12 @@ _SAMPLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "resume-copy.instructions.md": (
         (
             "src/resume/config/p.yaml",
+            "src/resume/config/a/p.yaml",
             "src/resume/examples/p.yaml",
+            "src/resume/examples/a/p.yaml",
             "profiles/linkedin.yaml",
             "linkedin.yaml",
+            "linkedin_export.yml",
             "a/linkedin_export.yml",
         ),
         (),
@@ -94,12 +107,17 @@ _FRONTMATTER = re.compile(r"\A---\napplyTo: \"([^\"]+)\"\n---\n")
 _SOURCE_LINE = re.compile(r"^Source of truth: (.+)$", re.M)
 _BRACE_CITATION = re.compile(r"\{([^}]+)\}\.md")
 _BARE_CITATION = re.compile(r"`(?:concerns/)?([a-z][a-z-]*\.md)`")
+# A bare or ``concerns/``-prefixed lowercase name. The lookbehinds stop it
+# matching the tail of ``Claude.md`` or a path such as ``docs/x.md``.
+_LEFTOVER_GUIDE = re.compile(r"(?:(?<![\w/.-])|(?<=concerns/))[a-z0-9_.-]+\.md\b")
 
 
 def _cited_guides(text: str) -> set[str]:
     """Guide filenames on the 'Source of truth:' line.
 
     Handles ``concerns/x.md``, bare ```x.md``` and the ``concerns/{a,b}.md`` form.
+    Raises ``ValueError`` on a bare or ``concerns/``-prefixed lowercase ``*.md``
+    name it cannot parse, so a citation is never dropped silently.
     """
     match = _SOURCE_LINE.search(text)
     if match is None:
@@ -108,7 +126,12 @@ def _cited_guides(text: str) -> set[str]:
     names: set[str] = set()
     for braces in _BRACE_CITATION.findall(line):
         names.update(f"{n.strip()}.md" for n in braces.split(","))
-    names.update(_BARE_CITATION.findall(_BRACE_CITATION.sub("", line)))
+    rest = _BRACE_CITATION.sub("", line)
+    names.update(_BARE_CITATION.findall(rest))
+    # A guide-shaped name the patterns above skipped would otherwise vanish.
+    leftover = _LEFTOVER_GUIDE.findall(_BARE_CITATION.sub("", rest))
+    if leftover:
+        raise ValueError(f"unparsed guide citation(s): {leftover}")
     return names
 
 
@@ -120,11 +143,39 @@ def _apply_to(name: str) -> list[str]:
     return [p.strip() for p in front.group(1).split(",")]
 
 
+def _glob_regex(pattern: str) -> re.Pattern[str]:
+    """GitHub-style glob: ``*`` stays inside a segment, ``**/`` spans zero or more.
+
+    ``fnmatch`` lets ``*`` cross ``/``, so a pattern such as ``src/phone/*``
+    would pass here while Copilot skips every nested file. ``**`` is recursive
+    only as a whole path segment; elsewhere (``src/**.py``) it acts like ``*``.
+    ``[...]`` and ``{a,b}`` are deliberately literal: a pattern using them
+    matches nothing and fails the sample-coverage test loudly.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(pattern):
+        segment_start = i == 0 or pattern[i - 1] == "/"
+        if segment_start and pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif segment_start and pattern.startswith("**", i) and i + 2 == len(pattern):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(out))
+
+
 def _matches(path: str, pattern: str) -> bool:
-    # fnmatch's "*" crosses "/", so "src/**/*.py" covers nested paths; a
-    # "**/" prefix also has to match zero directories.
-    candidates = {pattern, pattern.replace("**/", "")}
-    return any(fnmatch.fnmatch(path, c) for c in candidates)
+    return _glob_regex(pattern).fullmatch(path) is not None
 
 
 class TestScopedCopilotInstructions(unittest.TestCase):
@@ -166,6 +217,20 @@ class TestScopedCopilotInstructions(unittest.TestCase):
                         f"no sample exercises {pattern}",
                     )
 
+    def test_every_recursive_pattern_has_a_sample_that_needs_the_recursion(self) -> None:
+        # Narrowing "**" to "*" must fail: some sample has to match the pattern
+        # but not its single-level form, or the narrowing goes unnoticed.
+        for name, (samples, _) in _SAMPLES.items():
+            for pattern in _apply_to(name):
+                if "**" not in pattern:
+                    continue
+                narrowed = pattern.replace("**", "*")
+                with self.subTest(file=name, pattern=pattern):
+                    self.assertTrue(
+                        any(_matches(s, pattern) and not _matches(s, narrowed) for s in samples),
+                        f"no sample needs the recursion in {pattern}",
+                    )
+
     def test_cited_guides_exist(self) -> None:
         existing = set(all_concern_guides())
         for name in _SAMPLES:
@@ -192,6 +257,49 @@ class TestScopedCopilotInstructions(unittest.TestCase):
             "Source of truth: `concerns/tests.md` (+ `correctness.md`) and `concerns/{a,b}.md`.\n"
         )
         self.assertEqual(_cited_guides(text), {"tests.md", "correctness.md", "a.md", "b.md"})
+
+
+class TestGlobMatcher(unittest.TestCase):
+    def test_single_star_does_not_cross_a_slash(self) -> None:
+        self.assertFalse(_matches("src/phone/a/b.py", "src/phone/*"))
+        self.assertTrue(_matches("src/phone/a.py", "src/phone/*"))
+
+    def test_double_star_prefix_matches_zero_directories(self) -> None:
+        self.assertTrue(_matches("test_x.py", "**/test_*.py"))
+        self.assertTrue(_matches("a/b/test_x.py", "**/test_*.py"))
+
+    def test_double_star_suffix_spans_nested_paths(self) -> None:
+        self.assertTrue(_matches("src/phone/a/b.py", "src/phone/**"))
+
+    def test_double_star_inside_a_segment_acts_like_single_star(self) -> None:
+        self.assertFalse(_matches("src/a/b.py", "src/**.py"))
+        self.assertTrue(_matches("src/b.py", "src/**.py"))
+
+    def test_literal_dot_is_not_a_wildcard(self) -> None:
+        self.assertFalse(_matches("xyaml", "x.yaml"))
+
+
+class TestCitationParsing(unittest.TestCase):
+    def test_unparsed_guide_name_is_rejected(self) -> None:
+        for line in (
+            "Source of truth: concerns/phone-layout.md.",
+            "Source of truth: `concerns/phone_layout.md`.",
+            "Source of truth: `concerns/tests.md` and concerns/phone.layout.md.",
+        ):
+            with self.subTest(line=line):
+                with self.assertRaises(ValueError):
+                    _cited_guides(line)
+
+    def test_repo_file_mentions_are_not_citations(self) -> None:
+        for mention in (
+            "CLAUDE.md",
+            "Claude.md",
+            "docs/workflow-engine.md",
+            ".github/copilot-instructions.md",
+        ):
+            with self.subTest(mention=mention):
+                text = f"Source of truth: `concerns/a.md`. Rules from {mention}."
+                self.assertEqual(_cited_guides(text), {"a.md"})
 
 
 if __name__ == "__main__":
