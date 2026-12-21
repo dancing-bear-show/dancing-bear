@@ -188,7 +188,7 @@ def preflight(spec: FormSpec, *, strict: bool = False, template_path: str | None
         if spec.is_overlay:
             if has_xfa(doc):
                 # The overlay build keeps /XFA, so an XFA-aware viewer would hide the drawings.
-                report.add("error", "E_TEMPLATE", "", reason="xfa")
+                report.add("error", "E_INJECT_TARGET", "template", reason="xfa")
                 return report
             check_targets(report, spec, doc)
             if digest != spec.template_sha256.casefold():

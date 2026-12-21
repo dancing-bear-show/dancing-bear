@@ -108,6 +108,8 @@ def _rect_problems(entry: InjectSpec, rect: Rect, page: pymupdf.Page) -> list[st
         problems.append("rect_size")
     if page.get_text("text", clip=pymupdf.Rect(*rect)).strip():
         problems.append("occupied")  # readback could not tell printed text from ours
+    if any(_overlap(rect, (w.rect.x0, w.rect.y0, w.rect.x1, w.rect.y1)) for w in page.widgets()):
+        problems.append("widget")  # an opaque widget can hide the overlay unseen by readback
     return problems
 
 
@@ -189,6 +191,37 @@ def _lines_in(segments: list[tuple[float, float, float, float]], rect: Rect) -> 
     )
 
 
+def _x_diagonals(rect: Rect) -> list[tuple[float, float, float, float]]:
+    """The two inset diagonals ``_draw_x`` draws inside ``rect``."""
+    x0, y0, x1, y1 = rect
+    return [
+        (x0 + MARK_INSET, y0 + MARK_INSET, x1 - MARK_INSET, y1 - MARK_INSET),
+        (x0 + MARK_INSET, y1 - MARK_INSET, x1 - MARK_INSET, y0 + MARK_INSET),
+    ]
+
+
+def _same_segment(
+    a: tuple[float, float, float, float], b: tuple[float, float, float, float]
+) -> bool:
+    """Whether ``a`` and ``b`` join the same two points, in either direction."""
+    reversed_b = (b[2], b[3], b[0], b[1])
+    return any(all(abs(p - q) <= _EDGE for p, q in zip(a, c, strict=True)) for c in (b, reversed_b))
+
+
+def _diagonals_added(
+    out_segments: list[tuple[float, float, float, float]],
+    template_segments: list[tuple[float, float, float, float]],
+    rect: Rect,
+) -> bool:
+    """Whether the output carries each expected diagonal once more than the template."""
+    return all(
+        sum(_same_segment(s, diagonal) for s in out_segments)
+        - sum(_same_segment(s, diagonal) for s in template_segments)
+        >= 1
+        for diagonal in _x_diagonals(rect)
+    )
+
+
 def _text_ok(page: pymupdf.Page, overlay: Overlay) -> bool:
     import pymupdf
 
@@ -206,6 +239,7 @@ def _marks_ok(
     return all(
         _lines_in(out_segments, rect) - _lines_in(template_segments, rect)
         == (_MARK_LINES if want else 0)
+        and (not want or _diagonals_added(out_segments, template_segments, rect))
         for rect, want in overlay.mark_probes
     )
 

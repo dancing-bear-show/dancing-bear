@@ -17,7 +17,7 @@ trigger:
     prior_fill: ""        # earlier fill for the same or a sibling form to carry values from (optional)
   param_rules:
     spec: '[A-Za-z0-9._/+@%=,:~-]+'
-    fill_out: '(?!.*(?:^|/)\.\.(?:/|$))/[A-Za-z0-9._/+@%=,:~-]+'
+    fill_out: '(?!.*(?:^|/)\.\.(?:/|$))/[A-Za-z0-9._/+@%=,:~-]+\.(?:yaml|yml)'
     sources: '[A-Za-z0-9._/+@%=,:~-]*'
     prior_fill: '[A-Za-z0-9._/+@%=,:~-]*'
   required: [spec, fill_out]
@@ -32,7 +32,10 @@ stages:
       {workspace}/validation/spec-preflight-verdict.txt with a first line of
       PASS (exit 0) or FAIL (any other exit), the exit code on the second
       line, and one line per finding naming the field and the finding code
-      only. If {spec} does not exist, write FAIL and say so. Never print
+      only. A nonzero exit here is a validation verdict, not a stage failure:
+      record FAIL and finish the stage normally. Fail the stage only if the
+      command cannot run or an output file cannot be written. If {spec} does
+      not exist, write FAIL and say so. Never print
       values in your final message.
     agent:
       role: researcher
@@ -56,7 +59,7 @@ stages:
       {workspace}/validation/output-path.json as a single JSON object with the
       keys status (reserved or refused) and reason, on every path, and
       nothing else. The reason is an enum word such as in_checkout,
-      exists, create_failed, mode_failed, allowlist_failed, spec_preflight_failed, no_parent or ok.
+      exists, workspace_in_checkout, create_failed, mode_failed, allowlist_failed, spec_preflight_failed, no_parent or ok.
 
       Checks, in order; the first failure writes status refused and stops
       without creating anything:
@@ -75,6 +78,14 @@ stages:
            test -e or test -L is true for it, so an existing file, a symlink
            and a dangling symlink are all refused. Never overwrite a fill
            file.
+        4. {workspace} must not be inside any git checkout or worktree. The
+           drafter's write guard refuses draft outputs and stage results
+           inside a checkout, so a workspace there (for example from
+           --workspace out/my-run) would fail at draft-fill after the fill
+           file was reserved. Resolve {workspace} with realpath, walk from it
+           up to / and refuse (reason workspace_in_checkout) if any directory
+           on the way contains a .git file or directory. Do this before
+           creating anything.
       Then create the parent directory with mkdir -p (refuse with reason
       no_parent if it fails) and create {fill_out} atomically as a new empty file readable by the owner only. Run, in one
       shell:
@@ -259,7 +270,10 @@ stages:
       exit), the exit code on the second line, and one line per finding
       naming the field and the finding code only. A draft that leaves
       required fields empty is expected to fail here; that is information for
-      the reviewer, not an error to repair. Do not edit {fill_out}. The CLI
+      the reviewer, not an error to repair. A nonzero exit is a validation
+      verdict, not a stage failure: record FAIL and finish the stage normally.
+      Fail the stage only if the command cannot run or an output file cannot
+      be written. Do not edit {fill_out}. The CLI
       reports names only; if any line you are about to write contains a fill
       value, drop the value. Never print values in your final message.
     agent:
@@ -347,7 +361,10 @@ stages:
       Write stdout to {workspace}/validation/final-validate.json. Write the
       verdict file with a first line of PASS (exit 0) or FAIL (any other
       exit), the exit code on the second line, and one line per finding
-      naming the field and the finding code only. Do not edit {fill_out}. If
+      naming the field and the finding code only. A nonzero exit is a
+      validation verdict, not a stage failure: record FAIL and finish the
+      stage normally. Fail the stage only if the command cannot run or an
+      output file cannot be written. Do not edit {fill_out}. If
       any line you are about to write contains a fill value, drop the value.
       Never print values in your final message.
     agent:
@@ -393,7 +410,7 @@ stages:
       End the report with a Next step section. Only if the overall result is
       PASS, give this command, with the output PDF path left for the user to
       choose, replacing OUT_PDF with a path outside the checkout:
-        ./bin/workflow run workflows/forms/fill-form.yaml --params fill_file={fill_out} --params out_pdf=OUT_PDF
+        ./bin/workflow run workflows/forms/fill-form.yaml --params fill_file={fill_out} --params spec={spec} --params out_pdf=OUT_PDF
       Otherwise say the fill file is not ready and name the stage that
       stopped. Nothing is built by this workflow.
     agent:

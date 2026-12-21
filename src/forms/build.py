@@ -362,7 +362,12 @@ def _finish(result: BuildResult, p: _Paths, staged: Report, strict: bool) -> Non
 
 
 def _stage_overlay(
-    spec: FormSpec, fill: FillFile, p: _Paths, doc: pymupdf.Document, overlays: list[Overlay]
+    spec: FormSpec,
+    fill: FillFile,
+    p: _Paths,
+    doc: pymupdf.Document,
+    overlays: list[Overlay],
+    flatten: bool,
 ) -> Report:
     """Save the temp pair for an overlay build and POST it."""
     report = Report("build", accepted=spec.accept_warnings)
@@ -371,7 +376,7 @@ def _stage_overlay(
     with owner_only():
         doc.save(p.tmp, garbage=1)  # drop the objects select_pages left unreferenced
     names = tuple(f"{o.key}:p{o.page}" for o in overlays)
-    write_sidecar(p.tmp_sc, _sidecar(spec, form_pages, p.tmp, False, names, records))
+    write_sidecar(p.tmp_sc, _sidecar(spec, form_pages, p.tmp, flatten, names, records))
     report.extend(validate_post(spec, fill, p.tmp, sidecar_path=p.tmp_sc))
     return report
 
@@ -412,7 +417,7 @@ def _build_overlay(
         select_pages(doc, spec.pages)
         p = _Paths.for_out(result.out_path)
         try:
-            _finish(result, p, _stage_overlay(spec, fill, p, doc, overlays), strict)
+            _finish(result, p, _stage_overlay(spec, fill, p, doc, overlays, flatten), strict)
         finally:
             _remove(p.tmp, p.tmp_sc)
         result.fields_written = len(overlays)

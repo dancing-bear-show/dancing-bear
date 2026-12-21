@@ -5,6 +5,7 @@ Every template here is generated in-test, widget-less, with invented names and v
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 import unittest
@@ -200,13 +201,15 @@ class TestInjectFit(unittest.TestCase):
             "{kind: text, page: 1, rect: [0, 0, 100, 1], font: 10, min_font: 5}", "ab"
         )
         self.assertEqual(overlay, [])
-        self.assertEqual([f.code for f in report.findings], ["E_TRUNCATED"])
+        self.assertEqual([f.code for f in report.findings], ["E_BAD_VALUE"])
+        self.assertIn("1.0 pt tall is too short for min font 5", report.findings[0].message)
 
     def test_comb_font_taller_than_its_cells_is_reported(self):
         body = "{kind: comb, page: 1, x: 10, y0: 20, y1: 21, cells: 4, cell_width: 12.5, font: 10}"
         overlay, report = self.plan(body, "ab")
         self.assertEqual(overlay, [])
-        self.assertEqual([f.code for f in report.findings], ["E_TRUNCATED"])
+        self.assertEqual([f.code for f in report.findings], ["E_BAD_VALUE"])
+        self.assertIn("1.0 pt tall is too short for font 10", report.findings[0].message)
 
     def test_comb_that_fits_vertically_is_planned(self):
         body = "{kind: comb, page: 1, x: 10, y0: 20, y1: 36, cells: 4, cell_width: 12.5, font: 10}"
@@ -298,6 +301,21 @@ class TestInjectPreflight(OverlayCase):
         fx = self.overlay(template=with_widget)
         self.assertEqual(self.preflight(fx).findings(), [])
         self.built(fx)
+
+    def test_a_widget_over_an_inject_target_is_rejected(self):
+        doc = pymupdf.open("pdf", ov.build_template())
+        widget = pymupdf.Widget()
+        widget.field_name = "cover"
+        widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        widget.rect = pymupdf.Rect(*ov.NAME_RECT)
+        doc[1].add_widget(widget)  # template page 2 carries full_name
+        covered = doc.tobytes()
+        doc.close()
+        found = self.findings(self.preflight(self.overlay(template=covered)), "E_INJECT_TARGET")
+        self.assertIn(
+            ("full_name", "inject target invalid: widget"),
+            [(f["field"], f["message"]) for f in found],
+        )
 
     def test_no_inject_and_no_widgets_is_still_no_widgets(self):
         fx = self.overlay()
@@ -523,18 +541,21 @@ class TestInjectBuild(OverlayCase):
         )
         self.assertEqual(stat.S_IMODE(os.stat(render / "plan.png").st_mode), 0o600)
 
-    def test_flatten_is_a_no_op_for_an_overlay_spec(self):
+    def test_flatten_of_a_widget_less_overlay_post_validates_with_only_an_info(self):
         fx = self.overlay()
         self.built(fx, "--flatten")
-        self.assertEqual(self.post(fx).findings(), [])
+        self.assertEqual([f["code"] for f in self.post(fx).findings()], ["I_POST_FLATTENED"])
 
-    def widget_template(self) -> bytes:
-        doc = pymupdf.open("pdf", ov.build_template())
+    def add_stray_widget(self, doc: pymupdf.Document, page_index: int) -> None:
         widget = pymupdf.Widget()
         widget.field_name = "stray"
         widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT  # noqa
         widget.rect = pymupdf.Rect(400, 400, 500, 420)
-        doc[1].add_widget(widget)  # page 2 is a kept page
+        doc[page_index].add_widget(widget)
+
+    def widget_template(self) -> bytes:
+        doc = pymupdf.open("pdf", ov.build_template())
+        self.add_stray_widget(doc, 1)  # page 2 is a kept page
         data = doc.tobytes()
         doc.close()
         return data
@@ -547,6 +568,26 @@ class TestInjectBuild(OverlayCase):
         fx = self.overlay(template=self.widget_template())
         out = self.build_ok(fx, "--flatten")
         self.assertEqual(self.widget_count(out), 0)
+
+    def sidecar_flattened(self, out: Path) -> bool:
+        return json.loads(Path(f"{out}.forms.json").read_text(encoding="utf-8"))["flattened"]
+
+    def test_flatten_is_recorded_in_the_overlay_sidecar(self):
+        out = self.build_ok(self.overlay(), "--flatten")
+        self.assertIs(self.sidecar_flattened(out), True)
+
+    def test_post_rejects_a_widget_left_in_a_flattened_overlay_output(self):
+        fx = self.overlay()
+        out = self.build_ok(fx, "--flatten")
+        self.assertEqual(self.findings(self.post(fx), "E_READBACK"), [])
+        with pymupdf.open(str(out)) as doc:
+            self.add_stray_widget(doc, 0)
+            doc.saveIncr()
+        self.assertNotEqual(self.findings(self.post(fx), "E_READBACK"), [])
+
+    def test_without_flatten_the_overlay_sidecar_says_not_flattened(self):
+        out = self.build_ok(self.overlay())
+        self.assertIs(self.sidecar_flattened(out), False)
 
     def test_without_flatten_template_widgets_stay_interactive(self):
         fx = self.overlay(template=self.widget_template())
@@ -650,6 +691,16 @@ class TestInjectTeeth(OverlayCase):
             doc[0].draw_line((r[0] + 2, r[3] - 2), (r[2] - 2, r[1] + 2), color=(0, 0, 0), width=1.3)
 
         self.caught(self.defect(stray), "E_CHECKBOX_STATE", "plan")
+
+    def test_two_horizontal_lines_in_a_ticked_box_are_not_an_x(self):
+        self.set_values(self.fx, plan="basic")
+
+        def bars(doc: pymupdf.Document) -> None:
+            r = ov.PLAN_BASIC
+            for y in (r[1] + 4, r[3] - 4):
+                doc[0].draw_line((r[0] + 2, y), (r[2] - 2, y), color=(0, 0, 0), width=1.3)
+
+        self.caught(self.defect(bars), "E_CHECKBOX_STATE", "plan")
 
     def test_a_missing_x_is_caught_by_validating_another_fill(self):
         self.set_values(self.fx, plan="basic")

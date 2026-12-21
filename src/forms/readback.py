@@ -241,6 +241,8 @@ def validate_post(
         _check_attachments(report, out, sc, fill)
         if spec.is_overlay:
             _check_overlays(report, spec, fill, tdoc, out)
+            if sc.flattened:
+                _check_flattened(report, out, sc.template_pages)
         elif sc.flattened:
             _check_flattened(report, out, sc.template_pages)
         else:

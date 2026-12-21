@@ -62,10 +62,12 @@ def render_regions(
     for name, page_no, rect in regions:
         stem = _UNSAFE.sub("_", name).strip("_") or "region"
         unique, n = stem, 1
-        while unique in used:  # distinct names can sanitize to one stem
+        # distinct names can sanitize to one stem, or differ only in case
+        # (one file on a case-insensitive filesystem)
+        while unique.casefold() in used:
             n += 1
             unique = f"{stem}-{n}"
-        used.add(unique)
+        used.add(unique.casefold())
         paths.append(_render_png(doc, page_no, rect, os.path.join(out_dir, f"{unique}.png")))
     return paths
 

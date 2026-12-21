@@ -105,6 +105,12 @@ class TestRenderRegions(FormsCase):
         on_disk = sorted(os.listdir(os.path.dirname(paths[0])))
         self.assertEqual(on_disk, sorted(os.path.basename(p) for p in paths))
 
+    def test_names_differing_only_in_case_get_casefold_distinct_files(self):
+        paths = self.render(["name", "Name", "NAME"])
+        names = [os.path.basename(p) for p in paths]
+        self.assertEqual(names, ["name.png", "Name-2.png", "NAME-3.png"])
+        self.assertEqual(len({n.casefold() for n in names}), 3)
+
 
 class TestRenderPrivacy(FormsCase):
     """PNGs show filled values: owner-only from creation, not after a chmod."""

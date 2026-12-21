@@ -115,7 +115,12 @@ def _plan_text(report: Report, entry: InjectSpec, text: str) -> Overlay | None:
     except UnicodeEncodeError:
         report.add("error", "E_BAD_VALUE", entry.name, kind="text", reason="charset")
         return None
-    size = _fit_font(text, entry, x1 - x0, _vertical_limit(y0, y1))
+    limit = _vertical_limit(y0, y1)
+    size = _fit_font(text, entry, x1 - x0, limit)
+    if size is None and entry.min_font > limit + 1e-9:
+        reason = f"box {round(y1 - y0, 1)} pt tall is too short for min font {entry.min_font}"
+        report.add("error", "E_BAD_VALUE", entry.name, kind="text", reason=reason)
+        return None
     if size is None:
         report.add("error", "E_TRUNCATED", entry.name, width=round(x1 - x0, 1), font=entry.min_font)
         return None
@@ -142,8 +147,8 @@ def _plan_comb(report: Report, entry: InjectSpec, text: str) -> Overlay | None:
         return None
     cells = text.rjust(entry.cells) if entry.align == "right" else text.ljust(entry.cells)
     if entry.font > _vertical_limit(entry.y0, entry.y1) + 1e-9:
-        height = round(entry.y1 - entry.y0, 1)
-        report.add("error", "E_TRUNCATED", entry.name, height=height, font=entry.font)
+        reason = f"cell {round(entry.y1 - entry.y0, 1)} pt tall is too short for font {entry.font}"
+        report.add("error", "E_BAD_VALUE", entry.name, kind="comb", reason=reason)
         return None
     base = _baseline(entry.y0, entry.y1, entry.font)
     glyphs: list[Glyphs] = []

@@ -400,8 +400,9 @@ class TestTemplate(PreflightCase):
             doc.xref_set_key(doc.pdf_catalog(), "AcroForm/XFA", "[]")
             template = doc.tobytes()
         report = self.overlay_report(template)
-        self.assertEqual(self.codes(report, "error"), ["E_TEMPLATE"])
+        self.assertEqual(self.codes(report, "error"), ["E_INJECT_TARGET"])
         self.assertEqual(dict(report.findings[0].params), {"reason": "xfa"})
+        self.assertEqual(report.findings[0].message, "inject target invalid: xfa")
         self.assertEqual(report.exit_code(), 1)
 
     def test_overlay_template_without_xfa_is_clean(self):
