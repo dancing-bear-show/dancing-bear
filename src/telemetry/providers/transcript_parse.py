@@ -162,7 +162,7 @@ def parse_assistant_record(
         sequence: Current sequence counter; incremented for each new event.
         compute_cost_fn: ``CostFn`` pricing one call in USD.
         agent_type: Agent type of the transcript's subagent, "" for the main
-            session; fill-drafter Write inputs are redacted.
+            session; every fill-drafter tool input is redacted to its path fields.
     """
     new_events: list[SessionEvent] = []
     session_id = record.get("sessionId", "")
