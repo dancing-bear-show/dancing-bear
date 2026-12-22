@@ -15,7 +15,7 @@ from typing import Any
 from telemetry.blame import BlameEngine
 from telemetry.classify import ClassifyEngine
 from telemetry.models import SessionEvent
-from telemetry.providers.transcript import BilledSession
+from telemetry.providers.transcript_billing import BilledSession
 from telemetry.tips import TipsEngine
 from telemetry.tool_stats import build_tool_stats
 
