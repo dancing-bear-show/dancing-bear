@@ -277,3 +277,7 @@ class TestCompareRows(unittest.TestCase):
 
     def test_model_with_no_sessions_gives_no_rows(self):
         self.assertEqual(compare_rows([], "model", NOW, DAYS), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

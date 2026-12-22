@@ -306,3 +306,7 @@ class TestExtractAllEvents(unittest.TestCase):
         self.assertIsInstance(sessions, dict)
         self.assertIn("s1", sessions)
         self.assertIsInstance(sessions["s1"], dict)
+
+
+if __name__ == "__main__":
+    unittest.main()
