@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from workflow.param_guard import load_params
-from workflow.review_ids import _index_entries, _list_at, check_fix_index
+from workflow.review_ids import _index_entries, _list_at, check_fix_index, item_owned_paths
 
 #: Allowlist for one ``/``-separated segment of a repo-relative path bound
 #: for ``files_changed`` -- both a fixer's reported files_changed entries and
@@ -48,22 +48,23 @@ class _Expected:
     id: str
     file_id: str
     thread_id: object
-    scope: str | None = None
+    scope: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
 class FixResults:
     """The fix-results.json document fix-aggregate writes.
 
-    ``scopes`` maps each finding id to the one source file its fixer was
-    dispatched to (None when it had none).
+    ``scopes`` maps each finding id to the source files its fixer was
+    dispatched to: the item's ``path`` plus any ``extra_paths`` (empty when
+    it had none).
     """
 
     total_expected: int
     results: tuple[dict[str, Any], ...]
     missing_results: tuple[str, ...]
     key_mismatches: tuple[dict[str, Any], ...]
-    scopes: dict[str, str | None] = field(default_factory=dict)
+    scopes: dict[str, frozenset[str]] = field(default_factory=dict)
 
     def to_json(self) -> dict[str, Any]:
         files_changed, out_of_scope = _files_changed(self.results, self.scopes)
@@ -141,7 +142,7 @@ def _test_file_of(test_id: str) -> str | None:
 
 
 def _files_changed(
-    results: tuple[dict[str, Any], ...], scopes: dict[str, str | None]
+    results: tuple[dict[str, Any], ...], scopes: dict[str, frozenset[str]]
 ) -> tuple[list[str], list[dict[str, Any]]]:
     """Every file a fixer edited: its files_changed plus its tests' files.
 
@@ -168,7 +169,7 @@ def _files_changed(
     such a result really made stays dirty, check-unlisted reports it, and
     the commit fails closed.
 
-    Each fixed result is also held to its own scope: the one source file its
+    Each fixed result is also held to its own scope: the source files its
     group was dispatched for (``scopes[id]``) plus the files under ``tests/``
     its own ``tests_added`` ids name. A fixer that lists any other path -- a
     compromised or over-eager fixer claiming ``src/other.py`` or
@@ -186,8 +187,7 @@ def _files_changed(
     for result in results:
         if result.get("action") != "fixed":
             continue
-        scope = scopes.get(str(result.get("id")))
-        allowed = {scope} | _own_test_files(result)
+        allowed = scopes.get(str(result.get("id")), frozenset()) | _own_test_files(result)
         for path in _claimed_paths(result):
             if path in allowed:
                 paths.add(path)
@@ -278,18 +278,20 @@ def _failed_test(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _entry_scopes(index_path: str | Path) -> list[str | None]:
-    """The group file each finding is anchored to, in ``_index_entries`` order.
+def _entry_scopes(index_path: str | Path) -> list[frozenset[str]]:
+    """The group files each finding may edit, in ``_index_entries`` order.
 
-    A group's ``data.path`` is the one source file its fixer was dispatched
-    to edit. It is None -- no source file in scope -- when absent or not a
-    safe repo path, e.g. a PR-level finding with no anchor.
+    A group's ``data.path`` is the source file its fixer was dispatched to
+    edit; refix-dispatch may add ``data.extra_paths`` for a blocking sweep
+    finding in another file. Only safe repo paths count, so the scope is
+    empty for a PR-level finding with no anchor.
     """
-    scopes: list[str | None] = []
-    for item in _list_at(load_params(index_path, key=None), "items", index_path):
+    scopes: list[frozenset[str]] = []
+    items = _list_at(load_params(index_path, key=None), "items", index_path)
+    for i, item in enumerate(items):
         data = item["data"]
-        path = data.get("path")
-        scope = path if isinstance(path, str) and _is_safe_repo_path(path) else None
+        owned = item_owned_paths(data, f"items[{i}].data")
+        scope = frozenset(p for p in owned if _is_safe_repo_path(p))
         scopes.extend([scope] * len(data["threads"]))
     return scopes
 

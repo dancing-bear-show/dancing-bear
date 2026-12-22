@@ -13,6 +13,7 @@ subcommand; this one holds the shared readers, fingerprints and the fix-index ga
 * :func:`check_fix_index` -- every fixer writes ``fixes/<file_id>.json`` and
   aggregation matches it back by ``id``, so an id or file_id that is missing,
   repeated, or (for file_id) not filename-safe loses or misplaces a result.
+  It also refuses a file owned by two items (``path`` or ``extra_paths``).
 * :func:`check_thread_ids` -- the id-coherence gate: triage has been observed
   shifting thread ids by one position and fabricating one, and a shifted id
   resolves the wrong thread successfully rather than erroring.
@@ -167,7 +168,7 @@ def check_fix_index(index_path: str | Path) -> FixIndexResult:
         ValueError: if the file is unreadable or not the expected shape.
     """
     entries = _index_entries(index_path)
-    failures: list[str] = []
+    failures: list[str] = _ownership_failures(index_path)
     seen_ids: dict[str, str] = {}
     seen_files: dict[str, str] = {}
     for where, entry in entries:
@@ -180,6 +181,48 @@ def check_fix_index(index_path: str | Path) -> FixIndexResult:
             if failure:
                 failures.append(failure)
     return FixIndexResult(checked=len(entries), failures=tuple(failures))
+
+
+def item_owned_paths(data: dict[str, Any], where: str) -> list[str]:
+    """The files one fix-index item's fixer owns: ``path`` plus ``extra_paths``.
+
+    ``extra_paths`` is optional. refix-dispatch adds it when a blocking sweep
+    finding sits in a file other than the item's own, so the retry can fix it
+    instead of the orchestrator editing that file by hand -- an edit no fixer
+    reported, which check-unlisted then (correctly) refuses to commit.
+
+    Raises:
+        ValueError: if ``extra_paths`` is present and not a list of strings.
+    """
+    owned = [data["path"]] if isinstance(data.get("path"), str) else []
+    extra = data.get("extra_paths", [])
+    if not isinstance(extra, list) or not all(isinstance(p, str) for p in extra):
+        raise ValueError(f"{where}.extra_paths is not a JSON list of strings")
+    return owned + extra
+
+
+def _ownership_failures(index_path: str | Path) -> list[str]:
+    """Every file must be owned by at most one item.
+
+    Items are fanned out to concurrent fixers. Two fixers editing one file is
+    a lost-update race: the second writes over the first's edit with a read
+    that predates it. Grouping by file in fix-dispatch prevents that, and
+    ``extra_paths`` must not reopen it. Diagnostics name positions only.
+    """
+    items = _list_at(load_params(index_path, key=None), "items", index_path)
+    owner: dict[str, str] = {}
+    failures: list[str] = []
+    for i, item in enumerate(items):
+        where = f"items[{i}].data"
+        data = item.get("data") if isinstance(item, dict) else None
+        if not isinstance(data, dict):
+            continue  # _index_entries reports the malformed item
+        for path in dict.fromkeys(item_owned_paths(data, where)):
+            if path in owner:
+                failures.append(f"{where}: owns a file {owner[path]} already owns")
+            else:
+                owner[path] = where
+    return failures
 
 
 def _unique_string_failure(

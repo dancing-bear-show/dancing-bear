@@ -265,6 +265,36 @@ class TestAggregateFixResults(_Aggregate):
         self.assertEqual(doc["files_changed"], [])
         self.assertEqual(doc["out_of_scope_paths"], [{"id": UNLINKED_A, "path": "src/b.py"}])
 
+    def test_extra_paths_widen_only_their_own_groups_scope(self) -> None:
+        """PR 604: a blocking sweep finding sat in a file no group owned, so
+        the orchestrator edited it by hand and check-unlisted refused the
+        commit. refix-dispatch now names that file in extra_paths; it is
+        authorized for that group's findings and no other's."""
+        index = _index(_ids(UNLINKED_A), _ids(UNLINKED_B), paths=("src/a.py", "src/b.py"))
+        index["items"][0]["data"]["extra_paths"] = ["src/c.py"]
+        self.index = self.write("fix-index.json", index)
+        self._write_for(
+            UNLINKED_A,
+            _result(UNLINKED_A, None, files_changed=["src/a.py", "src/c.py"], tests_added=[]),
+        )
+        self._write_for(
+            UNLINKED_B,
+            _result(UNLINKED_B, None, files_changed=["src/b.py", "src/c.py"], tests_added=[]),
+        )
+        doc = self._merged()
+        self.assertEqual(doc["files_changed"], ["src/a.py", "src/b.py", "src/c.py"])
+        self.assertEqual(doc["out_of_scope_paths"], [{"id": UNLINKED_B, "path": "src/c.py"}])
+
+    def test_unsafe_extra_path_is_never_authorized(self) -> None:
+        index = _index(_ids(UNLINKED_A), paths=("src/a.py",))
+        index["items"][0]["data"]["extra_paths"] = ["../outside.py"]
+        self.index = self.write("fix-index.json", index)
+        self._write_for(
+            UNLINKED_A,
+            _result(UNLINKED_A, None, files_changed=["src/a.py", "../outside.py"], tests_added=[]),
+        )
+        self.assertEqual(self._merged()["files_changed"], ["src/a.py"])
+
     def test_group_with_no_file_authorizes_only_tests(self) -> None:
         self.index = self.write(
             "fix-index.json",
