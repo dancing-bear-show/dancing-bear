@@ -182,6 +182,23 @@ class TestDaemonRunnerProcessBatch(unittest.TestCase, QueueRootIsolationMixin):
         self.assertEqual(result, 1)
 
 
+def _start_failing_on_second() -> Any:
+    """Thread.start stand-in that raises on its 2nd call only (lock-guarded counter)."""
+    real_start = threading.Thread.start
+    counter = {"n": 0}
+    lock = threading.Lock()
+
+    def _start(thread: threading.Thread) -> None:
+        with lock:
+            counter["n"] += 1
+            n = counter["n"]
+        if n == 2:
+            raise RuntimeError("can't start new thread")
+        real_start(thread)
+
+    return _start
+
+
 class TestDaemonRunnerProcessBatchFailures(unittest.TestCase, QueueRootIsolationMixin):
     def setUp(self):
         self.setup_queue_root()
@@ -215,17 +232,8 @@ class TestDaemonRunnerProcessBatchFailures(unittest.TestCase, QueueRootIsolation
 
     def test_process_batch_start_failure_skips_unstarted_job_and_returns_started_count(self):
         runner = self._runner(lambda _p, _d: 1)
-        real_start = threading.Thread.start
-        calls = {"n": 0}
-
-        def _start(thread):
-            calls["n"] += 1
-            if calls["n"] == 2:
-                raise RuntimeError("can't start new thread")
-            real_start(thread)
-
         with (
-            patch.object(threading.Thread, "start", _start),
+            patch.object(threading.Thread, "start", _start_failing_on_second()),
             self.assertLogs("worker.job_runtime", "ERROR") as logs,
         ):
             result = runner._process_batch(self._items("a", "b", "c"))
@@ -235,17 +243,8 @@ class TestDaemonRunnerProcessBatchFailures(unittest.TestCase, QueueRootIsolation
 
     def test_process_batch_start_failure_with_job_timeout_still_joins_started_jobs(self):
         runner = self._runner(lambda _p, _d: 1, job_timeout=5)
-        real_start = threading.Thread.start
-        calls = {"n": 0}
-
-        def _start(thread):
-            calls["n"] += 1
-            if calls["n"] == 2:
-                raise RuntimeError("can't start new thread")
-            real_start(thread)
-
         with (
-            patch.object(threading.Thread, "start", _start),
+            patch.object(threading.Thread, "start", _start_failing_on_second()),
             self.assertLogs("worker.job_runtime", "ERROR"),
         ):
             result = runner._process_batch(self._items("a", "b"))

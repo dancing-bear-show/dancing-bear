@@ -751,9 +751,9 @@ class TestBuildUrlJoining(unittest.TestCase):
     """_build_url joins a relative path onto a base_url that carries its own path."""
 
     def _client(self, base_url: str):
-        from core.http import HttpClient
+        import core.http as http_mod
 
-        return HttpClient(base_url, session=MagicMock())
+        return http_mod.HttpClient(base_url, session=MagicMock())
 
     def test_base_path_and_leading_slash_joined_without_double_slash(self):
         client = self._client("https://h.example.com/api/v1/")
@@ -779,9 +779,9 @@ class TestDebugLogMasking(unittest.TestCase):
     SECRET = "s3cr3t-value-123"  # nosec B105 - fake test value
 
     def _client(self):
-        from core.http import HttpClient
+        import core.http as http_mod
 
-        return HttpClient("https://h.example.com", retries=1, session=MagicMock())
+        return http_mod.HttpClient("https://h.example.com", retries=1, session=MagicMock())
 
     def test_log_request_masks_url_token_and_authorization_header(self):
         client = self._client()

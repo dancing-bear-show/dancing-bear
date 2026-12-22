@@ -266,7 +266,10 @@ class TestListCalendarViewRequestLegacyEdges(TestCase):
             start_iso="2025-01-01T00:00:00", end_iso="2025-01-31T00:00:00"
         )
         self.assertIsNone(partial.date_range)
-        self.assertIsNotNone(full.date_range)
+        self.assertEqual(
+            full.date_range,
+            DateRange(start_iso="2025-01-01T00:00:00", end_iso="2025-01-31T00:00:00"),
+        )
 
     def test_explicit_date_range_not_overwritten_by_legacy(self):
         explicit = DateRange(start_iso="2025-02-01T00:00:00", end_iso="2025-02-28T00:00:00")
