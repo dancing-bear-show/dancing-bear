@@ -338,3 +338,7 @@ class TestOTLPMetricsRecordEarliestTimestamp(unittest.TestCase):
     def test_no_metrics_returns_none(self):
         rec = OTLPMetricsRecord.from_dict(_otlp_metrics_wrapper(metrics=[]))
         self.assertIsNone(rec.earliest_timestamp())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -433,3 +433,7 @@ class TestWorkflowName(unittest.TestCase):
     def test_leading_and_trailing_operators_do_not_hide_the_command(self):
         self.assertEqual(self._bash_label("; workflow run x.yaml;"), "x")
         self.assertEqual(self._bash_label("echo hi;; workflow run x.yaml"), "x")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -160,3 +160,7 @@ class BuildUnifiedDiffGitApplyTests(TempDirMixin, unittest.TestCase):
         self.assertIn("--- a/src/plain.py\n", diff)
         self.assertIn("+++ b/src/plain.py\n", diff)
         self.assertNotIn('"', diff)
+
+
+if __name__ == "__main__":
+    unittest.main()

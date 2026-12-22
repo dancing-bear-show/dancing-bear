@@ -187,3 +187,7 @@ class TestOTLPResourceGetAttr(unittest.TestCase):
 
     def test_get_attr_not_found(self):
         self.assertIsNone(self.resource.get_attr("nonexistent.key"))
+
+
+if __name__ == "__main__":
+    unittest.main()
