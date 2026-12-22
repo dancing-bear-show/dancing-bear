@@ -47,7 +47,7 @@ class CalendarProvider(Protocol):
     Structural conformance tests for the Outlook provider live in
     ``tests/calendars_tests/test_outlook_calendar_provider.py``.
     Structural and functional conformance tests for the Google provider live in
-    ``tests/calendars_tests/test_google_calendar_provider.py``.
+    ``tests/calendars_tests/test_google_calendar_provider_*.py``.
     Legacy shape-only stubs (FakeGmailBackend / FakeOutlookBackend) still
     appear in ``tests/calendars_tests/outlook/test_outlook_scan_processor.py``
     — they verify the protocol's surface but do not exercise any backend logic.
