@@ -1,10 +1,10 @@
-"""Tests for workflow.shell_guard._raw_has_dynamic_expansion, the dynamic-expansion detector behind the shell-guard-refused rule."""
+"""Tests for workflow.shell_guard_args._raw_has_dynamic_expansion, the dynamic-expansion detector behind the shell-guard-refused rule."""
 
 from __future__ import annotations
 
 import unittest
 
-from workflow.shell_guard import _raw_has_dynamic_expansion
+from workflow.shell_guard_args import _raw_has_dynamic_expansion
 
 
 class TestRawHasDynamicExpansion(unittest.TestCase):
