@@ -156,6 +156,76 @@ class TestRequeueErrorsCommand(unittest.TestCase, QueueRootIsolationMixin):
         emitted = mock_emit.call_args[0][0]
         self.assertEqual(emitted["requeued"], 1)
 
+    def test_requeue_errors_empty_error_dir_requeues_nothing(self):
+        from worker import queue_ops as q
+        from worker.commands import RequeueErrorsCommand
+
+        q.QUEUE_ROOT = self.root
+        args = argparse.Namespace(
+            limit=None, delay=0, reset_attempts=False, new_max_attempts=None, since=None, match=[]
+        )
+        with patch("worker.commands.emit_one") as mock_emit:
+            rc = RequeueErrorsCommand.run(args)
+
+        self.assertEqual(rc, 0)
+        mock_emit.assert_called_once_with({"requeued": 0, "paths": []})
+
+    def test_requeue_errors_match_nothing_leaves_errors_in_place(self):
+        from worker import queue_ops as q
+        from worker.commands import RequeueErrorsCommand
+
+        q.QUEUE_ROOT = self.root
+        err = self._make_error_job("nm1", error="connection failed")
+
+        args = argparse.Namespace(
+            limit=None,
+            delay=0,
+            reset_attempts=False,
+            new_max_attempts=None,
+            since=None,
+            match=["no-such-text"],
+        )
+        with patch("worker.commands.emit_one") as mock_emit:
+            RequeueErrorsCommand.run(args)
+        self.assertEqual(mock_emit.call_args[0][0], {"requeued": 0, "paths": []})
+        self.assertTrue(err.exists())
+        self.assertFalse((self.root / "pending" / "nm1.json").exists())
+
+        # Positive control: a matching term does requeue the same job.
+        args.match = ["connection"]
+        with patch("worker.commands.emit_one") as mock_emit:
+            RequeueErrorsCommand.run(args)
+        self.assertEqual(mock_emit.call_args[0][0]["requeued"], 1)
+        self.assertTrue((self.root / "pending" / "nm1.json").exists())
+
+    def test_apply_match_filter_requires_every_term(self):
+        from worker.commands import RequeueErrorsCommand
+
+        both = (Path("/tmp/both.json"), {"error": "timeout on host-a"})  # nosec B108
+        one = (Path("/tmp/one.json"), {"error": "timeout on host-b"})  # nosec B108
+        result = RequeueErrorsCommand._apply_match_filter([both, one], ["timeout", "host-a"])
+        self.assertEqual(result, [both])
+        # Positive control: dropping the second term accepts both.
+        self.assertEqual(
+            RequeueErrorsCommand._apply_match_filter([both, one], ["timeout"]), [both, one]
+        )
+
+    def test_apply_match_filter_is_case_insensitive(self):
+        from worker.commands import RequeueErrorsCommand
+
+        item = (Path("/tmp/x.json"), {"error": "TimeOut"})  # nosec B108
+        self.assertEqual(RequeueErrorsCommand._apply_match_filter([item], ["TIMEOUT"]), [item])
+        self.assertEqual(RequeueErrorsCommand._apply_match_filter([item], ["refused"]), [])
+
+    def test_apply_match_filter_unserializable_record_falls_back_to_str(self):
+        from worker.commands import RequeueErrorsCommand
+
+        item = (Path("/tmp/x.json"), {"error": {"unserializable-marker"}})  # nosec B108
+        self.assertEqual(
+            RequeueErrorsCommand._apply_match_filter([item], ["unserializable-marker"]), [item]
+        )
+        self.assertEqual(RequeueErrorsCommand._apply_match_filter([item], ["absent"]), [])
+
 
 # ---------------------------------------------------------------------------
 # RetryCommand
@@ -476,3 +546,31 @@ class TestJoinWithTimeout(unittest.TestCase, QueueRootIsolationMixin):
         # Should complete quickly with 10s timeout
         runner._join_with_timeout(threads, [10])
         self.assertFalse(threads[0].is_alive())
+
+    def _runner(self):
+        from worker import queue_ops as q
+        from worker.job_processing import JobProcessor, WorkerConfig
+        from worker.job_runtime import DaemonRunner
+
+        q.QUEUE_ROOT = self.root
+        return DaemonRunner(WorkerConfig(), MagicMock(spec=JobProcessor))
+
+    def test_join_budget_is_shared_and_clamped_at_zero(self):
+        runner = self._runner()
+        first = MagicMock(spec=threading.Thread)
+        second = MagicMock(spec=threading.Thread)
+        # start=100; first sees elapsed 2 (remaining 3); second sees elapsed 9
+        # (budget 4 already spent -> remaining clamped to 0.0, not -5.0).
+        with patch("worker.job_runtime.time.time", side_effect=[100.0, 102.0, 109.0]):
+            runner._join_with_timeout([first, second], [5, 4])
+        first.join.assert_called_once_with(timeout=3.0)
+        second.join.assert_called_once_with(timeout=0.0)
+
+    def test_join_non_positive_timeout_thread_is_joined_unbounded(self):
+        runner = self._runner()
+        unbounded = MagicMock(spec=threading.Thread)
+        bounded = MagicMock(spec=threading.Thread)
+        with patch("worker.job_runtime.time.time", side_effect=[100.0, 101.0]):
+            runner._join_with_timeout([unbounded, bounded], [0, 5])
+        unbounded.join.assert_called_once_with()
+        bounded.join.assert_called_once_with(timeout=4.0)
