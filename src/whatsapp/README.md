@@ -41,7 +41,7 @@ flowchart LR
 
 `--since`/`--until` are UTC: ISO date/datetime or relative `h`/`d`/`w`; `--until` is exclusive. All output timestamps are UTC (`search` rows stay local time). Chat matching is 1:1 chats only; group participants are not resolved.
 
-`summarize` enqueues a `chat_summarize` worker job (payload is a reference: db path, chat id, resolved window, model; no message text). If Ollama is unreachable or `--no-llm` is set it prints deterministic stats instead (exit 0). Read the result path with `./bin/worker show <job_id>`.
+`summarize` enqueues a `chat_summarize` worker job (payload is a reference: db path, chat id, resolved window, model; no message text). If Ollama is unreachable or `--no-llm` is set it prints deterministic stats instead (exit 0). Read the result path with `./bin/worker show <job_id>`. The job posts the transcript to the Ollama host in `$QWEN_OLLAMA_HOST`; it is local by default, and nothing checks that it is, so point it only at a host you trust.
 
 `attachments` assumes the media table `ZWAMEDIAITEM` (`ZMESSAGE`, `ZMEDIALOCALPATH`, optional `ZFILESIZE`); this schema is unverified and is detected at runtime. A missing table or column exits 2.
 

@@ -2,7 +2,9 @@
 
 Read-only helpers to search, list, export, extract attachments from and
 summarize chats in the local macOS WhatsApp database (ChatStorage.sqlite).
-All operations are offline. ``attachments`` copies only with ``--extract-to`` plus
+Nothing is sent over the network except by ``summarize``: its worker job posts the
+transcript to the Ollama host in ``$QWEN_OLLAMA_HOST`` (local by default; ``--no-llm``
+sends nothing). ``attachments`` copies only with ``--extract-to`` plus
 ``--apply``; ``export`` writes one local create-only file and ``summarize`` enqueues
 one local job unless ``--dry-run`` is given.
 """

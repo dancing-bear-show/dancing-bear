@@ -209,10 +209,12 @@ needs neither.
 
 ---
 
-## 8. WhatsApp search, export and summaries that never leave the machine
+## 8. WhatsApp search, export and summaries on your own machine
 
 Queries the local `ChatStorage.sqlite` that the macOS WhatsApp app already
-maintains. No API, no account linking, no network. macOS only.
+maintains. No API and no account linking. macOS only. The only network call is
+`summarize`, whose worker job posts the transcript to the Ollama host in
+`$QWEN_OLLAMA_HOST` (local by default); `--no-llm` sends nothing.
 
 ```bash
 ./bin/whatsapp search --contains invoice --limit 20
