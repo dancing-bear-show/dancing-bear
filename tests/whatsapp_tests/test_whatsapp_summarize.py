@@ -13,9 +13,9 @@ import os
 import sqlite3
 import stat
 import unittest
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from core.cli_errors import CLIError, NotFoundError
@@ -68,16 +68,15 @@ ENQUEUE_PATH = "worker.queue_ops.enqueue"
 
 
 def make_payload(db: str, **overrides) -> ChatSummarizePayload:
-    base = ChatSummarizePayload(
-        db_path=db,
-        chat_id=SAMPLE_ALICE_ID,
-        since="2024-01-01T00:00:00Z",
-        until="",
-        model="qwen-test:1b",
-        max_messages=DEFAULT_MAX_MESSAGES,
-    )
-    built: ChatSummarizePayload = replace(base, **overrides)
-    return built
+    fields: dict[str, Any] = {
+        "db_path": db,
+        "chat_id": SAMPLE_ALICE_ID,
+        "since": "2024-01-01T00:00:00Z",
+        "until": "",
+        "model": "qwen-test:1b",
+        "max_messages": DEFAULT_MAX_MESSAGES,
+    }
+    return ChatSummarizePayload(**{**fields, **overrides})
 
 
 class SummarizeCase(TempDirMixin, unittest.TestCase):
@@ -428,13 +427,12 @@ class TestRunSummarize(QueueRootIsolationMixin, SummarizeCase):
         self.addCleanup(env.stop)
 
     def request(self, **overrides) -> SummarizeRequest:
-        base = SummarizeRequest(
-            chat=SAMPLE_ALICE_NAME,
-            window=parse_time_window("2024-01-01", None, now=NOW),
-            db_path=self.db,
-        )
-        built: SummarizeRequest = replace(base, **overrides)
-        return built
+        fields: dict[str, Any] = {
+            "chat": SAMPLE_ALICE_NAME,
+            "window": parse_time_window("2024-01-01", None, now=NOW),
+            "db_path": self.db,
+        }
+        return SummarizeRequest(**{**fields, **overrides})
 
     def run_with_probes(self, *, available: bool, **overrides):
         with patch(OLLAMA_PATH, autospec=True, return_value=available) as probe:

@@ -11,9 +11,9 @@ import os
 import sqlite3
 import stat
 import unittest
-from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from core.cli_errors import ExitCode, NotFoundError, UsageError
@@ -124,9 +124,12 @@ class AttachmentsCase(TempDirMixin, unittest.TestCase):
             conn.close()
 
     def request(self, **overrides) -> AttachmentsRequest:
-        base = AttachmentsRequest(chat=SAMPLE_ALICE_NAME, window=OPEN_WINDOW, db_path=self.db)
-        built: AttachmentsRequest = replace(base, **overrides)
-        return built
+        fields: dict[str, Any] = {
+            "chat": SAMPLE_ALICE_NAME,
+            "window": OPEN_WINDOW,
+            "db_path": self.db,
+        }
+        return AttachmentsRequest(**{**fields, **overrides})
 
     def listing(self, **overrides) -> dict[int, AttachmentRow]:
         outcome = run_attachments(self.request(**overrides))

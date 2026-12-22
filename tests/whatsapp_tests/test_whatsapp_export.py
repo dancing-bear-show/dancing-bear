@@ -12,9 +12,9 @@ import json
 import os
 import stat
 import unittest
-from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from core.cli_errors import ExitCode, NotFoundError, UsageError
@@ -154,11 +154,13 @@ class ExportCase(TempDirMixin, unittest.TestCase):
         self.out = os.path.join(self.tmpdir, "out")
 
     def request(self, **overrides) -> ExportRequest:
-        base = ExportRequest(
-            chat=SAMPLE_ALICE_NAME, window=OPEN_WINDOW, db_path=self.db, out_dir=self.out
-        )
-        built: ExportRequest = replace(base, **overrides)
-        return built
+        fields: dict[str, Any] = {
+            "chat": SAMPLE_ALICE_NAME,
+            "window": OPEN_WINDOW,
+            "db_path": self.db,
+            "out_dir": self.out,
+        }
+        return ExportRequest(**{**fields, **overrides})
 
 
 class TestRunExportWrites(ExportCase):
