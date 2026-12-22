@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import io
 import unittest
 from unittest.mock import patch
 
 from core.cli_output import OutputFormat
+from whatsapp.attachments import AttachmentsRequest
 from whatsapp.pipeline import (
+    ListAttachmentsRequest,
     SearchProcessor,
     SearchProducer,
     SearchRequest,
@@ -16,6 +19,7 @@ from whatsapp.pipeline import (
     SearchResult,
 )
 from whatsapp.search import MessageRow
+from whatsapp.timewindow import parse_time_window
 
 
 class TestSearchRequest(unittest.TestCase):
@@ -248,6 +252,16 @@ class TestSearchQueryRemoved(unittest.TestCase):
         req = SearchRequest()
         self.assertIsInstance(req, SearchRequest)
         self.assertEqual(req.output_format, OutputFormat.TEXT)
+
+
+class TestFrozenRequests(unittest.TestCase):
+    def test_assigning_a_field_raises(self):
+        request = ListAttachmentsRequest(
+            AttachmentsRequest(chat="x", window=parse_time_window(None, None))
+        )
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            setattr(request, "output_format", "csv")  # noqa: B010 - direct assignment to a frozen field is a mypy error; the runtime FrozenInstanceError is under test
+        self.assertEqual(request.output_format, OutputFormat.JSON)
 
 
 if __name__ == "__main__":

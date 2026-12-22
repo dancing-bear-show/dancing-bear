@@ -2,7 +2,7 @@
 
 ## Overview
 
-Local-only CLI for searching ChatStorage message archives. Entry point: `./bin/whatsapp`
+Local-only CLI to search, list, export, extract attachments from and summarize ChatStorage chats. Entry point: `./bin/whatsapp`. The database is opened read-only; writes go only under `core.paths.output_dir('whatsapp')` or an explicit `--extract-to` DIR.
 
 ## Architecture
 
@@ -34,12 +34,30 @@ flowchart LR
 
 - Search messages: `./bin/whatsapp search --contains "keyword" --limit 50`
 - JSON output: `./bin/whatsapp search --contains "keyword" --json`
+- List chats: `./bin/whatsapp threads --limit 20 [--format json|table|csv|yaml]`
+- Export a chat: `./bin/whatsapp export --chat NAME --since 7d [--format md|json|csv] [--dry-run] [--overwrite]`
+- Attachments: `./bin/whatsapp attachments --chat NAME --since 7d [--extract-to DIR [--apply]]` (plan unless `--apply`; copy-only, never moves or deletes). With `--extract-to`, json/yaml emit one mapping `{attachments: [...], extraction: [...]}` and csv emits the extraction rows only (they carry `message_id`); without it, one list of attachment rows
+- Summarize: `./bin/whatsapp summarize --chat NAME --since 7d [--no-llm] [--dry-run]`
+
+`--since`/`--until` are UTC: ISO date/datetime or relative `h`/`d`/`w`; `--until` is exclusive. All output timestamps are UTC (`search` rows stay local time). Chat matching is 1:1 chats only; group participants are not resolved.
+
+`summarize` enqueues a `chat_summarize` worker job (payload is a reference: db path, chat id, resolved window, model; no message text). If Ollama is unreachable or `--no-llm` is set it prints deterministic stats instead (exit 0). Read the result path with `./bin/worker show <job_id>`. The job posts the transcript to the Ollama host in `$QWEN_OLLAMA_HOST`; it is local by default, and nothing checks that it is, so point it only at a host you trust.
+
+`attachments` assumes the media table `ZWAMEDIAITEM` (`ZMESSAGE`, `ZMEDIALOCALPATH`, optional `ZFILESIZE`); this schema is unverified and is detected at runtime. Media paths resolve against `--media-root` (default: the `Message/` directory beside the database, as WhatsApp stores them). A missing table or column exits 2.
+
+`summaries/` and `exports/` under `output_dir('whatsapp')` are never pruned automatically (outside the worker purge scope); remove them by hand.
 
 ## Key Modules
 
 - `cli/main.py` — command dispatch; `cmd_search` builds `SearchRequest` with `OutputFormat`
-- `pipeline.py` — `SearchProcessor(SafeProcessor)` / `SearchProducer(BaseProducer)`; `SearchRequest` / `SearchResult`
-- `search.py` — `search_messages()` against local ChatStorage; raises `NotFoundError` on missing DB
+- `pipeline.py` — Request/Processor/Producer triples: `Search*`, `ListThreads*`, `ExportChat*`, `ListAttachments*`, `SummarizeChat*`
+- `search.py` — `search_messages()`, `resolve_db_path`, `open_readonly` (closing context manager), Apple-epoch converters; raises `NotFoundError` on missing DB
+- `common.py` — `SENDER_ME`/`SENDER_THEM`, `utc_iso` shared by threads, attachments, summarize
+- `timewindow.py` — `parse_time_window` -> `TimeWindow` (UTC, Apple epoch)
+- `threads.py` — `list_threads`, `resolve_chat`, `load_messages` (`TranscriptRow`, UTC)
+- `export.py` — `run_export` (md/json/csv, create-only unless `--overwrite`)
+- `attachments.py` — `run_attachments`, copy-only extraction
+- `summarize.py` — `compute_stats`, `run_summarize`, prompt/summary helpers used by `worker/qwen/chat_summarize.py`
 
 ## Pipeline Pattern
 

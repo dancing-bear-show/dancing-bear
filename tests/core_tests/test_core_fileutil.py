@@ -20,6 +20,7 @@ from core.fileutil import (
     file_sha256,
     load_json_object,
     load_json_or_exit,
+    safe_basename,
     safe_load_json,
     write_once,
 )
@@ -186,6 +187,65 @@ class TestWriteOnce(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 write_once(p, "second")
             self.assertEqual(p.read_bytes(), b"first")
+
+    def test_short_os_write_still_produces_full_file(self) -> None:
+        real_write = os.write
+        calls: list[int] = []
+
+        def short_write(fd: int, data) -> int:
+            calls.append(len(data))
+            return real_write(fd, bytes(data[:3]))  # write at most 3 bytes per call
+
+        payload = b"0123456789"
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "big.bin"
+            with unittest.mock.patch("core.fileutil.os.write", side_effect=short_write):
+                write_once(p, payload)
+            self.assertEqual(p.read_bytes(), payload)
+        # 10 bytes at 3 per call -> 4 calls; a single-write implementation would make 1
+        self.assertEqual(len(calls), 4)
+
+    def test_file_mode_is_owner_only(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "mode.txt"
+            write_once(p, "x")
+            self.assertEqual(p.stat().st_mode & 0o777, 0o600)
+
+
+class TestSafeBasename(unittest.TestCase):
+    def test_strips_unix_path_separators(self) -> None:
+        self.assertEqual(safe_basename("some/path/file.pdf"), "file.pdf")
+
+    def test_strips_windows_path_separators(self) -> None:
+        self.assertEqual(safe_basename("some\\path\\file.pdf"), "file.pdf")
+
+    def test_passthrough_plain_filename(self) -> None:
+        self.assertEqual(safe_basename("report.pdf"), "report.pdf")
+
+    def test_path_traversal_attempt(self) -> None:
+        self.assertEqual(safe_basename("../../etc/passwd"), "passwd")
+
+    def test_dotdot_falls_back_to_placeholder(self) -> None:
+        self.assertEqual(safe_basename(".."), "attachment")
+
+    def test_single_dot_falls_back_to_placeholder(self) -> None:
+        self.assertEqual(safe_basename("."), "attachment")
+
+    def test_empty_falls_back_to_placeholder(self) -> None:
+        self.assertEqual(safe_basename(""), "attachment")
+
+    def test_trailing_separator_falls_back_to_placeholder(self) -> None:
+        self.assertEqual(safe_basename("foo/"), "attachment")
+
+    def test_whitespace_only_falls_back_to_placeholder(self) -> None:
+        self.assertEqual(safe_basename("   "), "attachment")
+
+    def test_custom_fallback_used_for_degenerate_names(self) -> None:
+        self.assertEqual(safe_basename("..", fallback="attachment-7"), "attachment-7")
+        self.assertEqual(safe_basename("dir/", fallback="x"), "x")
+
+    def test_custom_fallback_ignored_for_valid_name(self) -> None:
+        self.assertEqual(safe_basename("a/b.txt", fallback="x"), "b.txt")
 
 
 class TestSafeLoadJson(unittest.TestCase):

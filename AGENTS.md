@@ -39,7 +39,7 @@ calendars/         Outlook calendar CLI + Gmail scans
 schedule/          plan/apply calendar schedules
 resume/            extract/summarize/render resumes; export-pdf via LibreOffice
 phone/             iOS layout tooling
-whatsapp/          local-only ChatStorage search
+whatsapp/          local-only ChatStorage search, threads, export, attachments, summarize
 wifi/              diagnostics
 desk/              macOS filesystem tidying
 apple_music/       Apple Music API
@@ -57,7 +57,7 @@ drive/             Google Drive upload (no conversion by default), mkdir, share,
 forms/             AcroForm PDF fill toolkit (inspect, preflight, validate, build)
 claims/            insurance statement reconciliation (receipts vs statements, caps)
 workflow/          YAML DAG engine (28 subcommands)
-worker/            background job queue and daemon; qwen_patch job type (Ollama)
+worker/            background job queue and daemon; qwen_patch and chat_summarize job types (Ollama)
 telemetry/         Claude Code session telemetry
 core/              shared helpers and CLI framework; pdf_forms (AcroForm fill, [pdf] extra)
 bin/               entry wrappers (see bin/_wrappers.yaml); bin/qwen standalone helper

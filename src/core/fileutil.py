@@ -29,6 +29,7 @@ __all__ = [
     "iter_rotated_jsonl",
     "load_json_object",
     "load_json_or_exit",
+    "safe_basename",
     "safe_load_json",
     "write_once",
 ]
@@ -158,9 +159,24 @@ def write_once(path: str | Path, data: str | bytes) -> None:
         data = data.encode("utf-8")
     fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        os.write(fd, data)
+        view = memoryview(data)
+        while view:
+            # os.write may write fewer bytes than asked; loop so the file is never truncated
+            view = view[os.write(fd, view) :]
     finally:
         os.close(fd)
+
+
+def safe_basename(name: str, fallback: str = "attachment") -> str:
+    """Return a safe basename, stripping path separators to prevent path traversal.
+
+    Degenerate results ("", ".", "..") resolve to a directory rather than a file,
+    so they fall back to ``fallback``.
+    """
+    base = os.path.basename(name.replace("\\", "/")).strip()
+    if base in ("", ".", ".."):
+        return fallback
+    return base
 
 
 def safe_load_json(
