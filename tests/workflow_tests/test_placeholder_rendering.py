@@ -373,7 +373,7 @@ class TestEscapeStyleBracesLintWarning(unittest.TestCase):
     """The linter warns when a description contains {{ outside exempt patterns."""
 
     def _lint_stages(self, stages: list[object]) -> list[LintWarning]:
-        from workflow.linter import _check_escape_style_braces
+        from workflow.linter_placeholders import _check_escape_style_braces
         from workflow.linter_types import LintResult
 
         result: LintResult = LintResult(file="test")
@@ -447,7 +447,7 @@ class TestUndeclaredVarLintBacktickExemption(unittest.TestCase):
         declared_params: dict[str, str] | None = None,
     ) -> list[str]:
         """Return all undeclared-variable warning messages for *description*."""
-        from workflow.linter import _check_var_refs
+        from workflow.linter_placeholders import _check_var_refs
         from workflow.linter_types import LintResult
 
         stage = make_stage_spec(name="s", description=description)
