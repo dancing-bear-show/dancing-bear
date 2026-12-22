@@ -260,7 +260,7 @@ class TestFrozenRequests(unittest.TestCase):
             AttachmentsRequest(chat="x", window=parse_time_window(None, None))
         )
         with self.assertRaises(dataclasses.FrozenInstanceError):
-            setattr(request, "output_format", "csv")  # noqa: B010
+            setattr(request, "output_format", "csv")  # noqa: B010 - direct assignment to a frozen field is a mypy error; the runtime FrozenInstanceError is under test
         self.assertEqual(request.output_format, OutputFormat.JSON)
 
 

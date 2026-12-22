@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
-from functools import lru_cache
+from functools import _lru_cache_wrapper, lru_cache
 
 # argparse is optional at import time; type checking only.
 try:  # pragma: no cover - best effort typing
@@ -143,7 +143,7 @@ def list_subcommands(parser: ArgumentParser | None) -> list[str]:
 
 def cached_parser_loader(
     load_parser: Callable[[], ArgumentParser],
-) -> Callable[[], ArgumentParser | None]:
+) -> _lru_cache_wrapper[ArgumentParser | None]:
     """Wrap a parser-building callable with the standard try/except/cache shape.
 
     `load_parser` does the module-specific import and returns a built parser,

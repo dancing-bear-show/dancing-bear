@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import shlex
 import unittest
-from typing import Any, cast
 from unittest.mock import patch
 
 from tests.agentic_builder_contract import AgenticBuilderContractMixin
@@ -14,8 +13,8 @@ from whatsapp import agentic
 
 
 def _clear_parser_cache() -> None:
-    """Reset the lru_cache-style memo on agentic._get_parser (not in its Callable type)."""
-    cast(Any, agentic._get_parser).cache_clear()
+    """Reset the lru_cache memo on agentic._get_parser."""
+    agentic._get_parser.cache_clear()
 
 
 class TestWhatsappAgenticContract(AgenticBuilderContractMixin, unittest.TestCase):

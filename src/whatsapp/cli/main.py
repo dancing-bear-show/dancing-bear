@@ -150,7 +150,7 @@ def _window_from_args(args: argparse.Namespace, *, require_since: bool) -> TimeW
     return window
 
 
-def _positive_int(raw: str) -> int:
+def positive_int(raw: str) -> int:
     """argparse ``type=``: an integer >= 1, else a usage error (exit 2)."""
     try:
         value = int(raw)
@@ -176,7 +176,7 @@ def _run_pipeline(processor: Any, producer: Any, request: Any) -> ResultEnvelope
 
 @app.command("threads", help="List chats with message counts and last activity (UTC)")
 @app.argument("--db", help="Path to ChatStorage.sqlite (defaults to macOS group container)")
-@app.argument("--limit", type=_positive_int, default=50, help="Max chats (default 50)")
+@app.argument("--limit", type=positive_int, default=50, help="Max chats (default 50)")
 @app.argument("--format", choices=_TABLE_FORMATS, default="json", help="Output format")
 def cmd_threads(args: argparse.Namespace) -> int:
     """List chats."""
@@ -198,7 +198,7 @@ def cmd_threads(args: argparse.Namespace) -> int:
 @app.argument("--out-dir", dest="out_dir", help="Output base dir (default: data home)")
 @app.argument(
     "--limit",
-    type=_positive_int,
+    type=positive_int,
     default=DEFAULT_EXPORT_LIMIT,
     help="Max messages (default 100000)",
 )
@@ -231,7 +231,7 @@ def cmd_export(args: argparse.Namespace) -> int:
 )
 @app.argument("--apply", action="store_true", help="Perform the copy planned by --extract-to")
 @app.argument(
-    "--limit", type=_positive_int, default=DEFAULT_ATTACHMENT_LIMIT, help="Max rows (default 500)"
+    "--limit", type=positive_int, default=DEFAULT_ATTACHMENT_LIMIT, help="Max rows (default 500)"
 )
 @app.argument("--format", choices=_TABLE_FORMATS, default="json", help="Output format")
 def cmd_attachments(args: argparse.Namespace) -> int:
@@ -267,7 +267,7 @@ def cmd_attachments(args: argparse.Namespace) -> int:
 @app.argument(
     "--max-messages",
     dest="max_messages",
-    type=_positive_int,
+    type=positive_int,
     default=DEFAULT_MAX_MESSAGES,
     help="Max messages in the prompt (default 2000)",
 )
