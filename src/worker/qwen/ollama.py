@@ -89,11 +89,12 @@ def ollama_available(
 
     host defaults to ollama_host(). Never raises: a connection failure, a
     malformed body, a non-HTTP peer, or a tags body whose "models" is not a
-    list of objects all answer False, so callers can fall back cleanly.
+    list of objects, or a host urllib cannot parse all answer False, so callers can fall back cleanly.
     """
     try:
         result = _ollama_tags(host or ollama_host(), timeout)
-    except (OSError, QwenTransientError, http.client.HTTPException):
+    except (OSError, ValueError, QwenTransientError, http.client.HTTPException):
+        # ValueError: urllib rejects a bare host such as "ollama-host" (no scheme).
         return False
     models = result.get("models")
     if not isinstance(models, list) or not all(isinstance(entry, dict) for entry in models):

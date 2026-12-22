@@ -145,6 +145,11 @@ class TestRealTransport(unittest.TestCase):
         self.assertEqual(request.get_method(), "GET")
         self.assertEqual(urlopen.call_args.kwargs["timeout"], 3.0)
 
+    def test_bare_hostname_is_false_not_an_exception(self):
+        with mock.patch("urllib.request.urlopen") as urlopen:
+            self.assertIs(ollama_available(host="ollama-host"), False)
+        urlopen.assert_not_called()
+
     def test_model_not_listed(self):
         body = json.dumps(tags(OTHER)).encode("utf-8")
         with mock.patch("urllib.request.urlopen", return_value=FakeResponse(body)):

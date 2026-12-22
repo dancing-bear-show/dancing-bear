@@ -114,7 +114,7 @@ def resolve_chat(conn: sqlite3.Connection, chat: str) -> ChatRef:
         (int(pk), str(name or ""))
         for pk, name in conn.execute("SELECT Z_PK, ZPARTNERNAME FROM ZWACHATSESSION")
     ]
-    if needle.isdigit():
+    if needle.isascii() and needle.isdigit():
         by_id = [(pk, name) for pk, name in sessions if pk == int(needle)]
         found = _single_match(needle, by_id)
         if found is not None:

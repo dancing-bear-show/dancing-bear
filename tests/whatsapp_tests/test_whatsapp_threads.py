@@ -163,6 +163,11 @@ class TestResolveChat(ThreadsDbCase):
         with self.assertRaises(NotFoundError):
             self.resolve("999")
 
+    def test_non_ascii_digits_are_a_name_not_an_id(self):
+        """'²'.isdigit() is True but int('²') raises; it must fall through to name lookup."""
+        with self.assertRaises(NotFoundError):
+            self.resolve("²")
+
     def test_exact_name_case_insensitive(self):
         self.assertEqual(self.resolve("alice example").chat_id, ALICE)
         self.assertEqual(self.resolve("ALICE EXAMPLE").chat_id, ALICE)

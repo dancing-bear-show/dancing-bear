@@ -56,7 +56,10 @@ def _bound_label(apple_ts: float | None) -> str:
 
 
 def _parse_relative(value: str, now: datetime) -> datetime:
-    return now - parse_window(value)
+    try:
+        return now - parse_window(value)
+    except (OverflowError, ValueError) as exc:
+        raise UsageError(f"time window {value!r} is out of range") from exc
 
 
 def _parse_absolute(value: str, *, is_until: bool) -> datetime:

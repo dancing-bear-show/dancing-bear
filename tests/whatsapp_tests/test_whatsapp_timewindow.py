@@ -85,6 +85,10 @@ class TestParseTimeWindowRejected(unittest.TestCase):
     def test_garbage_until(self):
         self.assertUsageError("2024-01-01", "tomorrowish")
 
+    def test_out_of_range_relative_is_usage_error(self):
+        err = self.assertUsageError("99999999999d", None)
+        self.assertIn("out of range", str(err))
+
     def test_bare_integer_rejected(self):
         self.assertUsageError("5", None)
 
