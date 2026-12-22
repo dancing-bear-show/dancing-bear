@@ -424,15 +424,20 @@ class TestOutlookServiceSadPaths(unittest.TestCase):
         from core.constants import GRAPH_API_URL
 
         svc = _make_svc()
-        self.assertEqual(svc.graph_base(), "https://graph.microsoft.com/v1.0")
+        svc.client.GRAPH = "https://graph.example.test/v9"
+        self.assertEqual(svc.graph_base(), "https://graph.example.test/v9")
         svc.client = object()
         self.assertEqual(svc.graph_base(), GRAPH_API_URL)
 
-    def test_find_calendar_id_none_and_empty_return_none(self):
+    def test_find_calendar_id_skips_client_lookup_for_none_and_empty(self):
         svc = _make_svc()
-        self.assertEqual(svc.find_calendar_id("Work"), "cal_Work")
+        svc.client = MagicMock()
+        svc.client.get_calendar_id_by_name.return_value = "cal_Work"
         self.assertIsNone(svc.find_calendar_id(None))
         self.assertIsNone(svc.find_calendar_id(""))
+        svc.client.get_calendar_id_by_name.assert_not_called()
+        self.assertEqual(svc.find_calendar_id("Work"), "cal_Work")
+        svc.client.get_calendar_id_by_name.assert_called_once_with("Work")
 
     def test_list_calendar_view_propagates_http_error(self):
         svc = _make_svc()
