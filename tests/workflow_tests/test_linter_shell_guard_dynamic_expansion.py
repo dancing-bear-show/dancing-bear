@@ -84,3 +84,7 @@ class TestRawHasDynamicExpansionEdges(unittest.TestCase):
     def test_dollar_after_closed_single_quote_is_dynamic(self) -> None:
         self.assertIs(_raw_has_dynamic_expansion("'a'$X"), True)
         self.assertIs(_raw_has_dynamic_expansion("'a'b"), False)
+
+
+if __name__ == "__main__":
+    unittest.main()

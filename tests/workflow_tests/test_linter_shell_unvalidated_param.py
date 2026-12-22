@@ -391,3 +391,7 @@ class TestIncludedFragmentsAreLinted(unittest.TestCase):
             result = _lint_text(_workflow(own, tail=include), tmp_dir)
         self.assertEqual(_hits(result, RULE_PYTHON_NOT_ISOLATED), [])
         self.assertTrue(result.valid, msg=result.errors)
+
+
+if __name__ == "__main__":
+    unittest.main()
