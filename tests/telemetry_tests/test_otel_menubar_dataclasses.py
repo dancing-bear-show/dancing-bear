@@ -228,8 +228,8 @@ class TestZeroFactoriesReturnFreshMutables(unittest.TestCase):
 
     def test_effort_mix_mutation_does_not_leak_into_next_call(self) -> None:
         first = _zero_session_patterns()
-        first.effort_mix["high"] = 1.0
-        self.assertEqual(first.effort_mix, {"high": 1.0})
+        first.effort_mix["high"] = 1
+        self.assertEqual(first.effort_mix, {"high": 1})
         self.assertEqual(_zero_session_patterns().effort_mix, {})
 
     def test_unavailable_sub_objects_are_not_shared_between_calls(self) -> None:

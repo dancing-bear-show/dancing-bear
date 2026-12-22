@@ -431,7 +431,7 @@ class TestOutlookServiceSadPaths(unittest.TestCase):
 
     def test_find_calendar_id_skips_client_lookup_for_none_and_empty(self):
         svc = _make_svc()
-        svc.client = MagicMock()
+        svc.client = MagicMock(spec=_FakeClient)
         svc.client.get_calendar_id_by_name.return_value = "cal_Work"
         self.assertIsNone(svc.find_calendar_id(None))
         self.assertIsNone(svc.find_calendar_id(""))
@@ -450,8 +450,9 @@ class TestOutlookServiceSadPaths(unittest.TestCase):
 
     def test_list_calendar_view_null_body_returns_empty(self):
         svc = _make_svc()
-        with patch.object(svc._http, "get", return_value=self._resp(None)):
+        with patch.object(svc._http, "get", return_value=self._resp(None)) as g:
             self.assertEqual(svc.list_calendar_view(self._view_params()), [])
+        g.assert_called_once()
 
     def test_list_calendar_view_error_on_second_page_propagates(self):
         svc = _make_svc()
@@ -481,8 +482,9 @@ class TestOutlookServiceSadPaths(unittest.TestCase):
 
     def test_list_messages_null_body_returns_empty(self):
         svc = _make_svc()
-        with patch.object(svc._http, "get", return_value=self._resp(None)):
+        with patch.object(svc._http, "get", return_value=self._resp(None)) as g:
             self.assertEqual(svc.list_messages(), [])
+        g.assert_called_once()
 
     def test_list_messages_empty_folder_uses_all_messages_endpoint(self):
         svc = _make_svc()
