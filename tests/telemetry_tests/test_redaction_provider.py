@@ -10,14 +10,13 @@ from tests.telemetry_tests.shared_fixtures import (
     make_tool_use_block,
 )
 
-SECRET = "SIN 123-456-789"
+SECRET = "SIN 123-456-789"  # nosec B105 - test fixture, not a secret
+FILL_PATH = "/tmp/fill.yaml"  # nosec B108 - fixture path, never written
 
 
 class TestParseAssistantRecordRedaction(TempProjectsDirMixin, unittest.TestCase):
     def _write_inputs(self, **kwargs):
-        block = make_tool_use_block(
-            "Write", "w1", {"file_path": "/tmp/fill.yaml", "content": SECRET}
-        )
+        block = make_tool_use_block("Write", "w1", {"file_path": FILL_PATH, "content": SECRET})
         record = make_assistant_record(tool_blocks=[block])
         events, _ = self.provider._parse_assistant_record(record, {}, 0, **kwargs)
         return [e.tool_input for e in events if e.event_type == "tool_use"]

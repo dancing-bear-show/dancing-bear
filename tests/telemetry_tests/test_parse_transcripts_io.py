@@ -259,7 +259,7 @@ class TestLoadOrInitSessionIndex(unittest.TestCase):
         self.assertEqual(idx["bash_count"], 1)
 
 
-_SECRET = "SECRET-FILL-VALUE-123"
+_SECRET = "SECRET-FILL-VALUE-123"  # nosec B105 - test fixture, not a secret
 _WRITE_LINE = (
     json.dumps(
         {
