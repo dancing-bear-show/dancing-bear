@@ -237,11 +237,12 @@ class TestScorePing(unittest.TestCase):
 
 
 def _ping(label: str, loss: float | None, avg: float | None) -> PingResult:
+    received = 10 if loss is None else round(10 * (1 - loss / 100))
     return PingResult(
         label=label,
         target="10.0.0.1",
         transmitted=10,
-        received=10,
+        received=received,
         loss_pct=loss,
         min_ms=None,
         avg_ms=avg,

@@ -183,7 +183,11 @@ class TestDaemonRunnerProcessBatch(unittest.TestCase, QueueRootIsolationMixin):
 
 
 def _start_failing_on_second() -> Any:
-    """Thread.start stand-in that raises on its 2nd call only (lock-guarded counter)."""
+    """Thread.start stand-in that raises on its 2nd call only (lock-guarded counter).
+
+    Patching Thread.start is process-wide: "2nd call" is deterministic only because
+    nothing else starts a thread in that window in a serial unittest run.
+    """
     real_start = threading.Thread.start
     counter = {"n": 0}
     lock = threading.Lock()
@@ -245,10 +249,16 @@ class TestDaemonRunnerProcessBatchFailures(unittest.TestCase, QueueRootIsolation
         runner = self._runner(lambda _p, _d: 1, job_timeout=5)
         with (
             patch.object(threading.Thread, "start", _start_failing_on_second()),
+            patch.object(runner, "_join_with_timeout", wraps=runner._join_with_timeout) as join,
             self.assertLogs("worker.job_runtime", "ERROR"),
         ):
             result = runner._process_batch(self._items("a", "b"))
         self.assertEqual(result, 1)
+        join.assert_called_once()
+        threads, timeouts = join.call_args.args
+        self.assertEqual(len(threads), 1)
+        self.assertIsInstance(threads[0], threading.Thread)
+        self.assertEqual(timeouts, [5])
 
 
 class TestDaemonRunnerDaemon(unittest.TestCase, QueueRootIsolationMixin):

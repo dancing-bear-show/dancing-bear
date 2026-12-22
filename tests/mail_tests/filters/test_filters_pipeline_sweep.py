@@ -609,7 +609,7 @@ class ProducerFailureHandlingTests(unittest.TestCase):
         envelope = ResultEnvelope(status="success", payload=FiltersPruneResult(candidates=[cand]))
         with (
             mock.patch.object(client, "delete_filter", side_effect=RuntimeError("denied")) as dele,
-            mock.patch("mail.utils.batch.time.sleep"),
+            mock.patch("mail.utils.batch.time"),
         ):
             FiltersPruneProducer(client, writer=writer).produce(envelope)
         out = buf.getvalue()

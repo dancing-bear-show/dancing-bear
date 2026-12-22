@@ -526,9 +526,15 @@ class TestSearchInboxMessages(OutlookMailTestBase):
         client = FakeMailClient(cache_dir=None)
         params = SearchParams(search_query="test", use_cache=True)
 
-        client.search_inbox_messages(params)
-        client.search_inbox_messages(params)
+        with (
+            patch.object(client, "cfg_get_json", wraps=client.cfg_get_json) as cfg_get,
+            patch.object(client, "cfg_put_json", wraps=client.cfg_put_json) as cfg_put,
+        ):
+            client.search_inbox_messages(params)
+            client.search_inbox_messages(params)
 
+        cfg_get.assert_not_called()
+        cfg_put.assert_not_called()
         self.assertEqual(client._cfg_cache, {})
         self.assertEqual(mock_requests.get.call_count, 2)
 
