@@ -399,5 +399,97 @@ class TestOutlookServiceHTTP(unittest.TestCase):
         self.assertNotIn("/calendars/", url_called)
 
 
+class TestOutlookServiceSadPaths(unittest.TestCase):
+    """Error and edge branches of graph_base, find_calendar_id, list_calendar_view, list_messages."""
+
+    def _resp(self, data, raise_exc=None):
+        r = MagicMock()
+        r.status_code = 200
+        r.json.return_value = data
+        r.raise_for_status = MagicMock(side_effect=raise_exc)
+        return r
+
+    def _view_params(self):
+        from core.outlook.models import ListCalendarViewRequest
+
+        return ListCalendarViewRequest(
+            calendar_id="cal1",
+            start_iso="2025-01-01T00:00:00",
+            end_iso="2025-01-31T23:59:59",
+            top=10,
+            select="id",
+        )
+
+    def test_graph_base_falls_back_to_default_when_client_lacks_graph(self):
+        from core.constants import GRAPH_API_URL
+
+        svc = _make_svc()
+        self.assertEqual(svc.graph_base(), "https://graph.microsoft.com/v1.0")
+        svc.client = object()
+        self.assertEqual(svc.graph_base(), GRAPH_API_URL)
+
+    def test_find_calendar_id_none_and_empty_return_none(self):
+        svc = _make_svc()
+        self.assertEqual(svc.find_calendar_id("Work"), "cal_Work")
+        self.assertIsNone(svc.find_calendar_id(None))
+        self.assertIsNone(svc.find_calendar_id(""))
+
+    def test_list_calendar_view_propagates_http_error(self):
+        svc = _make_svc()
+        with patch.object(
+            svc._http, "get", return_value=self._resp({}, raise_exc=RuntimeError("503"))
+        ) as mock_get:
+            with self.assertRaisesRegex(RuntimeError, "503"):
+                svc.list_calendar_view(self._view_params())
+        self.assertEqual(mock_get.call_count, 1)
+
+    def test_list_calendar_view_null_body_returns_empty(self):
+        svc = _make_svc()
+        with patch.object(svc._http, "get", return_value=self._resp(None)):
+            self.assertEqual(svc.list_calendar_view(self._view_params()), [])
+
+    def test_list_calendar_view_error_on_second_page_propagates(self):
+        svc = _make_svc()
+        page1 = self._resp({"value": [{"id": "e1"}], "@odata.nextLink": "https://graph/next"})
+        page2 = self._resp({}, raise_exc=RuntimeError("429"))
+        with patch.object(svc._http, "get", side_effect=[page1, page2]):
+            with self.assertRaisesRegex(RuntimeError, "429"):
+                svc.list_calendar_view(self._view_params())
+
+    def test_list_messages_propagates_http_error(self):
+        svc = _make_svc()
+        with patch.object(
+            svc._http, "get", return_value=self._resp({}, raise_exc=RuntimeError("401"))
+        ):
+            with self.assertRaisesRegex(RuntimeError, "401"):
+                svc.list_messages(folder="inbox", top=5, pages=1)
+
+    def test_list_messages_zero_pages_makes_no_request(self):
+        svc = _make_svc()
+        with patch.object(
+            svc._http, "get", return_value=self._resp({"value": [{"id": "m1"}]})
+        ) as g:
+            self.assertEqual(svc.list_messages(pages=0), [])
+            g.assert_not_called()
+            self.assertEqual(svc.list_messages(pages=1), [{"id": "m1"}])
+            self.assertEqual(g.call_count, 1)
+
+    def test_list_messages_null_body_returns_empty(self):
+        svc = _make_svc()
+        with patch.object(svc._http, "get", return_value=self._resp(None)):
+            self.assertEqual(svc.list_messages(), [])
+
+    def test_list_messages_empty_folder_uses_all_messages_endpoint(self):
+        svc = _make_svc()
+        with patch.object(svc._http, "get", return_value=self._resp({"value": []})) as g:
+            svc.list_messages(folder="")
+            svc.list_messages(folder="inbox")
+        empty_url = g.call_args_list[0][0][0]
+        inbox_url = g.call_args_list[1][0][0]
+        self.assertIn("/me/messages?", empty_url)
+        self.assertNotIn("/mailFolders/", empty_url)
+        self.assertIn("/me/mailFolders/inbox/messages?", inbox_url)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
