@@ -234,6 +234,17 @@ class TestResolveMediaPath(TempDirMixin, unittest.TestCase):
         self.assertEqual(status, "missing")
         self.assertIsNone(path)
 
+    def test_overlong_component_is_outside_root_not_a_crash(self):
+        path, status = resolve_media_path(self.root, "x" * 5000)
+        self.assertEqual(status, "outside-root")
+        self.assertIsNone(path)
+
+    def test_symlink_loop_is_outside_root_not_a_crash(self):
+        os.symlink(self.root / "loop", self.root / "loop")
+        path, status = resolve_media_path(self.root, "loop/x")
+        self.assertEqual(status, "outside-root")
+        self.assertIsNone(path)
+
     def test_absolute_path_is_classified_before_any_file_access(self):
         path, status = resolve_media_path(self.root, str(self.outside))
         self.assertEqual(status, "absolute-path")
@@ -250,6 +261,20 @@ class TestRunAttachmentsListing(AttachmentsCase):
         self.assertEqual(rows[SYMLINK_ID].status, "outside-root")
         self.assertEqual(rows[NOPATH_ID].status, "no-path")
         self.assertEqual(rows[DOC_ID].status, "present")
+
+    def test_hostile_paths_do_not_abort_the_listing(self):
+        os.symlink(self.media / "loop", self.media / "loop")
+        conn = sqlite3.connect(self.db)
+        try:
+            for pk, path in ((901, "Media/" + "x" * 5000), (902, "Media/loop/x")):
+                insert_message(conn, pk, 1, "odd", 0, apple_ts(2024, 1, 20))
+                insert_media(conn, pk, pk, path, 1)
+            conn.commit()
+        finally:
+            conn.close()
+        rows = self.listing()
+        self.assertEqual((rows[901].status, rows[902].status), ("outside-root", "outside-root"))
+        self.assertEqual(rows[PRESENT_ID].status, "present")
 
     def test_absolute_path_is_not_reported_as_outside_root(self):
         self.assertNotEqual(self.listing()[ABSOLUTE_ID].status, "outside-root")

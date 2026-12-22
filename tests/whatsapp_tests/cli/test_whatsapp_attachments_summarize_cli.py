@@ -11,9 +11,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from core.cli_errors import ExitCode
 from tests.fixtures import capture_stderr, capture_stdout
-from tests.whatsapp_tests.cli.shared_fixtures import OLLAMA_PATH, CliCase, parse_documents
+from tests.whatsapp_tests.cli.shared_fixtures import OLLAMA_PATH, CliCase
 from tests.whatsapp_tests.fixtures import build_sample_db, make_cli_args
 from tests.worker_tests.helpers import QueueRootIsolationMixin
 from whatsapp import attachments as attachments_mod
@@ -77,18 +79,46 @@ class TestAttachmentsCommand(CliCase):
         dest = Path(self.tmpdir) / "extracted"
         code, out, _ = self.attachments("--extract-to", str(dest))
         self.assertEqual(code, 0)
-        listing, plan = parse_documents(out)
-        self.assertEqual({r["message_id"] for r in listing}, {101, 102})
-        statuses = {r["message_id"]: r["status"] for r in plan}
+        doc = json.loads(out)
+        self.assertEqual({r["message_id"] for r in doc["attachments"]}, {101, 102})
+        statuses = {r["message_id"]: r["status"] for r in doc["extraction"]}
         self.assertEqual(statuses, {101: "planned", 102: "skipped-missing"})
         self.assertFalse(dest.exists())
+
+    def test_extract_to_json_is_one_mapping_with_both_keys(self):
+        self.add_media()
+        _, out, _ = self.attachments("--extract-to", str(Path(self.tmpdir) / "x"))
+        doc = json.loads(out)
+        self.assertEqual(sorted(doc), ["attachments", "extraction"])
+        self.assertEqual(set(doc["extraction"][0]), {"message_id", "source", "dest", "status"})
+
+    def test_extract_to_yaml_parses_to_the_same_mapping(self):
+        self.add_media()
+        dest = str(Path(self.tmpdir) / "x")
+        _, json_out, _ = self.attachments("--extract-to", dest)
+        _, yaml_out, _ = self.attachments("--extract-to", dest, "--format", "yaml")
+        self.assertEqual(yaml.safe_load(yaml_out), json.loads(json_out))
+
+    def test_extract_to_csv_has_exactly_one_header_row(self):
+        self.add_media()
+        _, out, _ = self.attachments(
+            "--extract-to", str(Path(self.tmpdir) / "x"), "--format", "csv"
+        )
+        reader = csv.DictReader(io.StringIO(out))
+        self.assertEqual(reader.fieldnames, ["message_id", "source", "dest", "status"])
+        self.assertEqual({r["message_id"] for r in reader}, {"101", "102"})
+
+    def test_listing_without_extract_to_stays_a_list(self):
+        self.add_media()
+        _, out, _ = self.attachments()
+        self.assertIsInstance(json.loads(out), list)
 
     def test_extract_to_with_apply_copies(self):
         self.add_media()
         dest = Path(self.tmpdir) / "extracted"
         code, out, _ = self.attachments("--extract-to", str(dest), "--apply")
         self.assertEqual(code, 0)
-        _, result = parse_documents(out)
+        result = json.loads(out)["extraction"]
         self.assertEqual({r["message_id"]: r["status"] for r in result}[101], "copied")
         self.assertEqual((dest / "101_photo.jpg").read_bytes(), b"jpeg-bytes")
 

@@ -27,6 +27,7 @@ Modules (each symbol lives in exactly one; import the module that owns it):
 * ``jobtelemetry`` - per-job span and metrics
 * ``generation`` - the guarded model call through the validated diff
 * ``handler`` - ``handle_qwen_patch``, the single exit for every outcome
+* ``chat_summarize`` - the ``chat_summarize`` job handler (WhatsApp chat summaries)
 
 Every string derived from payload content or model output that reaches the
 result (success, failure or explain report), a log line or telemetry is

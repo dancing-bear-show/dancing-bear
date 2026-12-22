@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 import unittest
 from pathlib import Path
-from typing import Any
 from unittest.mock import patch
 
 from tests.fixtures import TempDirMixin, capture_stderr, capture_stdout
@@ -15,20 +13,6 @@ from tests.whatsapp_tests.fixtures import build_sample_db, insert_media
 from whatsapp.cli.main import main
 
 OLLAMA_PATH = "worker.qwen.ollama.ollama_available"
-
-
-def parse_documents(text: str) -> list[Any]:
-    """Parse concatenated JSON documents (attachments prints one per table)."""
-    decoder = json.JSONDecoder()
-    docs: list[Any] = []
-    index = 0
-    while index < len(text):
-        if text[index].isspace():
-            index += 1
-            continue
-        doc, index = decoder.raw_decode(text, index)
-        docs.append(doc)
-    return docs
 
 
 class CliCase(TempDirMixin, unittest.TestCase):

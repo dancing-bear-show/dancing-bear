@@ -130,12 +130,17 @@ def resolve_media_path(media_root: Path, local_path: str) -> tuple[Path | None, 
         return None, STATUS_ABSOLUTE_PATH
     if "\x00" in local_path:
         return None, STATUS_OUTSIDE_ROOT
-    root = media_root.resolve()
-    candidate = (media_root / local_path).resolve()
-    if not candidate.is_relative_to(root):
+    try:
+        root = media_root.resolve()
+        candidate = (media_root / local_path).resolve()
+        if not candidate.is_relative_to(root):
+            return None, STATUS_OUTSIDE_ROOT
+        if not candidate.is_file():
+            return None, STATUS_MISSING
+    except (OSError, RuntimeError):
+        # Overlong component (ENAMETOOLONG) or symlink loop: one hostile row
+        # must not abort the listing; treat it as unresolvable under the root.
         return None, STATUS_OUTSIDE_ROOT
-    if not candidate.is_file():
-        return None, STATUS_MISSING
     return candidate, STATUS_PRESENT
 
 

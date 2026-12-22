@@ -71,6 +71,7 @@ def _flow_map() -> str:
                 "- Attachments",
                 "  - List media: ./bin/whatsapp attachments --chat Family --since 7d",
                 "  - Plan copy (writes nothing): ./bin/whatsapp attachments --chat Family --since 7d --extract-to DIR",
+                "  - Output with --extract-to: json/yaml one {attachments, extraction} mapping; csv extraction only",
             ],
         ),
         (
@@ -109,6 +110,7 @@ def build_domain_map() -> str:
         "Top-Level\n"
         "- whatsapp/search.py — ChatStorage search helpers, read-only opener\n"
         "- whatsapp/timewindow.py — UTC --since/--until parsing\n"
+        "- whatsapp/common.py — shared SENDER_ME/SENDER_THEM, utc_iso\n"
         "- whatsapp/threads.py — chat listing, resolution, transcript loading\n"
         "- whatsapp/export.py — chat export (md/json/csv)\n"
         "- whatsapp/attachments.py — media listing and copy-only extraction\n"

@@ -36,7 +36,7 @@ flowchart LR
 - JSON output: `./bin/whatsapp search --contains "keyword" --json`
 - List chats: `./bin/whatsapp threads --limit 20 [--format json|table|csv|yaml]`
 - Export a chat: `./bin/whatsapp export --chat NAME --since 7d [--format md|json|csv] [--dry-run] [--overwrite]`
-- Attachments: `./bin/whatsapp attachments --chat NAME --since 7d [--extract-to DIR [--apply]]` (plan unless `--apply`; copy-only, never moves or deletes)
+- Attachments: `./bin/whatsapp attachments --chat NAME --since 7d [--extract-to DIR [--apply]]` (plan unless `--apply`; copy-only, never moves or deletes). With `--extract-to`, json/yaml emit one mapping `{attachments: [...], extraction: [...]}` and csv emits the extraction rows only (they carry `message_id`); without it, one list of attachment rows
 - Summarize: `./bin/whatsapp summarize --chat NAME --since 7d [--no-llm] [--dry-run]`
 
 `--since`/`--until` are UTC: ISO date/datetime or relative `h`/`d`/`w`; `--until` is exclusive. All output timestamps are UTC (`search` rows stay local time). Chat matching is 1:1 chats only; group participants are not resolved.
@@ -52,6 +52,7 @@ flowchart LR
 - `cli/main.py` — command dispatch; `cmd_search` builds `SearchRequest` with `OutputFormat`
 - `pipeline.py` — Request/Processor/Producer triples: `Search*`, `ListThreads*`, `ExportChat*`, `ListAttachments*`, `SummarizeChat*`
 - `search.py` — `search_messages()`, `resolve_db_path`, `open_readonly` (closing context manager), Apple-epoch converters; raises `NotFoundError` on missing DB
+- `common.py` — `SENDER_ME`/`SENDER_THEM`, `utc_iso` shared by threads, attachments, summarize
 - `timewindow.py` — `parse_time_window` -> `TimeWindow` (UTC, Apple epoch)
 - `threads.py` — `list_threads`, `resolve_chat`, `load_messages` (`TranscriptRow`, UTC)
 - `export.py` — `run_export` (md/json/csv, create-only unless `--overwrite`)

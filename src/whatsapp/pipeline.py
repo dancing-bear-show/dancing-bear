@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from typing import Any
 
-from core.cli_output import OutputFormat, OutputWriter, emit_one, emit_rows
+from core.cli_output import (
+    OutputFormat,
+    OutputWriter,
+    emit_one,
+    emit_rows,
+    normalize_for_output,
+)
 from core.pipeline import BaseProducer, RequestConsumer, SafeProcessor
 
 from .attachments import (
@@ -169,7 +176,12 @@ class ListAttachmentsProcessor(SafeProcessor[ListAttachmentsRequest, ListAttachm
 
 
 class ListAttachmentsProducer(BaseProducer):
-    """Emit attachment rows, then extraction rows when planned or applied."""
+    """Emit attachment rows; with an extraction plan, one document per format.
+
+    Without ``--extract-to``: the attachment rows. With it: json/yaml emit one
+    mapping ``{"attachments": [...], "extraction": [...]}``; csv emits only the
+    extraction rows (they carry ``message_id`` for joining); table prints both.
+    """
 
     def _produce_success(
         self, payload: ListAttachmentsResult, diagnostics: dict[str, Any] | None
@@ -178,21 +190,48 @@ class ListAttachmentsProducer(BaseProducer):
         outcome = payload.outcome
         if all_media_refused(outcome.rows):
             self._writer.print(ALL_REFUSED_NOTE, file=self._writer.config.error_stream)
+        rows = list(outcome.rows)
+        if outcome.extraction is None:
+            self._emit_attachments(rows, fmt)
+            return
+        extraction = list(outcome.extraction)
+        if fmt in ("json", "yaml"):
+            self._note_empty(rows, extraction)
+            emit_one(
+                {
+                    "attachments": normalize_for_output(rows),
+                    "extraction": normalize_for_output(extraction),
+                },
+                fmt,
+            )
+            return
+        if fmt != "csv":
+            self._emit_attachments(rows, fmt)
+        self._emit_extraction(extraction, fmt)
+
+    def _note_empty(self, rows: list[Any], extraction: list[Any]) -> None:
+        if not rows:
+            print("No attachments.", file=sys.stderr)
+        if not extraction:
+            print("Nothing to extract.", file=sys.stderr)
+
+    def _emit_attachments(self, rows: list[Any], fmt: str) -> None:
         emit_rows(
-            list(outcome.rows),
+            rows,
             fmt,
             headers=ATTACHMENT_HEADERS,
             empty_msg="No attachments.",
             structured_empty=True,
         )
-        if outcome.extraction is not None:
-            emit_rows(
-                list(outcome.extraction),
-                fmt,
-                headers=EXTRACT_HEADERS,
-                empty_msg="Nothing to extract.",
-                structured_empty=True,
-            )
+
+    def _emit_extraction(self, extraction: list[Any], fmt: str) -> None:
+        emit_rows(
+            extraction,
+            fmt,
+            headers=EXTRACT_HEADERS,
+            empty_msg="Nothing to extract.",
+            structured_empty=True,
+        )
 
 
 @dataclass(frozen=True)
