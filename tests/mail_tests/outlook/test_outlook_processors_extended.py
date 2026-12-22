@@ -543,5 +543,74 @@ class TestOutlookCategoriesExportProcessor(unittest.TestCase):
             self.assertTrue(out_path.exists())
 
 
+class TestOutlookCategoriesSyncProcessorSadPath(unittest.TestCase):
+    """Sad-path tests for OutlookCategoriesSyncProcessor (backs OutlookCategoriesSyncResult)."""
+
+    def test_labels_not_a_list_returns_error_code_2(self):
+        from mail.outlook.consumers import OutlookCategoriesSyncPayload
+        from mail.outlook.processors_calendar import OutlookCategoriesSyncProcessor
+        from tests.fixtures import temp_yaml_file
+
+        mock_client = Mock()
+        with temp_yaml_file({"labels": "not-a-list"}) as cfg:
+            payload = OutlookCategoriesSyncPayload(client=mock_client, config_path=cfg)
+            result = OutlookCategoriesSyncProcessor().process(payload)
+
+        self.assertEqual(result.status, "error")
+        self.assertIsNone(result.payload)
+        self.assertEqual(result.diagnostics["code"], 2)
+        self.assertIn("labels: []", result.diagnostics["error"])
+        mock_client.create_label.assert_not_called()
+
+    def test_labels_list_returns_success_result(self):
+        from mail.outlook.consumers import OutlookCategoriesSyncPayload
+        from mail.outlook.processors_calendar import OutlookCategoriesSyncProcessor
+        from tests.fixtures import temp_yaml_file
+
+        mock_client = Mock()
+        mock_client.list_labels.return_value = [{"name": "Work"}]
+        with temp_yaml_file({"labels": [{"name": "Work"}]}) as cfg:
+            payload = OutlookCategoriesSyncPayload(
+                client=mock_client, config_path=cfg, dry_run=True
+            )
+            result = OutlookCategoriesSyncProcessor().process(payload)
+
+        self.assertEqual(result.status, "success")
+        self.assertEqual(result.payload.created, 0)
+        self.assertEqual(result.payload.skipped, 1)
+
+
+class TestOutlookCalendarAddFromConfigProcessorSadPath(unittest.TestCase):
+    """Sad-path tests for OutlookCalendarAddFromConfigProcessor (backs its Result)."""
+
+    def test_events_not_a_list_returns_error_code_2(self):
+        from mail.outlook.consumers import OutlookCalendarAddFromConfigPayload
+        from mail.outlook.processors_calendar import OutlookCalendarAddFromConfigProcessor
+        from tests.fixtures import temp_yaml_file
+
+        mock_client = Mock()
+        with temp_yaml_file({"events": "oops"}) as cfg:
+            payload = OutlookCalendarAddFromConfigPayload(client=mock_client, config_path=cfg)
+            result = OutlookCalendarAddFromConfigProcessor().process(payload)
+
+        self.assertEqual(result.status, "error")
+        self.assertIsNone(result.payload)
+        self.assertEqual(result.diagnostics["code"], 2)
+        self.assertIn("events: []", result.diagnostics["error"])
+        mock_client.create_event.assert_not_called()
+
+    def test_empty_events_list_returns_success_with_zero_created(self):
+        from mail.outlook.consumers import OutlookCalendarAddFromConfigPayload
+        from mail.outlook.processors_calendar import OutlookCalendarAddFromConfigProcessor
+        from tests.fixtures import temp_yaml_file
+
+        with temp_yaml_file({"events": []}) as cfg:
+            payload = OutlookCalendarAddFromConfigPayload(client=Mock(), config_path=cfg)
+            result = OutlookCalendarAddFromConfigProcessor().process(payload)
+
+        self.assertEqual(result.status, "success")
+        self.assertEqual(result.payload.created, 0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
