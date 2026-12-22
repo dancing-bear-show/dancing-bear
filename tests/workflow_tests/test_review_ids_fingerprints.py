@@ -249,6 +249,48 @@ class TestCheckFixIndex(_JsonFiles):
                 check_fix_index(self.write("fix-index.json", doc))
 
 
+class TestCheckFixIndexOwnership(_JsonFiles):
+    """Each file is owned by one item: items fan out to concurrent fixers,
+    and two editing one file lose an update. extra_paths must not reopen it."""
+
+    def check(self, *datas: dict[str, Any]) -> FixIndexResult:
+        items = [
+            {"index": str(i), "data": {"threads": _ids(f"id-{i}"), **d}}
+            for i, d in enumerate(datas)
+        ]
+        return check_fix_index(self.write("fix-index.json", {"total": len(items), "items": items}))
+
+    def test_disjoint_extra_paths_pass(self) -> None:
+        result = self.check({"path": "src/a.py", "extra_paths": ["src/c.py"]}, {"path": "src/b.py"})
+        self.assertTrue(result.ok, result.failures)
+
+    def test_two_items_on_one_path_fail(self) -> None:
+        result = self.check({"path": "src/a.py"}, {"path": "src/a.py"})
+        self.assertEqual(
+            result.failures, ("items[1].data: owns a file items[0].data already owns",)
+        )
+
+    def test_extra_path_owned_by_another_item_fails(self) -> None:
+        """The PR 604 shape: a sweep finding in a file another group owns."""
+        result = self.check({"path": "src/a.py"}, {"path": "src/b.py", "extra_paths": ["src/a.py"]})
+        self.assertEqual(
+            result.failures, ("items[1].data: owns a file items[0].data already owns",)
+        )
+        self.assertNotIn("src/a.py", "\n".join(result.failures))
+
+    def test_repeat_within_one_item_is_not_a_collision(self) -> None:
+        self.assertTrue(self.check({"path": "src/a.py", "extra_paths": ["src/a.py"]}).ok)
+
+    def test_null_paths_never_collide(self) -> None:
+        """PR-level groups have no file; several may exist."""
+        self.assertTrue(self.check({"path": None}, {"path": None}).ok)
+
+    def test_malformed_extra_paths_raise(self) -> None:
+        for bad in ("src/a.py", [1], {"x": 1}):
+            with self.subTest(extra_paths=bad), self.assertRaises(ValueError):
+                self.check({"path": "src/a.py", "extra_paths": bad})
+
+
 class TestCheckFixIndexHandler(_JsonFiles):
     def run_handler(self, doc: object) -> tuple[int, str, str]:
         path = self.write("fix-index.json", doc)

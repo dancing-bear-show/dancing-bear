@@ -52,7 +52,7 @@ def _doc(
         results=tuple(results),
         missing_results=missing,
         key_mismatches=mismatches,
-        scopes={rid: f"src/{rid}.py" for rid in ids},
+        scopes={rid: frozenset({f"src/{rid}.py"}) for rid in ids},
     ).to_json()
 
 
