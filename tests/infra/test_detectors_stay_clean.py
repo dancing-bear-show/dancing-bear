@@ -9,7 +9,7 @@ change that quietly breaks the detector itself into reporting zero. That is the
 same false-clean hazard these tools were written to work around.
 
 Shelling out from a discovered test is the smallest thing that fixes it, and
-follows ``test_guard_hooks.py``: no new Makefile target to remember and no
+follows ``test_guard_hooks_suites.py``: no new Makefile target to remember and no
 second CI step to keep in sync, because ``make test``, ``make cov`` and
 ``.github/workflows/ci.yml`` all go through discovery.
 

@@ -34,7 +34,7 @@ file skipped the whole class when PyMuPDF was absent, which would have hidden
 precisely the regression this suite exists to catch: if the ``[pdf]`` extra
 ever falls out of the install line again, eight skips still report a green
 ``tests`` job and nobody reads the skip count. That is the same fail-open
-shape as the ``jq`` guard in ``tests/infra/test_guard_hooks.py``, and it is
+shape as the ``jq`` guard in ``tests/infra/test_guard_hooks_suites.py``, and it is
 handled the same way -- an assertion with an actionable message.
 
 PyMuPDF ships in the ``[pdf]`` extra, installed by ``make test`` (Makefile)
