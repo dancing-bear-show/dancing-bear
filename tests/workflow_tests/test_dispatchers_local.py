@@ -1,4 +1,4 @@
-"""Tests for workflow.dispatchers — LocalDispatcher unique behaviors not in test_dispatchers.py."""
+"""Tests for workflow.dispatchers — LocalDispatcher unique behaviors not in the test_dispatchers_*.py modules."""
 
 from __future__ import annotations
 
