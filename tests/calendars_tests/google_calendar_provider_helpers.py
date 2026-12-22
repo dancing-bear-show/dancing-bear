@@ -1,4 +1,4 @@
-"""Fake GoogleCalendarService and API event builders for the GoogleCalendarProvider tests."""
+"""Fake GoogleCalendarService shared by the GoogleCalendarProvider test modules."""
 
 from __future__ import annotations
 
