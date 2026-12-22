@@ -15,6 +15,8 @@ modules; shared builders are in ``helpers/shell_lint.py``.
 
 from __future__ import annotations
 
+import unittest
+
 from tests.workflow_tests.helpers.shell_lint import _RuleCase, _stage, _workflow
 from workflow.linter_shell_stage import RULE_UNQUOTED_FAN_OUT_KEY, RULE_VALIDATE_WRITES_OUTPUT
 
@@ -142,3 +144,7 @@ class TestValidateStageWritesOutput(_RuleCase):
 
     def test_has_teeth(self) -> None:
         self.assert_has_teeth(_workflow(_stage(_VERIFY, kind="validate")))
+
+
+if __name__ == "__main__":
+    unittest.main()
