@@ -682,5 +682,90 @@ class TestParseH2ExperienceEdgeCases(unittest.TestCase):
         self.assertEqual(company, "Acme")
 
 
+class TestDocxParaHelperEdges(unittest.TestCase):
+    """Whitespace edge of _DocxParaHelper.text."""
+
+    def test_text_of_whitespace_only_paragraph_is_empty_string(self):
+        helper = _make_helper([("  \t\n ", "Normal"), (" kept ", "Normal")])
+        self.assertEqual(helper.text(0), "")
+        self.assertEqual(helper.text(1), "kept")
+
+
+class TestProcessExpParagraphEdges(unittest.TestCase):
+    """Edge branches of _process_exp_paragraph with no/other current role."""
+
+    def test_list_bullet_without_current_role_is_dropped(self):
+        result = _process_exp_paragraph(
+            style="list paragraph",
+            text="Orphan bullet",
+            current=None,
+            last_company="Keep",
+            is_next_h2=False,
+        )
+        self.assertEqual(result, (None, "Keep", None))
+        # Positive control: same bullet with a current role is kept.
+        current = {"title": "Eng", "company": "Co", "bullets": []}
+        new_current, _, _ = _process_exp_paragraph(
+            style="list paragraph",
+            text="Orphan bullet",
+            current=current,
+            last_company="Keep",
+            is_next_h2=False,
+        )
+        self.assertEqual(new_current["bullets"], ["Orphan bullet"])
+
+    def test_plain_text_without_current_role_is_dropped(self):
+        result = _process_exp_paragraph(
+            style="normal",
+            text="some stray prose without role pattern.",
+            current=None,
+            last_company="",
+            is_next_h2=False,
+        )
+        self.assertEqual(result, (None, "", None))
+        current = {"title": "Eng", "company": "Co", "bullets": []}
+        new_current, _, _ = _process_exp_paragraph(
+            style="normal",
+            text="some stray prose without role pattern.",
+            current=current,
+            last_company="",
+            is_next_h2=False,
+        )
+        self.assertEqual(new_current["bullets"], ["some stray prose without role pattern."])
+
+    def test_company_line_with_open_role_and_no_h2_is_a_bullet(self):
+        current = {"title": "Eng", "company": "Co", "bullets": []}
+        new_current, last_company, completed = _process_exp_paragraph(
+            style="normal",
+            text="Acme Inc.",
+            current=current,
+            last_company="Prev",
+            is_next_h2=False,
+        )
+        self.assertEqual(last_company, "Prev")
+        self.assertEqual(new_current["bullets"], ["Acme Inc."])
+        self.assertIsNone(completed)
+        # Positive control: when an H2 follows, it becomes the company.
+        _, last_company, _ = _process_exp_paragraph(
+            style="normal",
+            text="Acme Inc.",
+            current={"title": "Eng", "company": "Co", "bullets": []},
+            last_company="Prev",
+            is_next_h2=True,
+        )
+        self.assertEqual(last_company, "Acme Inc.")
+
+    def test_bare_glyph_list_line_adds_no_bullet(self):
+        current = {"title": "Eng", "company": "Co", "bullets": []}
+        new_current, _, _ = _process_exp_paragraph(
+            style="list paragraph",
+            text="•",
+            current=current,
+            last_company="",
+            is_next_h2=False,
+        )
+        self.assertEqual(new_current["bullets"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

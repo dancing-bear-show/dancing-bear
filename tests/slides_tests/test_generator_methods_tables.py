@@ -474,3 +474,68 @@ class TestStyleTableDataRows(unittest.TestCase):
             generator._style_table_data_rows(mock_table, [], MagicMock())
 
         mock_style_run.assert_not_called()
+
+
+class TestSadPathStyleRunAndTableHeader(unittest.TestCase):
+    """Edge branches of _style_run, _set_slide_title and _style_table_header."""
+
+    def setUp(self) -> None:
+        self.generator = SlideGenerator(template_path="/fake/template.pptx")
+
+    def test_style_run_all_none_leaves_font_untouched(self) -> None:
+        """No keyword given -> font attributes keep their sentinel values."""
+        run = MagicMock()
+        run.font.size = "SIZE0"
+        run.font.bold = "BOLD0"
+        run.font.color.theme_color = "COLOR0"
+
+        self.generator._style_run(run)
+
+        self.assertEqual(run.font.size, "SIZE0")
+        self.assertEqual(run.font.bold, "BOLD0")
+        self.assertEqual(run.font.color.theme_color, "COLOR0")
+
+    def test_style_run_bold_false_is_applied_not_skipped(self) -> None:
+        """Positive control: bold=False is not None, so it overwrites the font."""
+        run = MagicMock()
+        run.font.bold = "BOLD0"
+
+        self.generator._style_run(run, bold=False)
+
+        self.assertIs(run.font.bold, False)
+
+    def test_style_table_header_empty_headers_touches_no_cell(self) -> None:
+        """An empty header list never indexes the table."""
+        table = MagicMock()
+
+        with patch.object(self.generator, "_style_run") as style_run:
+            self.generator._style_table_header(table, [], MagicMock())
+
+        table.cell.assert_not_called()
+        style_run.assert_not_called()
+
+    def test_style_table_header_cell_without_runs_skips_style_run(self) -> None:
+        """A cell whose paragraph has no runs is filled but not run-styled."""
+        cell = MagicMock()
+        cell.text_frame.paragraphs = [MagicMock(runs=[])]
+        table = MagicMock()
+        table.cell = lambda row, col: cell
+
+        with patch.object(self.generator, "_style_run") as style_run:
+            self.generator._style_table_header(table, ["H"], MagicMock())
+
+        self.assertEqual(cell.text, "H")
+        cell.fill.solid.assert_called_once()
+        style_run.assert_not_called()
+
+    def test_style_table_header_cell_with_run_calls_style_run(self) -> None:
+        """Positive control: a paragraph with a run triggers _style_run once."""
+        cell = MagicMock()
+        cell.text_frame.paragraphs = [MagicMock(runs=[MagicMock()])]
+        table = MagicMock()
+        table.cell = lambda row, col: cell
+
+        with patch.object(self.generator, "_style_run") as style_run:
+            self.generator._style_table_header(table, ["H"], MagicMock())
+
+        style_run.assert_called_once()

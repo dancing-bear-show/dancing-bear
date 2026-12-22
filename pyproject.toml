@@ -11,10 +11,10 @@ readme = "README.md"
 dependencies = [
   "cryptography==51.0.1",
   "rich==15.0.0",
-  "PyYAML==6.0.4",
+  "PyYAML==6.0.5",
   "python-docx==1.2.0",
   "google-api-python-client==2.204.1",
-  "google-auth==2.63.5",
+  "google-auth==2.63.7",
   "google-auth-httplib2==0.4.4",
   "google-auth-oauthlib==1.5.0",
   "httplib2==0.32.1",
@@ -27,7 +27,7 @@ dependencies = [
   "requests==2.34.2",
   "shapely==2.2.0",
   "trimesh==5.2.4",
-  "urllib3==2.8.0",
+  "urllib3==2.8.1",
 ]
 
 [project.optional-dependencies]
@@ -81,7 +81,7 @@ dev = [
   # Also declared because the open-pr workflow probes `.venv/bin/python -m mypy`
   # and, finding nothing, recorded the type gate as UNAVAILABLE on every run — a
   # check that never ran reads the same as a check with nothing to say.
-  "mypy==2.4.1",
+  "mypy==2.5.0",
   # Self-reference so the textual pin lives only in [tui].
   "personal-assistants[tui]",
   # Self-reference so the bs4 parsing branch is exercised and measured wherever
