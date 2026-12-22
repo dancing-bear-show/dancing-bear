@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 
 from telemetry.parse_transcripts_emit import _token_estimate
+from telemetry.redaction import redact_tool_input
 
 INPUT_PREVIEW_LEN = 200
 
@@ -44,6 +45,7 @@ def _append_bash_command(
 def _process_tool_use_blocks(
     content_blocks: list[object],
     session_index: dict[str, object],
+    agent_type: str = "",
 ) -> int:
     """Iterate tool_use blocks in content_blocks and append to session_index.
 
@@ -57,7 +59,7 @@ def _process_tool_use_blocks(
             continue
         name = str(block.get("name") or "")
         raw_input = block.get("input") or {}
-        preview = _extract_tool_preview(raw_input)
+        preview = _extract_tool_preview(redact_tool_input(name, raw_input, agent_type))
         tool_calls = session_index["tool_calls"]
         assert isinstance(tool_calls, list)  # nosec B101 - type narrowing; caller always initializes this list
         tool_calls.append({"name": name, "input_preview": preview})
@@ -156,6 +158,7 @@ def _process_one_record(
     session_index: dict[str, object],
     prompt_index_base: int,
     prompts_added: int,
+    agent_type: str = "",
 ) -> tuple[int, int]:
     """Dispatch a single parsed JSONL record into session_index.
 
@@ -179,5 +182,5 @@ def _process_one_record(
 
     # Tool-use blocks live in assistant records' content list.
     content_blocks = _parse_content_blocks(record, msg)
-    bash_delta = _process_tool_use_blocks(content_blocks, session_index)
+    bash_delta = _process_tool_use_blocks(content_blocks, session_index, agent_type)
     return prompts_delta, bash_delta
