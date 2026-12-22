@@ -4,11 +4,14 @@ from unittest import TestCase
 from unittest import main as unittest_main
 
 from core.outlook.models import (
+    CalendarRef,
+    DateRange,
     EventCreationParams,
     EventSettingsPatch,
     ListCalendarViewRequest,
     ListEventsRequest,
     RecurringEventCreationParams,
+    ReminderSettings,
     UpdateEventReminderRequest,
 )
 
@@ -197,6 +200,162 @@ class TestEventSettingsPatch(TestCase):
         )
         self.assertTrue(patch.is_reminder_on)
         self.assertEqual(patch.reminder_minutes, 30)
+
+
+class TestListEventsRequestLegacyEdges(TestCase):
+    """Edge branches of ListEventsRequest.__post_init__ legacy conversion."""
+
+    def test_only_start_iso_leaves_date_range_unset(self):
+        partial = ListEventsRequest(start_iso="2025-01-01T00:00:00")
+        full = ListEventsRequest(start_iso="2025-01-01T00:00:00", end_iso="2025-01-31T00:00:00")
+        self.assertIsNone(partial.date_range)
+        self.assertEqual(
+            full.date_range,
+            DateRange(start_iso="2025-01-01T00:00:00", end_iso="2025-01-31T00:00:00"),
+        )
+
+    def test_only_end_iso_leaves_date_range_unset(self):
+        req = ListEventsRequest(end_iso="2025-01-31T00:00:00")
+        self.assertIsNone(req.date_range)
+
+    def test_explicit_date_range_not_overwritten_by_legacy(self):
+        explicit = DateRange(start_iso="2025-02-01T00:00:00", end_iso="2025-02-28T00:00:00")
+        req = ListEventsRequest(
+            date_range=explicit, start_iso="2025-01-01T00:00:00", end_iso="2025-01-31T00:00:00"
+        )
+        self.assertIs(req.date_range, explicit)
+
+    def test_explicit_calendar_ref_not_overwritten_by_legacy(self):
+        ref = CalendarRef(calendar_id="new")
+        req = ListEventsRequest(calendar_ref=ref, calendar_id="old", calendar_name="Old")
+        self.assertIs(req.calendar_ref, ref)
+
+    def test_no_calendar_fields_leaves_calendar_ref_unset(self):
+        self.assertIsNone(ListEventsRequest().calendar_ref)
+        self.assertEqual(
+            ListEventsRequest(calendar_name="Work").calendar_ref,
+            CalendarRef(calendar_id=None, calendar_name="Work"),
+        )
+
+
+class TestUpdateEventReminderRequestLegacyEdges(TestCase):
+    """Edge branches of UpdateEventReminderRequest.__post_init__."""
+
+    def test_no_calendar_fields_leaves_calendar_ref_unset(self):
+        self.assertIsNone(UpdateEventReminderRequest(event_id="e", is_on=True).calendar_ref)
+        self.assertEqual(
+            UpdateEventReminderRequest(event_id="e", is_on=True, calendar_id="c").calendar_ref,
+            CalendarRef(calendar_id="c"),
+        )
+
+    def test_explicit_calendar_ref_not_overwritten_by_legacy(self):
+        ref = CalendarRef(calendar_id="new")
+        req = UpdateEventReminderRequest(
+            event_id="e", is_on=True, calendar_ref=ref, calendar_id="old"
+        )
+        self.assertIs(req.calendar_ref, ref)
+
+
+class TestListCalendarViewRequestLegacyEdges(TestCase):
+    """Edge branches of ListCalendarViewRequest.__post_init__."""
+
+    def test_only_start_iso_leaves_date_range_unset(self):
+        partial = ListCalendarViewRequest(start_iso="2025-01-01T00:00:00")
+        full = ListCalendarViewRequest(
+            start_iso="2025-01-01T00:00:00", end_iso="2025-01-31T00:00:00"
+        )
+        self.assertIsNone(partial.date_range)
+        self.assertIsNotNone(full.date_range)
+
+    def test_explicit_date_range_not_overwritten_by_legacy(self):
+        explicit = DateRange(start_iso="2025-02-01T00:00:00", end_iso="2025-02-28T00:00:00")
+        req = ListCalendarViewRequest(
+            date_range=explicit, start_iso="2025-01-01T00:00:00", end_iso="2025-01-31T00:00:00"
+        )
+        self.assertIs(req.date_range, explicit)
+
+    def test_calendar_name_is_not_a_legacy_field(self):
+        self.assertIsNone(ListCalendarViewRequest().calendar_ref)
+        self.assertEqual(
+            ListCalendarViewRequest(calendar_id="c").calendar_ref, CalendarRef(calendar_id="c")
+        )
+
+    def test_explicit_calendar_ref_not_overwritten_by_legacy(self):
+        ref = CalendarRef(calendar_id="new")
+        req = ListCalendarViewRequest(calendar_ref=ref, calendar_id="old")
+        self.assertIs(req.calendar_ref, ref)
+
+
+class TestEventCreationParamsLegacyEdges(TestCase):
+    """Edge branches of EventCreationParams.__post_init__."""
+
+    ARGS = {"subject": "M", "start_iso": "2025-01-15T10:00:00", "end_iso": "2025-01-15T11:00:00"}
+
+    def test_no_legacy_fields_leaves_ref_and_reminder_unset(self):
+        params = EventCreationParams(**self.ARGS)
+        self.assertIsNone(params.calendar_ref)
+        self.assertIsNone(params.reminder)
+
+    def test_legacy_fields_build_ref_and_reminder(self):
+        params = EventCreationParams(
+            **self.ARGS, calendar_name="Work", no_reminder=True, reminder_minutes=10
+        )
+        self.assertEqual(params.calendar_ref, CalendarRef(calendar_id=None, calendar_name="Work"))
+        self.assertEqual(params.reminder, ReminderSettings(no_reminder=True, reminder_minutes=10))
+
+    def test_explicit_ref_and_reminder_not_overwritten_by_legacy(self):
+        ref = CalendarRef(calendar_id="new")
+        reminder = ReminderSettings(reminder_minutes=5)
+        params = EventCreationParams(
+            **self.ARGS,
+            calendar_ref=ref,
+            reminder=reminder,
+            calendar_id="old",
+            reminder_minutes=99,
+        )
+        self.assertIs(params.calendar_ref, ref)
+        self.assertIs(params.reminder, reminder)
+
+
+class TestRecurringEventCreationParamsLegacyEdges(TestCase):
+    """Edge branches of RecurringEventCreationParams.__post_init__."""
+
+    ARGS = {"subject": "S", "start_time": "09:00", "end_time": "09:30", "repeat": "daily"}
+
+    def test_no_legacy_fields_leaves_ref_and_reminder_unset(self):
+        params = RecurringEventCreationParams(**self.ARGS)
+        self.assertIsNone(params.calendar_ref)
+        self.assertIsNone(params.reminder)
+
+    def test_legacy_fields_build_ref_and_reminder(self):
+        params = RecurringEventCreationParams(**self.ARGS, calendar_id="c", reminder_minutes=15)
+        self.assertEqual(params.calendar_ref, CalendarRef(calendar_id="c"))
+        self.assertEqual(params.reminder, ReminderSettings(no_reminder=False, reminder_minutes=15))
+
+    def test_explicit_ref_and_reminder_not_overwritten_by_legacy(self):
+        ref = CalendarRef(calendar_id="new")
+        reminder = ReminderSettings(no_reminder=True)
+        params = RecurringEventCreationParams(
+            **self.ARGS, calendar_ref=ref, reminder=reminder, calendar_id="old", no_reminder=False
+        )
+        self.assertIs(params.calendar_ref, ref)
+        self.assertIs(params.reminder, reminder)
+
+
+class TestEventSettingsPatchLegacyEdges(TestCase):
+    """Edge branches of EventSettingsPatch.__post_init__."""
+
+    def test_no_calendar_fields_leaves_calendar_ref_unset(self):
+        self.assertIsNone(EventSettingsPatch(event_id="e").calendar_ref)
+        self.assertEqual(
+            EventSettingsPatch(event_id="e", calendar_name="Work").calendar_ref,
+            CalendarRef(calendar_id=None, calendar_name="Work"),
+        )
+
+    def test_explicit_calendar_ref_not_overwritten_by_legacy(self):
+        ref = CalendarRef(calendar_id="new")
+        patch = EventSettingsPatch(event_id="e", calendar_ref=ref, calendar_id="old")
+        self.assertIs(patch.calendar_ref, ref)
 
 
 if __name__ == "__main__":
