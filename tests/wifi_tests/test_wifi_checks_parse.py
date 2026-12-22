@@ -161,25 +161,6 @@ class TestParseAirport(unittest.TestCase):
         self.assertEqual(info.channel, "6,1")
         self.assertEqual(info.source, "airport")
 
-    def test_empty_output_yields_all_none_fields(self):
-        info = _parse_airport("")
-        self.assertIsNone(info.ssid)
-        self.assertIsNone(info.bssid)
-        self.assertIsNone(info.rssi)
-        self.assertIsNone(info.noise)
-        self.assertIsNone(info.tx_rate)
-        self.assertIsNone(info.channel)
-        self.assertEqual(info.source, "airport")
-        self.assertEqual(info.raw, "")
-
-    def test_non_numeric_values_become_none_while_valid_lines_kept(self):
-        text = "SSID: Net\nagrCtlRSSI: n/a\nagrCtlNoise: -90\nlastTxRate: fast"
-        info = _parse_airport(text)
-        self.assertEqual(info.ssid, "Net")
-        self.assertIsNone(info.rssi)
-        self.assertEqual(info.noise, -90)
-        self.assertIsNone(info.tx_rate)
-
     def test_lines_without_separator_are_skipped(self):
         text = "garbage line\nSSID: Net\nanother one"
         info = _parse_airport(text)

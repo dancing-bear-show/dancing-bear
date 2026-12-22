@@ -1,5 +1,6 @@
 """Unit tests for core.outlook.models dataclasses."""
 
+from typing import Any
 from unittest import TestCase
 from unittest import main as unittest_main
 
@@ -274,7 +275,7 @@ class TestListCalendarViewRequestLegacyEdges(TestCase):
         )
         self.assertIs(req.date_range, explicit)
 
-    def test_calendar_name_is_not_a_legacy_field(self):
+    def test_calendar_id_builds_ref_and_absent_leaves_unset(self):
         self.assertIsNone(ListCalendarViewRequest().calendar_ref)
         self.assertEqual(
             ListCalendarViewRequest(calendar_id="c").calendar_ref, CalendarRef(calendar_id="c")
@@ -289,7 +290,11 @@ class TestListCalendarViewRequestLegacyEdges(TestCase):
 class TestEventCreationParamsLegacyEdges(TestCase):
     """Edge branches of EventCreationParams.__post_init__."""
 
-    ARGS = {"subject": "M", "start_iso": "2025-01-15T10:00:00", "end_iso": "2025-01-15T11:00:00"}
+    ARGS: dict[str, Any] = {
+        "subject": "M",
+        "start_iso": "2025-01-15T10:00:00",
+        "end_iso": "2025-01-15T11:00:00",
+    }
 
     def test_no_legacy_fields_leaves_ref_and_reminder_unset(self):
         params = EventCreationParams(**self.ARGS)
@@ -320,7 +325,12 @@ class TestEventCreationParamsLegacyEdges(TestCase):
 class TestRecurringEventCreationParamsLegacyEdges(TestCase):
     """Edge branches of RecurringEventCreationParams.__post_init__."""
 
-    ARGS = {"subject": "S", "start_time": "09:00", "end_time": "09:30", "repeat": "daily"}
+    ARGS: dict[str, Any] = {
+        "subject": "S",
+        "start_time": "09:00",
+        "end_time": "09:30",
+        "repeat": "daily",
+    }
 
     def test_no_legacy_fields_leaves_ref_and_reminder_unset(self):
         params = RecurringEventCreationParams(**self.ARGS)
@@ -336,7 +346,7 @@ class TestRecurringEventCreationParamsLegacyEdges(TestCase):
         ref = CalendarRef(calendar_id="new")
         reminder = ReminderSettings(no_reminder=True)
         params = RecurringEventCreationParams(
-            **self.ARGS, calendar_ref=ref, reminder=reminder, calendar_id="old", no_reminder=False
+            **self.ARGS, calendar_ref=ref, reminder=reminder, calendar_id="old", reminder_minutes=99
         )
         self.assertIs(params.calendar_ref, ref)
         self.assertIs(params.reminder, reminder)

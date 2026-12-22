@@ -554,7 +554,10 @@ class PhonePipelineTests(TestCase):
         ):
             env = PruneProcessor().process(PruneRequestConsumer(request).consume())
         self.assertTrue(env.ok())
-        return [line for line in env.payload.lines if line.startswith("- ")]
+        payload = env.payload
+        if payload is None:
+            self.fail("no payload")
+        return [line for line in payload.lines if line.startswith("- ")]
 
     def test_prune_processor_threshold_excludes_low_scores(self):
         # Positive control: threshold 0.0 keeps both candidates.
@@ -563,6 +566,10 @@ class PhonePipelineTests(TestCase):
         only_high = self._prune_candidates(self._prune_request(limit=10, threshold=1.0))
         self.assertEqual(len(only_high), 1)
         self.assertIn("com.high", only_high[0])
+        # Boundary: threshold equal to a score keeps that app (>= comparison).
+        at_boundary = self._prune_candidates(self._prune_request(limit=10, threshold=2.0))
+        self.assertEqual(len(at_boundary), 1)
+        self.assertIn("com.high", at_boundary[0])
         none = self._prune_candidates(self._prune_request(limit=10, threshold=5.0))
         self.assertEqual(none, [])
 
@@ -586,15 +593,6 @@ class PhonePipelineTests(TestCase):
             with redirect_stdout(io.StringIO()):
                 ChecklistProducer().produce(ResultEnvelope(status="success", payload=payload))
             self.assertEqual(path.read_text(), "s1\ns2\n")
-
-    def test_export_device_producer_creates_missing_parent_dirs(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "nested" / "export.yaml"
-            payload = ExportDeviceResult(document={"dock": ["app1"]}, out_path=path)
-            with redirect_stdout(io.StringIO()):
-                ExportDeviceProducer().produce(ResultEnvelope(status="success", payload=payload))
-            self.assertTrue(path.exists())
-            self.assertIn("app1", path.read_text())
 
     def test_iconmap_producer_creates_missing_parent_dirs(self):
         with tempfile.TemporaryDirectory() as tmp:

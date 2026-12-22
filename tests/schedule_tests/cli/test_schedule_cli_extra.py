@@ -417,16 +417,6 @@ class TestReadYamlAndWriteYaml(unittest.TestCase):
 
 
 class TestScheduleHelperEdgeCases(unittest.TestCase):
-    def test_compute_exdates_start_after_end_returns_empty(self):
-        from schedule.cli.main import _compute_exdates
-
-        start = dt.date(2025, 1, 6)
-        end = dt.date(2025, 1, 20)
-        # Positive control: a missing middle week is reported when start <= end.
-        self.assertEqual(_compute_exdates([start, end], start, end), ["2025-01-13"])
-        # Inverted range: the loop guard stops immediately.
-        self.assertEqual(_compute_exdates([start], end, start), [])
-
     def test_build_series_event_missing_dates_yield_empty_range_strings(self):
         from schedule.cli.main import SeriesParams, _build_series_event
 

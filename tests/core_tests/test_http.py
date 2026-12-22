@@ -774,7 +774,7 @@ class TestBuildUrlJoining(unittest.TestCase):
 
 
 class TestDebugLogMasking(unittest.TestCase):
-    """_log_request/_log_response never emit secrets and stay silent above DEBUG."""
+    """_log_request/_log_response never emit secrets."""
 
     SECRET = "s3cr3t-value-123"  # nosec B105 - fake test value
 

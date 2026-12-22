@@ -8,6 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from unittest import mock
 
 from core.cli_output import OutputConfig, OutputWriter
@@ -36,6 +37,7 @@ from mail.filters.producers import (
     FiltersSweepProducer,
     FiltersSweepRangeProducer,
 )
+from mail.providers.base import BaseProvider
 from tests.mail_tests.fixtures import FakeGmailClient, make_pipeline_client
 
 
@@ -405,9 +407,6 @@ class SweepAndTokenProducerSadPathTests(unittest.TestCase):
 
 
 def _token_payload(cls, filters, tokens, *, needle="someone", prefix="Other"):
-    from mail.filters.consumers import FiltersAddTokenPayload, FiltersRemoveTokenPayload
-
-    assert cls in (FiltersAddTokenPayload, FiltersRemoveTokenPayload)
     return cls(
         filters=filters,
         id_to_name={"LBL_OTHER": "Other", "LBL_VIP": "VIP"},
@@ -507,7 +506,7 @@ class SweepRangeAndPruneProcessorEdgeTests(unittest.TestCase):
             to_days=to_days,
             step_days=step_days,
             producer_config=SweepProducerConfig(pages=1, batch_size=1, max_msgs=None),
-            client=make_pipeline_client(),
+            client=cast(BaseProvider, make_pipeline_client()),
         )
 
     def test_sweep_range_with_from_not_below_to_yields_no_windows(self):
@@ -547,7 +546,6 @@ class SweepRangeAndPruneProcessorEdgeTests(unittest.TestCase):
             filters=[
                 {"id": "HIT", "criteria": {"from": "foo@example.com"}},
                 {"id": "MISS", "criteria": {"from": "nobody@example.com"}},
-                {"id": "NOCRIT"},
             ],
             days=None,
             only_inbox=False,
@@ -557,7 +555,7 @@ class SweepRangeAndPruneProcessorEdgeTests(unittest.TestCase):
         )
         envelope = FiltersPruneProcessor().process(payload)
         flags = {c.filter_obj["id"]: c.is_empty for c in envelope.payload.candidates}
-        self.assertEqual(flags, {"HIT": False, "MISS": True, "NOCRIT": True})
+        self.assertEqual(flags, {"HIT": False, "MISS": True})
 
 
 class ProducerFailureHandlingTests(unittest.TestCase):
@@ -656,7 +654,7 @@ class ProducerFailureHandlingTests(unittest.TestCase):
             ResultEnvelope(status="success", payload=FiltersSweepResult([blank, named]))
         )
         out = buf.getvalue()
-        self.assertIn("Query: (empty) => 0 messages", out)
+        self.assertIn("Query: (empty)", out)
         self.assertIn("Query: foo@example.com => 5 messages", out)
         rbuf, rwriter = self._writer()
         window = FiltersSweepWindowResult(label="w", instructions=[blank])

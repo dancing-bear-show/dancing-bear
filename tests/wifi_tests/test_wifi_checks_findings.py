@@ -314,8 +314,12 @@ class TestDeriveFindingsSadPaths(unittest.TestCase):
         )
 
     def test_upstream_loss_not_blamed_when_gateway_lossy(self):
-        findings = _findings([_ping("gateway", 6.0, 2.0), _ping("8.8.8.8", 30.0, 20.0)])
-        self.assertEqual(findings, [HEALTHY])
+        upstream = _ping("8.8.8.8", 30.0, 20.0)
+        # Positive control: with a clean gateway (< 5% loss) the same upstream loss is reported.
+        clean = _findings([_ping("gateway", 4.0, 2.0), upstream])
+        self.assertTrue(any("Backhaul/ISP loss detected" in f for f in clean))
+        lossy = _findings([_ping("gateway", 6.0, 2.0), upstream])
+        self.assertFalse(any("Backhaul" in f for f in lossy))
 
     def test_upstream_latency_above_120ms_is_high(self):
         gw = _ping("gateway", 0.0, 2.0)

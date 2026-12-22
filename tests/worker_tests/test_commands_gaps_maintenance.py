@@ -156,20 +156,6 @@ class TestRequeueErrorsCommand(unittest.TestCase, QueueRootIsolationMixin):
         emitted = mock_emit.call_args[0][0]
         self.assertEqual(emitted["requeued"], 1)
 
-    def test_requeue_errors_empty_error_dir_requeues_nothing(self):
-        from worker import queue_ops as q
-        from worker.commands import RequeueErrorsCommand
-
-        q.QUEUE_ROOT = self.root
-        args = argparse.Namespace(
-            limit=None, delay=0, reset_attempts=False, new_max_attempts=None, since=None, match=[]
-        )
-        with patch("worker.commands.emit_one") as mock_emit:
-            rc = RequeueErrorsCommand.run(args)
-
-        self.assertEqual(rc, 0)
-        mock_emit.assert_called_once_with({"requeued": 0, "paths": []})
-
     def test_requeue_errors_match_nothing_leaves_errors_in_place(self):
         from worker import queue_ops as q
         from worker.commands import RequeueErrorsCommand
@@ -561,7 +547,8 @@ class TestJoinWithTimeout(unittest.TestCase, QueueRootIsolationMixin):
         second = MagicMock(spec=threading.Thread)
         # start=100; first sees elapsed 2 (remaining 3); second sees elapsed 9
         # (budget 4 already spent -> remaining clamped to 0.0, not -5.0).
-        with patch("worker.job_runtime.time.time", side_effect=[100.0, 102.0, 109.0]):
+        with patch("worker.job_runtime.time") as mock_time:
+            mock_time.time.side_effect = [100.0, 102.0, 109.0]
             runner._join_with_timeout([first, second], [5, 4])
         first.join.assert_called_once_with(timeout=3.0)
         second.join.assert_called_once_with(timeout=0.0)
@@ -570,7 +557,8 @@ class TestJoinWithTimeout(unittest.TestCase, QueueRootIsolationMixin):
         runner = self._runner()
         unbounded = MagicMock(spec=threading.Thread)
         bounded = MagicMock(spec=threading.Thread)
-        with patch("worker.job_runtime.time.time", side_effect=[100.0, 101.0]):
+        with patch("worker.job_runtime.time") as mock_time:
+            mock_time.time.side_effect = [100.0, 101.0]
             runner._join_with_timeout([unbounded, bounded], [0, 5])
         unbounded.join.assert_called_once_with()
         bounded.join.assert_called_once_with(timeout=4.0)

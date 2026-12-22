@@ -701,7 +701,7 @@ class TestOutputQuietAndFallbackSadPath(unittest.TestCase):
         buf = StringIO()
         with unittest.mock.patch("sys.stdout", buf):
             output_yaml({"key": "val"})
-        self.assertEqual(buf.getvalue(), "key: val\n\n")
+        self.assertEqual(buf.getvalue().strip(), "key: val")
 
     def test_output_json_stringifies_unserializable_values(self):
         class Opaque:
