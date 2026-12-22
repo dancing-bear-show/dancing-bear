@@ -17,10 +17,10 @@ from workflow.linter import (
     LintResult,
     LintWarning,
     _compute_dag_depth,
-    _extract_var_refs,
     lint_workflow,
 )
 from workflow.linter_access import _roles_that_cannot_write
+from workflow.linter_placeholders import _extract_var_refs
 
 # ---------------------------------------------------------------------------
 # Minimal workflow YAML helpers
