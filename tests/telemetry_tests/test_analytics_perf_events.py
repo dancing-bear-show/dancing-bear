@@ -24,7 +24,6 @@ _TS_2026 = datetime(2026, 1, 1, tzinfo=UTC)
 
 # A slightly earlier timestamp for cutoff tests
 _TS_2025_NANO = 1_735_689_600_000_000_000  # 2025-01-01 00:00:00 UTC
-_TS_2025 = datetime(2025, 1, 1, tzinfo=UTC)
 
 
 def _make_resource() -> OTLPResource:
