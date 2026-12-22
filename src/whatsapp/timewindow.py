@@ -71,7 +71,10 @@ def _parse_absolute(value: str, *, is_until: bool) -> datetime:
             f"invalid time value {value!r}: use ISO date/datetime or <n>h|d|w"
         ) from exc
     if is_until and _DATE_ONLY_RE.fullmatch(value):
-        parsed += timedelta(days=1)
+        try:
+            parsed += timedelta(days=1)
+        except OverflowError as exc:
+            raise UsageError(f"time value {value!r} is out of range") from exc
     return parsed
 
 

@@ -123,6 +123,18 @@ class TestOpenReadonly(TempDirMixin, unittest.TestCase):
         with self.assertRaises(sqlite3.ProgrammingError):
             holder[0].execute("SELECT 1")
 
+    def test_uri_special_characters_in_path_open_the_named_file(self):
+        """'#', '?' and '%' in a directory name are path characters, not URI syntax."""
+        for dirname in ("a#b", "a?b", "a%41b", "a b"):
+            with self.subTest(dirname=dirname):
+                folder = os.path.join(self.tmpdir, dirname)
+                os.mkdir(folder)
+                db = os.path.join(folder, "ChatStorage.sqlite")
+                create_chat_db(db)
+                with search.open_readonly(db) as conn:
+                    count = conn.execute("SELECT COUNT(*) FROM ZWAMESSAGE").fetchone()[0]
+                self.assertEqual(count, 0)
+
     def test_missing_file_raises_operational_error(self):
         missing = os.path.join(self.tmpdir, "absent.sqlite")
         with self.assertRaises(sqlite3.OperationalError):

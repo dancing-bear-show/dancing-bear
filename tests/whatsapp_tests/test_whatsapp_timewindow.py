@@ -89,6 +89,10 @@ class TestParseTimeWindowRejected(unittest.TestCase):
         err = self.assertUsageError("99999999999d", None)
         self.assertIn("out of range", str(err))
 
+    def test_until_at_max_date_is_usage_error(self):
+        err = self.assertUsageError("2024-01-01", "9999-12-31")
+        self.assertIn("out of range", str(err))
+
     def test_bare_integer_rejected(self):
         self.assertUsageError("5", None)
 

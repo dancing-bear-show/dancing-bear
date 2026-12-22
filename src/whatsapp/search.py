@@ -19,6 +19,7 @@ import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from core.cli_errors import NotFoundError
@@ -68,8 +69,12 @@ def resolve_db_path(db_path: str | None = None) -> str:
 
 @contextlib.contextmanager
 def open_readonly(path: str) -> Iterator[sqlite3.Connection]:
-    """Open the database read-only (``mode=ro`` URI) and close it on exit."""
-    uri = f"file:{path}?mode=ro"
+    """Open the database read-only (``mode=ro`` URI) and close it on exit.
+
+    ``Path.as_uri`` percent-encodes the path, so a directory named ``a#b``,
+    ``a?b`` or ``a%41`` is opened as itself rather than parsed as URI syntax.
+    """
+    uri = f"{Path(path).absolute().as_uri()}?mode=ro"
     conn = sqlite3.connect(uri, uri=True)
     try:
         yield conn
