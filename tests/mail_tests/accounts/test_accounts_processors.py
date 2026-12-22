@@ -636,5 +636,78 @@ class TestAccountsListRequestConsumerAlias(unittest.TestCase):
         self.assertEqual(result.config_path, "/config.yaml")
 
 
+class TestAccountsListEdges(unittest.TestCase):
+    """Edge cases for the list pipeline producer and result defaults."""
+
+    def test_producer_prints_nothing_for_empty_accounts(self):
+        with capture_stdout() as empty_buf:
+            AccountsListProducer().produce(
+                ResultEnvelope(status="success", payload=AccountsListResult())
+            )
+        self.assertEqual(empty_buf.getvalue(), "")
+        # Positive control: one account does produce a line.
+        with capture_stdout() as one_buf:
+            AccountsListProducer().produce(
+                ResultEnvelope(
+                    status="success",
+                    payload=AccountsListResult(accounts=[make_account_info()]),
+                )
+            )
+        self.assertIn("personal\tprovider=gmail", one_buf.getvalue())
+
+    def test_producer_error_envelope_writes_stderr_not_accounts(self):
+        envelope = ResultEnvelope(
+            status="error",
+            payload=AccountsListResult(accounts=[make_account_info()]),
+            diagnostics={"message": "missing config"},
+        )
+        with capture_stdout() as out_buf, capture_stderr() as err_buf:
+            AccountsListProducer().produce(envelope)
+        self.assertIn("Error: missing config", err_buf.getvalue())
+        self.assertEqual(out_buf.getvalue(), "")
+
+    def test_result_default_accounts_not_shared_between_instances(self):
+        first = AccountsListResult()
+        first.accounts.append(make_account_info())
+        self.assertEqual(AccountsListResult().accounts, [])
+
+
+class TestSyncRequestDefaults(unittest.TestCase):
+    """Default flags on sync request dataclasses are safe (off/None)."""
+
+    def test_sync_labels_request_defaults_are_off(self):
+        req = AccountsSyncLabelsRequest(config_path="/c.yaml", labels_path="/l.yaml")
+        self.assertFalse(req.dry_run)
+        self.assertIsNone(req.accounts_filter)
+        self.assertTrue(
+            AccountsSyncLabelsRequest(
+                config_path="/c.yaml", labels_path="/l.yaml", dry_run=True
+            ).dry_run
+        )
+
+    def test_sync_filters_request_defaults_are_off(self):
+        req = AccountsSyncFiltersRequest(config_path="/c.yaml", filters_path="/f.yaml")
+        self.assertFalse(req.dry_run)
+        self.assertFalse(req.require_forward_verified)
+        self.assertIsNone(req.accounts_filter)
+
+    def test_sync_signatures_request_defaults_are_off(self):
+        req = AccountsSyncSignaturesRequest(config_path="/c.yaml")
+        self.assertFalse(req.dry_run)
+        self.assertIsNone(req.send_as)
+        self.assertIsNone(req.accounts_filter)
+
+    def test_export_requests_default_accounts_filter_none(self):
+        self.assertIsNone(
+            AccountsExportSignaturesRequest(config_path="/c.yaml", out_dir="/o").accounts_filter
+        )
+        self.assertEqual(
+            AccountsExportSignaturesRequest(
+                config_path="/c.yaml", out_dir="/o", accounts_filter=["a"]
+            ).accounts_filter,
+            ["a"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
