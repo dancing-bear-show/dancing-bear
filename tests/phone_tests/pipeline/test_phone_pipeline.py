@@ -529,3 +529,113 @@ class PhonePipelineTests(TestCase):
         self.assertIn("Identity Verification Summary", output)
         self.assertIn("CN=TestOrg", output)
         self.assertIn("MATCH", output)
+
+    # -------------------------------------------------------------------------
+    # Sad-path / edge tests
+    # -------------------------------------------------------------------------
+
+    def _prune_request(self, *, limit: int, threshold: float) -> PruneRequest:
+        return PruneRequest(
+            layout=None,
+            backup=None,
+            recent_path=None,
+            keep_path=None,
+            limit=limit,
+            threshold=threshold,
+            mode="offload",
+            out_path=Path("prune.txt"),
+        )
+
+    def _prune_candidates(self, request: PruneRequest) -> list[str]:
+        rows = [("com.high", 2.0, "Page 1"), ("com.low", 0.5, "Page 1")]
+        with (
+            patch("phone.pipeline_export.load_layout", return_value=self.layout),
+            patch("phone.layout_plan_analyze.rank_unused_candidates", return_value=rows),
+        ):
+            env = PruneProcessor().process(PruneRequestConsumer(request).consume())
+        self.assertTrue(env.ok())
+        return [line for line in env.payload.lines if line.startswith("- ")]
+
+    def test_prune_processor_threshold_excludes_low_scores(self):
+        # Positive control: threshold 0.0 keeps both candidates.
+        both = self._prune_candidates(self._prune_request(limit=10, threshold=0.0))
+        self.assertEqual(len(both), 2)
+        only_high = self._prune_candidates(self._prune_request(limit=10, threshold=1.0))
+        self.assertEqual(len(only_high), 1)
+        self.assertIn("com.high", only_high[0])
+        none = self._prune_candidates(self._prune_request(limit=10, threshold=5.0))
+        self.assertEqual(none, [])
+
+    def test_prune_processor_limit_caps_candidates(self):
+        limited = self._prune_candidates(self._prune_request(limit=1, threshold=0.0))
+        self.assertEqual(len(limited), 1)
+        self.assertIn("com.high", limited[0])
+
+    def test_prune_producer_creates_missing_parent_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested" / "deeper" / "prune.txt"
+            env = ResultEnvelope(status="success", payload=PruneResult(lines=["a"], out_path=path))
+            with redirect_stdout(io.StringIO()):
+                PruneProducer().produce(env)
+            self.assertEqual(path.read_text(), "a\n")
+
+    def test_checklist_producer_creates_missing_parent_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested" / "checklist.txt"
+            payload = ChecklistResult(steps=["s1", "s2"], out_path=path)
+            with redirect_stdout(io.StringIO()):
+                ChecklistProducer().produce(ResultEnvelope(status="success", payload=payload))
+            self.assertEqual(path.read_text(), "s1\ns2\n")
+
+    def test_export_device_producer_creates_missing_parent_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested" / "export.yaml"
+            payload = ExportDeviceResult(document={"dock": ["app1"]}, out_path=path)
+            with redirect_stdout(io.StringIO()):
+                ExportDeviceProducer().produce(ResultEnvelope(status="success", payload=payload))
+            self.assertTrue(path.exists())
+            self.assertIn("app1", path.read_text())
+
+    def test_iconmap_producer_creates_missing_parent_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested" / "iconmap.json"
+            payload = IconmapResult(data=b"{}", out_path=path)
+            with redirect_stdout(io.StringIO()):
+                IconmapProducer().produce(ResultEnvelope(status="success", payload=payload))
+            self.assertEqual(path.read_bytes(), b"{}")
+
+    def _analyze_output(self, metrics: dict) -> str:
+        payload = AnalyzeResult(metrics=metrics, format="text")
+        env = ResultEnvelope(status="success", payload=payload)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            AnalyzeProducer().produce(env)
+        return buf.getvalue()
+
+    def test_analyze_producer_omits_empty_optional_sections(self):
+        base = {"dock_count": 0, "pages_count": 0, "totals": {"folders": 0}}
+        full = dict(base, dock=["a1"], duplicates=["dup.app"], observations=["obs one"])
+        sparse_out = self._analyze_output(base)
+        self.assertIn("Dock: 0 apps", sparse_out)
+        self.assertNotIn("Duplicates:", sparse_out)
+        self.assertNotIn("Observations:", sparse_out)
+        self.assertNotIn("  - ", sparse_out)
+        # Positive control: the same sections render when present.
+        full_out = self._analyze_output(full)
+        self.assertIn("Duplicates:", full_out)
+        self.assertIn("Observations:", full_out)
+        self.assertIn("  - a1", full_out)
+
+    def test_analyze_producer_lists_only_top_five_folders_by_app_count(self):
+        folders = [{"name": f"F{i}", "page": 1, "app_count": i} for i in range(1, 8)]
+        metrics = {
+            "dock_count": 0,
+            "pages_count": 1,
+            "totals": {"folders": 7},
+            "folders": folders,
+        }
+        output = self._analyze_output(metrics)
+        self.assertIn("F7 (page 1, 7 apps)", output)
+        self.assertIn("F3 (page 1, 3 apps)", output)
+        self.assertNotIn("F2 (", output)
+        self.assertNotIn("F1 (", output)
