@@ -13,6 +13,8 @@ from __future__ import annotations
 import os
 import sqlite3
 import unittest
+from collections.abc import Iterator
+from contextlib import contextmanager
 from unittest.mock import patch
 
 from core.cli_errors import NotFoundError
@@ -133,19 +135,11 @@ class TestOpenReadonly(TempDirMixin, unittest.TestCase):
         closed: list[sqlite3.Connection] = []
         real_open = search.open_readonly
 
-        def spy_open(path: str):
-            cm = real_open(path)
-
-            class _Spy:
-                def __enter__(self_inner):
-                    conn = cm.__enter__()
-                    closed.append(conn)
-                    return conn
-
-                def __exit__(self_inner, *exc):
-                    return cm.__exit__(*exc)
-
-            return _Spy()
+        @contextmanager
+        def spy_open(path: str) -> Iterator[sqlite3.Connection]:
+            with real_open(path) as conn:
+                closed.append(conn)
+                yield conn
 
         with patch.object(search, "open_readonly", side_effect=spy_open) as opener:
             search_messages(db_path=db, query=MessageQuery(limit=1))
