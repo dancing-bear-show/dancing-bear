@@ -455,5 +455,77 @@ class TestGmailProviderResourceSad(unittest.TestCase):
                     getattr(provider, case["delete_attr"])("")
 
 
+class TestGmailProviderDelegationSad(unittest.TestCase):
+    """Each delegating method surfaces client errors unchanged; paired with a success control."""
+
+    CASES = (
+        ("authenticate", lambda p: p.authenticate(), "authenticate"),
+        ("get_profile", lambda p: p.get_profile(), "get_profile"),
+        ("get_label_id_map", lambda p: p.get_label_id_map(), "get_label_id_map"),
+        ("create_label", lambda p: p.create_label(name="X"), "create_label"),
+        ("update_label", lambda p: p.update_label("L1", {"name": "Y"}), "update_label"),
+        ("ensure_label", lambda p: p.ensure_label("X"), "ensure_label"),
+        (
+            "create_filter",
+            lambda p: p.create_filter({"from": "a"}, {"addLabelIds": []}),
+            "create_filter",
+        ),
+        (
+            "list_forwarding_addresses_info",
+            lambda p: p.list_forwarding_addresses_info(),
+            "list_forwarding_addresses_info",
+        ),
+        (
+            "get_verified_forwarding_addresses",
+            lambda p: p.get_verified_forwarding_addresses(),
+            "get_verified_forwarding_addresses",
+        ),
+        ("get_auto_forwarding", lambda p: p.get_auto_forwarding(), "get_auto_forwarding"),
+        (
+            "set_auto_forwarding",
+            lambda p: p.set_auto_forwarding(enabled=True, email="a@b.c"),
+            "update_auto_forwarding",
+        ),
+        ("list_message_ids", lambda p: p.list_message_ids(query="q"), "list_message_ids"),
+        (
+            "batch_modify_messages",
+            lambda p: p.batch_modify_messages(["m1"], add_label_ids=["L"]),
+            "batch_modify_messages",
+        ),
+        ("list_signatures", lambda p: p.list_signatures(), "list_signatures"),
+        ("update_signature", lambda p: p.update_signature("a@b.c", "<b>s</b>"), "update_signature"),
+        ("get_message_text", lambda p: p.get_message_text("m1"), "get_message_text"),
+        ("get_message", lambda p: p.get_message("m1"), "get_message"),
+        (
+            "get_messages_metadata",
+            lambda p: p.get_messages_metadata(["m1"]),
+            "get_messages_metadata",
+        ),
+        ("send_message_raw", lambda p: p.send_message_raw(b"raw"), "send_message_raw"),
+        ("create_draft_raw", lambda p: p.create_draft_raw(b"raw"), "create_draft_raw"),
+    )
+
+    def test_methods_propagate_client_error(self):
+        for name, call, client_attr in self.CASES:
+            with self.subTest(method=name):
+                provider, client = _make_provider()
+                getattr(client, client_attr).side_effect = RuntimeError(f"boom {name}")
+                with self.assertRaisesRegex(RuntimeError, f"boom {name}"):
+                    call(provider)
+                getattr(client, client_attr).assert_called_once()
+
+    def test_methods_return_client_result_without_error(self):
+        for name, call, client_attr in self.CASES:
+            with self.subTest(method=name):
+                provider, client = _make_provider()
+                sentinel = object()
+                getattr(client, client_attr).return_value = sentinel
+                result = call(provider)
+                if name == "authenticate" or name == "batch_modify_messages":
+                    self.assertIsNone(result)
+                else:
+                    self.assertIs(result, sentinel)
+
+
 if __name__ == "__main__":
     unittest.main()
