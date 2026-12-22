@@ -287,5 +287,29 @@ class TestMermaidBuilderSadPaths(unittest.TestCase):
         self.assertNotIn("Note", builder.render())
 
 
+class TestSequenceDiagramBuilderEdges(unittest.TestCase):
+    def test_alt_empty_else_body_omits_else_branch(self):
+        empty = SequenceDiagramBuilder().alt("ok", ["A->>B: ok"], else_body=[]).render()
+        filled = SequenceDiagramBuilder().alt("ok", ["A->>B: ok"], else_body=["A->>B: no"]).render()
+        self.assertNotIn("else", empty)
+        self.assertIn("else else", filled)
+
+    def test_empty_title_emits_no_front_matter(self):
+        empty = SequenceDiagramBuilder().with_title("").render()
+        titled = SequenceDiagramBuilder().with_title("T").render()
+        self.assertEqual(empty, "sequenceDiagram")
+        self.assertEqual(titled, "---\ntitle: T\n---\nsequenceDiagram")
+
+    def test_autonumber_disabled_omits_directive(self):
+        off = SequenceDiagramBuilder().autonumber(True).autonumber(False).render()
+        on = SequenceDiagramBuilder().autonumber().render()
+        self.assertNotIn("autonumber", off)
+        self.assertIn("    autonumber", on)
+
+    def test_loop_empty_body_renders_header_and_end_only(self):
+        result = SequenceDiagramBuilder().loop("retry", []).render()
+        self.assertEqual(result, "sequenceDiagram\n    loop retry\n    end")
+
+
 if __name__ == "__main__":
     unittest.main()

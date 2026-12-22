@@ -55,7 +55,7 @@ CLI help:
 | Diagrams | `./bin/diagrams` | Mermaid diagram generation |
 | Slides | `./bin/slides` | Generate PowerPoint decks from YAML |
 | Sheets | `./bin/sheets` | Generate styled .xlsx spreadsheets from YAML |
-| Forms | `./bin/forms` | Fill AcroForm PDFs from a form spec; inspect, preflight, validate |
+| Forms | `./bin/forms` | Fill AcroForm PDFs from a form spec, or draw values at coordinates on widget-less PDFs (`inject:`); inspect, preflight, validate |
 | Claims | `./bin/claims` | Reconcile insurance receipts against claim statements; track caps; sweep new receipt files into a round intake; fill per-round claim forms |
 | Telemetry | `./bin/telemetry` | Claude Code session cost and token telemetry |
 | Worker | `./bin/worker` | Background job queue and daemon |
@@ -73,47 +73,16 @@ Legacy `-assistant` suffixed binaries still work (e.g., `./bin/mail-assistant`).
 safety pattern before touching any real provider.
 
 ```mermaid
-flowchart TB
-    user([CLI or Claude Code])
-    assistant[./bin/assistant]
-    bins["./bin/mail  ./bin/calendar  ./bin/schedule\n./bin/phone  ./bin/whatsapp  ./bin/wifi\n./bin/maker  ./bin/charts\n./bin/diagrams  ./bin/slides  ./bin/workflow  ./bin/worker\n./bin/telemetry  ./bin/llm  ./bin/qlty-assistant"]
-
-    subgraph domain["Domain packages (src/)"]
-        mail[mail/]
-        calendars[calendars/]
-        schedule[schedule/]
-        resume[resume/]
-        phone[phone/]
-        whatsapp[whatsapp/]
-        wifi[wifi/]
-        desk[desk/]
-        apple_music[apple_music/]
-        maker[maker/]
-        charts[charts/]
-        diagrams[diagrams/]
-        workflow[workflow/]
-        worker[worker/]
-        telemetry[telemetry/]
-        slides[slides/]
-        qlty[qlty/]
-        github_assistant[github_assistant/]
-        memory[memory/]
-        agent_helpers[agent_helpers/]
-    end
-
-    core[src/core/ — shared helpers + CLI framework]
-    providers[Gmail · Outlook · iOS · local APIs]
-
-    user -->|dispatch| assistant
-    user -->|direct| bins
-    assistant --> domain
-    bins --> domain
-    domain --> core
-    mail --> providers
-    calendars --> providers
-    schedule --> providers
-    phone --> providers
-    workflow -->|orchestrates| bins
+flowchart LR
+    user([CLI or Claude Code]) --> entry["./bin/assistant<br/>./bin/&lt;app&gt;"]
+    entry --> personal["mail · calendars · schedule<br/>resume · phone · whatsapp<br/>wifi · desk · apple_music"]
+    entry --> tools["charts · diagrams · slides · maker<br/>qlty · github_assistant<br/>memory · agent_helpers"]
+    entry --> engine["workflow · worker · telemetry"]
+    personal --> core["core/ — shared helpers + CLI framework"]
+    tools --> core
+    engine --> core
+    personal -->|Gmail, Outlook, iOS| providers[(Providers)]
+    engine -.->|orchestrates| entry
 ```
 
 `./bin/assistant <app>` and the standalone `bin/*` wrappers are two independent entry

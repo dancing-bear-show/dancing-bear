@@ -232,3 +232,33 @@ def starter_spec(
         inject={},
         source_path="",
     )
+
+
+def page_sizes(pdf_path: str | os.PathLike[str]) -> list[tuple[float, float]]:
+    """(width, height) in points of every page, in order."""
+    doc = open_pdf(pdf_path)
+    try:
+        return [
+            (float(doc[n].rect.width), float(doc[n].rect.height)) for n in range(doc.page_count)
+        ]
+    finally:
+        doc.close()
+
+
+def overlay_starter_spec(
+    pages: int, template_path: str, template_sha256: str, form_id: str
+) -> FormSpec:
+    """Draft FormSpec for a widget-less template: every page kept, no inject entries yet."""
+    return FormSpec(
+        form=form_id,
+        template_path=template_path,
+        template_sha256=template_sha256,
+        match="full",
+        fields={},
+        tables={},
+        ignore=(),
+        rules=(),
+        inject={},
+        source_path="",
+        pages=tuple(range(1, pages + 1)),
+    )

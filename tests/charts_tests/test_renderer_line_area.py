@@ -831,6 +831,62 @@ class TestRenderDual(unittest.TestCase):
                 _render_dual(fig, ax, spec, _dark_theme())
         mock_cda.assert_called_once()
 
+    def test_series_without_rows_skips_date_axis(self):
+        from charts.renderer_line_area import _render_dual
+
+        fig = _fake_fig()
+        ax, _ = self._ax_with_twinx()
+        spec = _make_dual_spec([_make_series("s", [], [])], shade_weekends=True)
+        with patch("charts.renderer_line_area._configure_date_axis") as mock_cda:
+            with _mocked_matplotlib():
+                _render_dual(fig, ax, spec, _dark_theme())
+        mock_cda.assert_not_called()
+        # positive control: the same spec shape with date rows configures the axis
+        ax_d, _ = self._ax_with_twinx()
+        s_d = _make_series("s", ["2024-01-01"], [1.0])
+        with patch("charts.renderer_line_area._configure_date_axis") as mock_cda_d:
+            with _mocked_matplotlib():
+                _render_dual(fig, ax_d, _make_dual_spec([s_d], shade_weekends=True), _dark_theme())
+        mock_cda_d.assert_called_once()
+
+    def test_non_date_x_skips_date_axis(self):
+        from charts.renderer_line_area import _render_dual
+
+        fig = _fake_fig()
+        ax, _ = self._ax_with_twinx()
+        s = _make_series("s", ["alpha", "beta"], [1.0, 2.0])
+        spec = _make_dual_spec([s], shade_weekends=True)
+        with patch("charts.renderer_line_area._configure_date_axis") as mock_cda:
+            with _mocked_matplotlib():
+                _render_dual(fig, ax, spec, _dark_theme())
+        mock_cda.assert_not_called()
+        # positive control: date x values do configure the date axis
+        ax_d, _ = self._ax_with_twinx()
+        s_d = _make_series("s", ["2024-01-01", "2024-01-02"], [1.0, 2.0])
+        with patch("charts.renderer_line_area._configure_date_axis") as mock_cda_d:
+            with _mocked_matplotlib():
+                _render_dual(fig, ax_d, _make_dual_spec([s_d]), _dark_theme())
+        mock_cda_d.assert_called_once()
+
+    def test_weekday_only_dates_do_not_shade_weekends(self):
+        from charts.renderer_line_area import _render_dual
+
+        fig = _fake_fig()
+        ax, _ = self._ax_with_twinx()
+        s = _make_series("s", ["2024-01-03"], [1.0])  # Wednesday
+        spec = _make_dual_spec([s], shade_weekends=True)
+        with _mocked_matplotlib() as (mock_mdates, _mock_plt):
+            mock_mdates.date2num.return_value = 0.0
+            _render_dual(fig, ax, spec, _dark_theme())
+        ax.axvspan.assert_not_called()
+        # positive control: a Saturday does shade
+        ax_s, _ = self._ax_with_twinx()
+        s_s = _make_series("s", ["2024-01-06"], [1.0])
+        with _mocked_matplotlib() as (mock_mdates, _mock_plt):
+            mock_mdates.date2num.return_value = 0.0
+            _render_dual(fig, ax_s, _make_dual_spec([s_s], shade_weekends=True), _dark_theme())
+        ax_s.axvspan.assert_called()
+
 
 # ---------------------------------------------------------------------------
 # _split_by_name_lists

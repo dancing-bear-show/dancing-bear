@@ -418,6 +418,23 @@ class QwenThresholdInvariantTests(QwenHandlerCase):
         self.assertGreater(sent, 1200)
         self.assertLess(sent, qwen_contract.THRESHOLDS.stale_ceiling_sec)
 
+    def test_derived_timeout_clamps_to_request_cap_and_floors_at_overhead(self) -> None:
+        thresholds = qwen_contract.THRESHOLDS
+        cap = thresholds.ollama_request_timeout_sec
+        # Positive control: an in-range budget is not clamped.
+        in_range = qwen_prompting._derived_timeout(1000)
+        self.assertAlmostEqual(
+            in_range, 1000 / thresholds.tok_per_sec + thresholds.request_timeout_overhead_sec
+        )
+        self.assertLess(in_range, cap)
+        # Boundary: zero tokens yields exactly the fixed overhead.
+        self.assertEqual(
+            qwen_prompting._derived_timeout(0), thresholds.request_timeout_overhead_sec
+        )
+        # Edge: an out-of-range budget is clamped to the cap, not extrapolated.
+        self.assertGreater(10**6 / thresholds.tok_per_sec, cap)
+        self.assertEqual(qwen_prompting._derived_timeout(10**6), cap)
+
     def test_default_max_tokens_leaves_half_the_context_for_the_prompt(self) -> None:
         self.assertEqual(qwen_contract.THRESHOLDS.num_ctx, 16384)
         self.assertEqual(qwen_prompting.DEFAULT_MAX_TOKENS, 8192)

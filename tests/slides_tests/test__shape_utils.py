@@ -536,5 +536,65 @@ class TestShapeUtilsSadPaths(unittest.TestCase):
         self.mixin._position_title_shape.assert_called_once()
 
 
+class TestRemoveUnusedPlaceholdersEdges(unittest.TestCase):
+    """Edge inputs for ShapeUtilsMixin._remove_unused_placeholders."""
+
+    def setUp(self):
+        self.mixin = _Concrete()
+
+    @staticmethod
+    def _ph(idx, text=None, paragraphs=None):
+        shape = _make_shape(
+            is_placeholder=True, placeholder_idx=idx, has_text_frame=True, text=text or ""
+        )
+        if paragraphs is not None:
+            paras = []
+            for t in paragraphs:
+                p = MagicMock()
+                p.text = t
+                paras.append(p)
+            shape.text_frame.paragraphs = paras
+        shape._element = MagicMock()
+        return shape
+
+    def test_keep_body_does_not_protect_other_placeholders(self):
+        """keep_body=True spares idx 1 only; idx 2 is still removed."""
+        body = self._ph(1)
+        other = self._ph(2)
+        slide = _make_slide(body, other)
+
+        self.mixin._remove_unused_placeholders(slide, keep_body=True)
+
+        body._element.getparent.return_value.remove.assert_not_called()
+        other._element.getparent.return_value.remove.assert_called_once_with(other._element)
+
+    def test_digit_text_split_across_paragraphs_is_kept(self):
+        """Digits spread over paragraphs are joined and still count as a page number."""
+        page = self._ph(2, paragraphs=["1", "2"])
+        slide = _make_slide(page)
+
+        self.mixin._remove_unused_placeholders(slide)
+
+        page._element.getparent.return_value.remove.assert_not_called()
+
+    def test_digit_text_with_surrounding_whitespace_is_kept(self):
+        """Whitespace around digits is stripped before the digit check."""
+        page = self._ph(2, text=" 7 ")
+        slide = _make_slide(page)
+
+        self.mixin._remove_unused_placeholders(slide)
+
+        page._element.getparent.return_value.remove.assert_not_called()
+
+    def test_digit_and_letter_text_across_paragraphs_is_removed(self):
+        """Negative control: joined text with a letter is not a page number."""
+        mixed = self._ph(2, paragraphs=["1", "x"])
+        slide = _make_slide(mixed)
+
+        self.mixin._remove_unused_placeholders(slide)
+
+        mixed._element.getparent.return_value.remove.assert_called_once_with(mixed._element)
+
+
 if __name__ == "__main__":
     unittest.main()
