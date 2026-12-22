@@ -6,7 +6,9 @@ Tests for telemetry/parse_transcripts.py.
 from __future__ import annotations
 
 import json
+import os
 import tempfile
+import time
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,6 +19,7 @@ from telemetry.parse_transcripts_io import (
     _load_json_nullable,
     _load_or_init_session_index,
     _parse_since_window,
+    _process_jsonl_file,
     _safe_mtime,
     _session_id_from_path,
 )
@@ -254,6 +257,101 @@ class TestLoadOrInitSessionIndex(unittest.TestCase):
         idx = _load_or_init_session_index(self.index_dir, "s3")
         self.assertEqual(idx["prompt_count"], 2)
         self.assertEqual(idx["bash_count"], 1)
+
+
+_SECRET = "SECRET-FILL-VALUE-123"
+_WRITE_LINE = (
+    json.dumps(
+        {
+            "message": {
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "name": "Write",
+                        "input": {"file_path": "/x/fill.yaml", "content": _SECRET},
+                    }
+                ],
+            }
+        }
+    )
+    + "\n"
+)
+
+
+class TestSubagentMetaFailClosed(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        sub = Path(self._tmp.name) / "proj" / "subagents"
+        sub.mkdir(parents=True)
+        self.path = sub / "agent-1.jsonl"
+        self.path.write_text(_WRITE_LINE, encoding="utf-8")
+        self.meta = sub / "agent-1.meta.json"
+
+    def _run(self, offset=0):
+        idx = {"prompts": [], "bash_commands": [], "tool_calls": []}
+        result = _process_jsonl_file(self.path, offset, idx, "proj")
+        return idx, result
+
+    def test_recent_file_without_meta_is_not_indexed_nor_advanced(self):
+        idx, result = self._run()
+        self.assertEqual(result, (0, 0, 0, 0))
+        self.assertEqual(idx["tool_calls"], [])
+
+    def test_late_meta_then_redacts(self):
+        idx = {"prompts": [], "bash_commands": [], "tool_calls": []}
+        first = _process_jsonl_file(self.path, 0, idx, "proj")
+        self.assertEqual(first, (0, 0, 0, 0))
+        self.meta.write_text(json.dumps({"agentType": "fill-drafter"}), encoding="utf-8")
+        # Resume from the state the first run left, as the real indexer does.
+        result = _process_jsonl_file(self.path, first[3], idx, "proj")
+        self.assertEqual(len(idx["tool_calls"]), 1)
+        self.assertGreater(result[3], 0)
+        self.assertNotIn(_SECRET, idx["tool_calls"][0]["input_preview"])
+
+    def test_unusable_meta_is_held_back_while_recent(self):
+        for body in ("", "{not json", "[]", "{}", json.dumps({"agentType": 5})):
+            with self.subTest(body=body):
+                self.meta.write_text(body, encoding="utf-8")
+                idx, result = self._run()
+                self.assertEqual(result, (0, 0, 0, 0))
+                self.assertEqual(idx["tool_calls"], [])
+
+    def test_unusable_meta_on_old_file_is_indexed(self):
+        self.meta.write_text("{not json", encoding="utf-8")
+        old = time.time() - 7200
+        os.utime(self.path, (old, old))
+        idx, result = self._run()
+        self.assertEqual(len(idx["tool_calls"]), 1)
+        self.assertGreater(result[3], 0)
+
+    def test_valid_non_redacted_agent_type_is_indexed(self):
+        self.meta.write_text(json.dumps({"agentType": "Explore"}), encoding="utf-8")
+        idx, result = self._run()
+        self.assertEqual(len(idx["tool_calls"]), 1)
+        self.assertGreater(result[3], 0)
+
+    def test_future_mtime_is_treated_as_recent(self):
+        future = time.time() + 86400
+        os.utime(self.path, (future, future))
+        idx, result = self._run()
+        self.assertEqual(result, (0, 0, 0, 0))
+        self.assertEqual(idx["tool_calls"], [])
+
+    def test_old_legacy_file_without_meta_is_still_indexed(self):
+        old = time.time() - 7200
+        os.utime(self.path, (old, old))
+        idx, result = self._run()
+        self.assertEqual(len(idx["tool_calls"]), 1)
+        self.assertGreater(result[3], 0)
+
+    def test_non_subagent_file_unaffected(self):
+        top = Path(self._tmp.name) / "proj" / "s.jsonl"
+        top.write_text(_WRITE_LINE, encoding="utf-8")
+        idx = {"prompts": [], "bash_commands": [], "tool_calls": []}
+        _process_jsonl_file(top, 0, idx, "proj")
+        self.assertEqual(len(idx["tool_calls"]), 1)
 
 
 if __name__ == "__main__":

@@ -40,9 +40,27 @@ class TestRedactToolInput(unittest.TestCase):
         self.assertIs(redact_tool_input("Write", raw, "code-writer"), raw)
         self.assertIs(redact_tool_input("Write", raw, ""), raw)
 
-    def test_other_tool_of_fill_drafter_untouched(self):
+    def test_safe_fields_of_fill_drafter_read_preserved(self):
         raw = {"file_path": FILL_PATH}
-        self.assertIs(redact_tool_input("Read", raw, "fill-drafter"), raw)
+        self.assertEqual(redact_tool_input("Read", raw, "fill-drafter"), raw)
+
+    def test_fill_drafter_grep_pattern_is_redacted_keeping_path_fields(self):
+        raw = {"pattern": SECRET, "path": "/home/u/src", "glob": "*.txt", "-i": True}
+        out = cast(dict, redact_tool_input("Grep", raw, "fill-drafter"))
+        self.assertNotIn(SECRET, json.dumps(out))
+        self.assertEqual(out["path"], "/home/u/src")
+        self.assertEqual(out["glob"], "*.txt")
+        self.assertIn("redacted", out["pattern"])
+        self.assertIn("redacted", out["-i"])
+
+    def test_unknown_tool_of_fill_drafter_fails_closed(self):
+        out = redact_tool_input("NewTool", {"query": SECRET}, "fill-drafter")
+        self.assertNotIn(SECRET, json.dumps(out))
+
+    def test_non_fill_drafter_grep_untouched(self):
+        raw = {"pattern": SECRET}
+        self.assertIs(redact_tool_input("Grep", raw, "code-writer"), raw)
+        self.assertIs(redact_tool_input("Grep", raw, ""), raw)
 
     def test_malformed_input_does_not_crash_or_leak(self):
         for bad in (None, FILL_CONTENT, [FILL_CONTENT], 42):

@@ -7,8 +7,9 @@ description: >
   the checkout, validate it, gate on a human who edits and approves it, then
   re-validate. Hands off to forms-fill-form. Reports name fields and counts
   only; values are written only to the fill file. The raw Claude Code session
-  transcript still records the drafter's Write input; telemetry parsing and the
-  prompt index redact it, the transcript file itself is not modified.
+  transcript still records the drafter's tool inputs; when the subagent's meta
+  file is present, telemetry parsing and the prompt index redact them. The
+  transcript file itself is not modified.
 
 trigger:
   source: manual
