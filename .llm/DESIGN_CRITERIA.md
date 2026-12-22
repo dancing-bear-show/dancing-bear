@@ -80,7 +80,7 @@ For every `SafeProcessor`/`BaseProducer` pair (or, pre-migration, every command 
 - Rewriting already-migrated pipelines (mail, calendar, schedule, desk, resume, phone, whatsapp, wifi core commands) — audit should confirm compliance, not churn working code without a found defect.
 - **`src/resume/schema.py` was split along its one-way dependency chain (2026-12).** The earlier exemption (circular-import risk, logger rename) was resolved by choosing seams that cut no live dependency:
   - `schema_base.py` holds `_Item` and the shared helpers (`_warn`, `_emit`, `_as_items`); `schema_items.py` holds the item dataclasses and imports only `schema_base`; `schema.py` keeps `Resume`, `CandidateData`, and `_as_summary`, importing both. Imports run base <- items <- schema, with no cycle.
-  - **Logger name is pinned:** `schema_base._logger` is `logging.getLogger("resume.schema")` (a literal, not `__name__`), because `tests/resume_tests/test_e2e_schema_roundtrip.py` asserts on that name as a plain string. Using `__name__` would leave those assertions watching a logger nothing writes to.
+  - **Logger name is pinned:** `schema_base._logger` is `logging.getLogger("resume.schema")` (a literal, not `__name__`), because `tests/resume_tests/test_e2e_schema_roundtrip_*.py` assert on that name as a plain string. Using `__name__` would leave those assertions watching a logger nothing writes to.
   - Do not split `Resume` away from `_convert`/`_LIST_ITEM_TYPES`: they reference 9 of the item classes by identifier.
   - `src/resume/cli/main.py` was the genuinely splittable resume file and was decomposed into `resume/cli/cmd_*.py` following the `mail/cli/` pattern.
 
