@@ -294,6 +294,66 @@ class TestStatusCommand(unittest.TestCase, QueueRootIsolationMixin):
         self.assertIn("Recent errors", out)
         self.assertIn("120s", out)
 
+    @staticmethod
+    def _render_status(status_data: dict, **arg_kwargs) -> list[str]:
+        import contextlib
+
+        from worker.commands import StatusCommand
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            StatusCommand._print_text_status(status_data, argparse.Namespace(**arg_kwargs))
+        return buf.getvalue().splitlines()
+
+    def test_print_text_status_placeholders_for_missing_optional_fields(self):
+        lines = self._render_status({"root": "/q"}, with_throughput=False)
+
+        self.assertIn("Counts: pending=0 processing=0 done=0 error=0", lines)
+        self.assertIn("Pending by priority: {}", lines)
+        self.assertIn("Oldest pending wait: 0s", lines)
+        self.assertIn("Next scheduled in: -", lines)
+        self.assertIn("Oldest processing age: 0s", lines)
+        self.assertIn("Recent errors: -", lines)
+
+    def test_print_text_status_next_scheduled_zero_is_not_placeholder(self):
+        absent = self._render_status({"root": "/q"}, with_throughput=False)
+        zero = self._render_status(
+            {"root": "/q", "next_scheduled_in_sec": 0}, with_throughput=False
+        )
+
+        self.assertIn("Next scheduled in: -", absent)
+        self.assertIn("Next scheduled in: 0s", zero)
+
+    def test_print_text_status_ignores_non_dict_counts_and_non_list_error_ids(self):
+        valid = self._render_status(
+            {"root": "/q", "counts": {"pending": 4}, "recent_error_ids": ["e1"]},
+            with_throughput=False,
+        )
+        malformed = self._render_status(
+            {"root": "/q", "counts": "pending=4", "recent_error_ids": "e1"},
+            with_throughput=False,
+        )
+
+        self.assertIn("Counts: pending=4 processing=0 done=0 error=0", valid)
+        self.assertIn("Recent errors: e1", valid)
+        self.assertIn("Counts: pending=0 processing=0 done=0 error=0", malformed)
+        self.assertIn("Recent errors: -", malformed)
+
+    def test_print_text_status_throughput_line_only_when_available(self):
+        from worker.commands import StatusCommand
+
+        data = {"root": "/q"}
+        with patch.object(StatusCommand, "_calculate_throughput", return_value="Throughput: 9/min"):
+            with_line = self._render_status(data, with_throughput=True)
+            flag_off = self._render_status(data, with_throughput=False)
+        with patch.object(StatusCommand, "_calculate_throughput", return_value=None):
+            no_data = self._render_status(data, with_throughput=True)
+
+        self.assertEqual(with_line[-1], "Throughput: 9/min")
+        self.assertNotIn("Throughput: 9/min", flag_off)
+        self.assertEqual(len(no_data), len(flag_off))
+        self.assertEqual(len(with_line), len(flag_off) + 1)
+
 
 # ---------------------------------------------------------------------------
 # ShowCommand
