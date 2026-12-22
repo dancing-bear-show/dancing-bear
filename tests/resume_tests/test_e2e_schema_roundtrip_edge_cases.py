@@ -330,3 +330,7 @@ class FixtureIntegrityTests(unittest.TestCase):
         spec = make_keyword_spec(required=[SKILL_GROUP_ITEM], preferred=[TECHNOLOGY])
         self.assertEqual([SKILL_GROUP_ITEM], spec["required"])
         self.assertEqual([TECHNOLOGY], spec["preferred"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+import unittest
 from pathlib import Path
 
 from core.cli_errors import UsageError
@@ -276,3 +277,7 @@ class TestOutAliasing(BuildCase):
         fx = self.fixture("flat")
         with self.assertRaises(UsageError):
             self.api(fx, out=fx.pdf)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import unittest
 import unittest.mock as mock
 from pathlib import Path
 
@@ -329,3 +330,7 @@ class TestWriteFailures(BuildCase):
             result = self.build(fx)
         self.assertEqual(result.rc, 1)
         self.assertIn("E_WRITE", result.codes())
+
+
+if __name__ == "__main__":
+    unittest.main()

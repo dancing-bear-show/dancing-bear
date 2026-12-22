@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import ntpath
+import unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -427,3 +428,7 @@ class TestImportMainCli(MemoryTestCase):
         self.assertIn("drive-qualified", err)
         mock_load.assert_not_called()
         mock_discover.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

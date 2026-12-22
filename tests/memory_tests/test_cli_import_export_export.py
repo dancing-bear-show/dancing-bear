@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import unittest
 from collections.abc import Iterator
 from unittest.mock import patch
 
@@ -337,3 +338,7 @@ class TestExportBlocksNestedSecret(MemoryTestCase):
         self.assertEqual(rc, 1)
         self.assertIn("Export blocked", err)
         self.assertEqual(out, "")
+
+
+if __name__ == "__main__":
+    unittest.main()

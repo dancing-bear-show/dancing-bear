@@ -229,3 +229,7 @@ class TestRejectsNonDictInput(unittest.TestCase):
         resume = Resume.from_dict(data)
         self.assertEqual(resume.to_dict(), data)
         self.assertEqual(resume.extra, data)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -273,3 +273,7 @@ class TestContactPromotionFalsyTopLevel(RoundTripMixin, unittest.TestCase):
         data = {"name": "", "contact": {"name": ""}}
         resume = self.assert_round_trips(data)
         self.assertEqual(resume.name, "")
+
+
+if __name__ == "__main__":
+    unittest.main()

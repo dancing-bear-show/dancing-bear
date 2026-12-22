@@ -53,6 +53,8 @@ would need ``soffice``, and this test never converts.
 
 from __future__ import annotations
 
+import unittest
+
 from tests.resume_tests.e2e_schema_roundtrip_helpers import (
     BULLET_PRIOR,
     BULLET_RECENT,
@@ -188,3 +190,7 @@ class RenderRoundTripTests(E2EPipelineTestBase):
         for heading in ("Summary", "Skills", "Experience", "Education", "Certifications"):
             with self.subTest(heading=heading):
                 self.assertProseIn(heading, self.paragraphs)
+
+
+if __name__ == "__main__":
+    unittest.main()

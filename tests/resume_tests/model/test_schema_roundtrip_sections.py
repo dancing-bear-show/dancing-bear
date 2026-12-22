@@ -191,3 +191,7 @@ class TestValueFidelity(RoundTripMixin, unittest.TestCase):
         """An explicit empty string differs from an absent field."""
         resume = self.assert_round_trips({"name": ""})
         self.assertIn("name", resume.to_dict())
+
+
+if __name__ == "__main__":
+    unittest.main()

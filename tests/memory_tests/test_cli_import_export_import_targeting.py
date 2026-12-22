@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import unittest
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -188,3 +189,7 @@ class TestImportScansProvenance(MemoryTestCase):
                 self.assertEqual(rc, 1)
                 self.assertIn("blocking", err)
                 self.assertFalse(list((Path(store.root) / "memory").glob("imported_*")))
+
+
+if __name__ == "__main__":
+    unittest.main()

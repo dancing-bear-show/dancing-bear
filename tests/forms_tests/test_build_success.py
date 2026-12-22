@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import unittest
 from pathlib import Path
 
 import pymupdf
@@ -285,3 +286,7 @@ class TestSidecar(BuildCase):
             "attachments"
         ]
         self.assertNotEqual(records[0]["page_sha256"], records[1]["page_sha256"])
+
+
+if __name__ == "__main__":
+    unittest.main()

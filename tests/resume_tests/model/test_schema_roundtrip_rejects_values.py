@@ -278,3 +278,7 @@ class TestRejectsWrongScalarTypes(RoundTripMixin, unittest.TestCase):
     def test_invalid_scalar_types_survive_round_trip_unchanged(self):
         data = {"name": 1, "phone": 5551234, "location": False, "email": None}
         self.assert_round_trips(data)
+
+
+if __name__ == "__main__":
+    unittest.main()

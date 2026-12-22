@@ -53,6 +53,8 @@ would need ``soffice``, and this test never converts.
 
 from __future__ import annotations
 
+import unittest
+
 from resume.schema import Resume
 from resume.schema_items import (
     CertificationItem,
@@ -237,3 +239,7 @@ class FilterPipelineTests(E2EPipelineTestBase):
         kept = [item.text for item in filtered.interests]
         self.assertIn(INTEREST, kept)
         self.assertNotIn("Low priority pastime", kept)
+
+
+if __name__ == "__main__":
+    unittest.main()
