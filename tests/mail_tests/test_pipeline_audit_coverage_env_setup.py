@@ -78,9 +78,7 @@ class InstallVenvPackagesTests(TestCase):
                 # Patch Path.exists to return True for py, and Path.resolve to keep path inside venv
                 def fake_resolve(self):
                     # Return self (so path stays in venv_dir tree)
-                    import pathlib
-
-                    return pathlib.Path(str(self))
+                    return Path(str(self))
 
                 with patch.object(Path, "resolve", fake_resolve):
                     with patch.object(Path, "exists", return_value=True):
