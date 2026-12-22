@@ -2,7 +2,7 @@
 
 compute_window has no other coverage anywhere in this tree. filter_events_by_day_time
 has narrow branch-coverage tests elsewhere (test_producer_outlook_branches.py,
-test_producer_output_branches.py — both cover only the "no start_time" branch);
+test_producer_output_branches_misc.py — both cover only the "no start_time" branch);
 this file adds the combined day+time filter and timezone-offset cases.
 """
 
