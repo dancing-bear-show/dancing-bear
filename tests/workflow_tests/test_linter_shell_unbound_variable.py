@@ -15,6 +15,8 @@ modules; shared builders are in ``helpers/shell_lint.py``.
 
 from __future__ import annotations
 
+import unittest
+
 from tests.workflow_tests.helpers.shell_lint import _fenced, _RuleCase, _stage, _workflow
 from workflow.linter_shell_stage import RULE_UNBOUND_VARIABLE
 
@@ -297,3 +299,7 @@ class TestUnboundVariable(_RuleCase):
         for label, line in cases.items():
             with self.subTest(label):
                 self.assert_silent(_workflow(_stage(_fenced(line))))
+
+
+if __name__ == "__main__":
+    unittest.main()
