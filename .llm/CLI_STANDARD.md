@@ -86,7 +86,7 @@ byte-identical stdout).
 `run_with_assistant`, which strips the first bare `--` before parsing.
 Only the *first* bare `--` is stripped; a later or trailing `--` is preserved
 (POSIX end-of-options). Those two cases are covered at the unit level in
-`tests/core_tests/test_cli_framework.py::TestNormalizeArgv` and deliberately
+`tests/core_tests/test_cli_framework_core.py::TestNormalizeArgv` and deliberately
 not repeated per app.
 
 **A7. MUST make no-subcommand behaviour deliberate** — help + 0 by default, or
