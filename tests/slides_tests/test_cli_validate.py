@@ -4,7 +4,7 @@ Rewritten against the dest CLIApp decorator pattern: the source's
 SlidesCLI._cmd_validate bound method has no equivalent here. slides.cli
 exposes a module-level cmd_validate(args) -> int function instead, so tests
 call that function directly with an argparse.Namespace, matching the house
-pattern for CLIApp-based CLIs (see tests/charts_tests/test_cli_handlers.py).
+pattern for CLIApp-based CLIs (see tests/charts_tests/test_cli_handlers_commands.py).
 
 _cmd_validate's body has zero source-CLI-framework dependency (per
 cli-surface.md), so behavioral assertions (print output content, order,

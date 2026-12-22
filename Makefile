@@ -220,7 +220,7 @@ hooks:
 
 # The .claude/hooks guard suites, for running them directly.
 #
-# `make test` and CI already cover these through tests/infra/test_guard_hooks.py,
+# `make test` and CI already cover these through tests/infra/test_guard_hooks_suites.py,
 # which shells out to the same scripts and is picked up by unittest discovery. This
 # target exists for iterating on a hook without paying for the whole Python suite --
 # it is a convenience, not the enforcement point. Adding a new *.test.sh needs no

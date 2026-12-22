@@ -11,7 +11,7 @@ options for the shell". Any CLIApp-based app that pre-parses ``sys.argv``
 itself, or that bypasses ``run_with_assistant``, would silently break this
 contract and reject invocations like ``main(["--", "--agentic"])``.
 
-**Unit coverage already in** ``tests/core_tests/test_cli_framework.py``
+**Unit coverage already in** ``tests/core_tests/test_cli_framework_core.py``
 (class ``TestNormalizeArgv``):
 
 - ``test_no_separator_unchanged`` — no ``--``, argv passes through unchanged

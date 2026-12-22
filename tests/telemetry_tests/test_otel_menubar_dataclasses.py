@@ -204,5 +204,40 @@ class TestOtelModelsConstruction(unittest.TestCase):
         self.assertEqual(models.model_rows[0][0], "sonnet")
 
 
+class TestZeroFactoriesReturnFreshMutables(unittest.TestCase):
+    """Frozen dataclasses still hold mutable containers; each call must own its own."""
+
+    CASES = (
+        (_zero_usage, "model_cost_breakdown", ("m", 1.0)),
+        (_zero_models, "model_rows", ("m", 1.0, 1)),
+        (_zero_hook_health, "hook_names", "hook"),
+        (_zero_tool_activity, "top_tools", ("tool", 1)),
+        (_zero_code_impact, "top_languages", ("py", 1)),
+        (_zero_skills, "top_skills", ("skill", 1)),
+        (_zero_session_patterns, "model_mix", ("m", 1.0)),
+    )
+
+    def test_list_mutation_does_not_leak_into_next_call(self) -> None:
+        for factory, attr, item in self.CASES:
+            with self.subTest(factory=factory.__name__):
+                first = factory()
+                getattr(first, attr).append(item)
+                # Positive control: the mutation is visible on the mutated object.
+                self.assertEqual(getattr(first, attr), [item])
+                self.assertEqual(getattr(factory(), attr), [])
+
+    def test_effort_mix_mutation_does_not_leak_into_next_call(self) -> None:
+        first = _zero_session_patterns()
+        first.effort_mix["high"] = 1
+        self.assertEqual(first.effort_mix, {"high": 1})
+        self.assertEqual(_zero_session_patterns().effort_mix, {})
+
+    def test_unavailable_sub_objects_are_not_shared_between_calls(self) -> None:
+        first = _unavailable()
+        first.otel_usage.model_cost_breakdown.append(("m", 1.0))
+        self.assertEqual(first.otel_usage.model_cost_breakdown, [("m", 1.0)])
+        self.assertEqual(_unavailable().otel_usage.model_cost_breakdown, [])
+
+
 if __name__ == "__main__":
     unittest.main()

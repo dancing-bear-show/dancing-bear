@@ -1,4 +1,4 @@
-"""Tests for CLIApp — unique tests not covered by test_cli_framework.py."""
+"""Tests for CLIApp — unique tests not covered by test_cli_framework_*.py."""
 
 from __future__ import annotations
 
