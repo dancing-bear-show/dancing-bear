@@ -28,7 +28,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from enum import StrEnum
 
-from .config import OTHER_GROUP, ClaimsConfig
+from .config_types import OTHER_GROUP, ClaimsConfig
 from .receipts import Receipt, mark_paid_copies
 from .statements import StatementLine
 

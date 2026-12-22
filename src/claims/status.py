@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 
-from .config import ClaimsConfig
+from .config_types import ClaimsConfig
 from .match import MatchKind
 from .receipts import ZERO, Receipt
 from .statements import StatementLine

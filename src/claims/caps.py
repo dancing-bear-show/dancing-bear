@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from .config import ClaimsConfig, Group
+from .config_types import ClaimsConfig, Group
 from .statements import StatementLine
 from .status import MISSING, Outcome
 

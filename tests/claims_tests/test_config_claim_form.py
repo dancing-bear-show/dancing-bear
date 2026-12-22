@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from claims.config import DEFAULT_FILES, ClaimForm, load_config
+from claims.config import load_config
+from claims.config_types import DEFAULT_FILES, ClaimForm
 from core.cli_errors import ConfigError
 from tests.claims_tests.fixtures import base_config, write_config
 from tests.claims_tests.form_fixtures import CLAIM_FORM, FORM_PEOPLE
