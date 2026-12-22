@@ -1722,7 +1722,7 @@ stages:
       - outputs/verify-results.json
 
   # ===========================================================================
-  # S10: Human gate -- final review before Brian merges
+  # S10: Human gate -- final review before the owner merges
   # ===========================================================================
 
   - name: human-gate
@@ -1732,7 +1732,7 @@ stages:
     reads_from: [verify, integration-review, design-interfaces]
     description: >
       Present the full build summary and confirm the branch location before
-      Brian decides to merge.  Nothing is pushed to main; nothing is auto-merged.
+      The owner decides to merge.  Nothing is pushed to main; nothing is auto-merged.
 
       Step 1 -- collect results:
         Read {workspace}/outputs/verify-results.json.

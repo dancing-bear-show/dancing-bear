@@ -44,7 +44,7 @@ _PACKAGED_CONFIG_DIR = Path(__file__).parent / "config"
 def _validate_profile_name(profile: str) -> None:
     """Reject profile names that could cause path traversal.
 
-    Accepts plain name segments such as ``sample``, ``brian``, ``tech-company``.
+    Accepts plain name segments such as ``sample``, ``sam``, ``tech-company``.
     Rejects anything with path separators, ``..``, or a leading ``.``.
 
     Raises:

@@ -57,8 +57,8 @@ class TestDisplayUrl(unittest.TestCase):
 
     def test_mailto_scheme_stripped(self):
         self.assertEqual(
-            self._fn("mailto:brian@example.com"),
-            "brian@example.com",
+            self._fn("mailto:sam@example.com"),
+            "sam@example.com",
         )
 
     def test_trailing_slash_stripped(self):

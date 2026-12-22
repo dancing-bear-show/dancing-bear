@@ -27,7 +27,7 @@ description: >
   method has no classification or any batch file has no shard.
 
 metadata:
-  author: brian
+  author: owner
   created: "2026-08-02"
 
 trigger:

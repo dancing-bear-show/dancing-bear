@@ -27,7 +27,7 @@ class TestValidateProfileName(unittest.TestCase):
     def test_accepts_simple_names(self):
         from resume.overlays import _validate_profile_name
 
-        for name in ("sample", "brian", "tech-company", "v2", "a", "my_profile"):
+        for name in ("sample", "sam", "tech-company", "v2", "a", "my_profile"):
             with self.subTest(name=name):
                 _validate_profile_name(name)  # must not raise
 

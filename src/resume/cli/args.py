@@ -20,7 +20,7 @@ OUT_DIR_HELP = f"Output directory (default: <data-home>/resume, overridable with
 # is an output prefix only.
 PROFILE_HELP_DATA = (
     "Profile name: selects <config-home>/resume/<profile>/data.* when --data "
-    "is omitted, and the output subdirectory (e.g. 'brian')"
+    "is omitted, and the output subdirectory (e.g. 'sam')"
 )
 PROFILE_HELP_OUT = "Output prefix (e.g., 'patexample_general')"
 

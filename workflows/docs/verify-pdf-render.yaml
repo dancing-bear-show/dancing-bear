@@ -82,8 +82,8 @@ stages:
         {
           "items": [
             {
-              "pdf": "claim_brian.pdf",
-              "path": "/abs/path/claim_brian.pdf",
+              "pdf": "claim_sample.pdf",
+              "path": "/abs/path/claim_sample.pdf",
               "pages": 2,
               "text_fields":  [{"name":"3.total_claimed.0","value":"1363.60","page":0,"rect":[..]}],
               "checkbox_groups": [
@@ -158,11 +158,11 @@ stages:
 
       Step 5 — write findings-{pdf}.json:
         {
-          "pdf": "claim_brian.pdf",
+          "pdf": "claim_sample.pdf",
           "checked": {"text_fields": 12, "checkbox_groups": 7},
           "findings": [
             {"field":"2.day_phone.number2","severity":"error","type":"clipped",
-             "stored":"8094","visible":"809","image":"outputs/renders/claim_brian/phone.png",
+             "stored":"8094","visible":"809","image":"outputs/renders/claim_sample/phone.png",
              "note":"last character cut; /DA is fixed 9pt in a ~15pt box"}
           ],
           "verdict": "fail"
