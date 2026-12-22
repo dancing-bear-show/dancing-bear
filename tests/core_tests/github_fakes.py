@@ -21,6 +21,22 @@ from itertools import pairwise
 from subprocess import CompletedProcess
 from typing import Any
 
+from core.gh_cli import GhCLI
+from core.github import fetch_review_threads
+from core.github.threads import COMMENT_PAGE, THREAD_PAGE
+
+__all__ = [
+    "FakeGh",
+    "GhCall",
+    "PagingGitHub",
+    "_fetch",
+    "_review",
+    "_thread",
+    "comment_node",
+    "ok",
+    "paged",
+]
+
 
 @dataclass
 class GhCall:
@@ -136,4 +152,92 @@ def comment_node(
         "body": body if body is not None else f"comment {i}",
         "createdAt": f"2026-09-23T00:{i // 60:02d}:{i % 60:02d}Z",
         "url": f"https://example.invalid/c{i}",
+    }
+
+
+def _thread(i: int, comments: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
+    node = {
+        "id": f"PRRT_{i}",
+        "isResolved": False,
+        "isOutdated": False,
+        "isCollapsed": False,
+        "path": f"src/f{i}.py",
+        "line": i,
+        "startLine": None,
+        "diffSide": "RIGHT",
+        "_all_comments": comments,
+    }
+    node.update(extra)
+    return node
+
+
+class PagingGitHub:
+    """Answers GraphQL thread queries and REST list endpoints with real paging."""
+
+    def __init__(
+        self,
+        threads: list[dict[str, Any]],
+        reviews: list[dict[str, Any]] | None = None,
+        issue_comments: list[dict[str, Any]] | None = None,
+        rest_page: int = 30,
+    ) -> None:
+        self.threads = threads
+        self.reviews = reviews or []
+        self.issue_comments = issue_comments or []
+        self.rest_page = rest_page
+
+    def _comments_conn(self, thread: dict[str, Any], after: str | None) -> dict[str, Any]:
+        nodes, info = paged(thread["_all_comments"], COMMENT_PAGE, after, "c")
+        return {"totalCount": len(thread["_all_comments"]), "pageInfo": info, "nodes": nodes}
+
+    def _rest(self, items: list[dict[str, Any]], argv: list[str]):
+        pages = [items[i : i + self.rest_page] for i in range(0, len(items), self.rest_page)] or [
+            []
+        ]
+        if "--paginate" not in argv:
+            # What gh does without --paginate: the first page only.
+            pages = pages[:1]
+        if "--slurp" in argv:
+            return ok(pages)
+        return ok([x for p in pages for x in p])
+
+    def __call__(self, call: GhCall):
+        argv = call.argv
+        if "graphql" in argv and "reviewThreads" in call.query:
+            nodes, info = paged(self.threads, THREAD_PAGE, call.value("after"), "t")
+            out = []
+            for t in nodes:
+                node = {k: v for k, v in t.items() if k != "_all_comments"}
+                node["comments"] = self._comments_conn(t, None)
+                out.append(node)
+            conn = {"totalCount": len(self.threads), "pageInfo": info, "nodes": out}
+            return ok({"data": {"repository": {"pullRequest": {"reviewThreads": conn}}}})
+        if "graphql" in argv and "node(id:" in call.query:
+            thread = next(t for t in self.threads if t["id"] == call.value("id"))
+            return ok(
+                {"data": {"node": {"comments": self._comments_conn(thread, call.value("after"))}}}
+            )
+        if argv[:2] == ["gh", "api"] and any(a.endswith("/reviews") for a in argv):
+            return self._rest(self.reviews, argv)
+        if argv[:2] == ["gh", "api"] and any(a.endswith("/comments") for a in argv):
+            return self._rest(self.issue_comments, argv)
+        raise AssertionError(f"unexpected gh call: {argv}")
+
+
+def _fetch(github: PagingGitHub):
+    fake = FakeGh(github)
+    doc, raw = fetch_review_threads(GhCLI(run_func=fake), "o", "r", 7)
+    return doc, raw, fake
+
+
+def _review(
+    i: int, login: str = "someone", user_type: str = "User", body: str | None = None
+) -> dict[str, Any]:
+    return {
+        "id": 5000 + i,
+        "user": {"login": login, "type": user_type},
+        "body": body if body is not None else f"review {i}",
+        "state": "COMMENTED",
+        "submitted_at": f"2026-09-{1 + i // 24:02d}T{i % 24:02d}:00:00Z",
+        "html_url": f"https://x/r{i}",
     }

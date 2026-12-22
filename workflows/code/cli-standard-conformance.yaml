@@ -678,9 +678,9 @@ stages:
           tree's sitecustomize and package __init__ before printing.
         - >-
           Possible pre-existing failure, NOT caused by this work: the guard-hook
-          suite (tests.infra.test_guard_hooks.TestGuardHookSuites.test_block_destructive_bash_suite_passes)
+          suite (tests.infra.test_guard_hooks_suites.TestGuardHookSuites.test_block_destructive_bash_suite_passes)
           can time out under parallel-agent load — block-destructive-bash.test.sh
-          needs ~196s against the 180s cap at tests/infra/test_guard_hooks.py:125.
+          needs ~196s against the 180s cap at tests/infra/test_guard_hooks_suites.py (the subprocess timeout in _run_suite).
           It is LOAD-DEPENDENT, not deterministic: unloaded runs on 2026-09-11
           passed cleanly ("Ran 13121 tests", OK, skipped=16). So a clean run is
           the expected case, not an anomaly — do not go looking for that error.
