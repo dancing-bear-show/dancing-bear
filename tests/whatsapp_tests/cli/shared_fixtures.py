@@ -34,8 +34,9 @@ class CliCase(TempDirMixin, unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def add_media(self) -> None:
-        (self.container / "Media").mkdir()
-        (self.container / "Media" / "photo.jpg").write_bytes(b"jpeg-bytes")
+        media = self.container / "Message" / "Media"
+        media.mkdir(parents=True)
+        (media / "photo.jpg").write_bytes(b"jpeg-bytes")
         conn = sqlite3.connect(self.db)
         try:
             insert_media(conn, 1, 101, "Media/photo.jpg", 10)

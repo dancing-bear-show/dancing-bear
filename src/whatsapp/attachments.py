@@ -3,7 +3,7 @@
 ASSUMPTION, unverified against a real database: media rows live in
 ``ZWAMEDIAITEM`` with ``ZMESSAGE`` (-> ``ZWAMESSAGE.Z_PK``), ``ZMEDIALOCALPATH``
 and an optional ``ZFILESIZE``; the path is relative to a media root (default:
-the directory holding ChatStorage.sqlite). The schema is detected at runtime
+the ``Message/`` directory beside ChatStorage.sqlite). The schema is detected at runtime
 and a mismatch is a usage error, never a crash. Names are the constants below.
 
 The database is opened read-only and media files are only read; the single
@@ -23,7 +23,7 @@ from typing import Any
 from core.cli_errors import UsageError
 from core.fileutil import safe_basename, write_once
 from whatsapp.common import SENDER_ME, SENDER_THEM, utc_iso
-from whatsapp.search import open_readonly, resolve_db_path
+from whatsapp.search import default_media_root, open_readonly, resolve_db_path
 from whatsapp.threads import ChatRef, resolve_chat
 from whatsapp.timewindow import TimeWindow
 
@@ -280,7 +280,7 @@ def all_media_refused(rows: Sequence[AttachmentRow]) -> bool:
 def _media_root_for(request: AttachmentsRequest, db_path: str) -> Path:
     if request.media_root:
         return Path(os.path.expanduser(request.media_root))
-    return Path(db_path).parent
+    return Path(default_media_root(db_path))
 
 
 def run_attachments(request: AttachmentsRequest) -> AttachmentsOutcome:

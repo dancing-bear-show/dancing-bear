@@ -43,7 +43,7 @@ flowchart LR
 
 `summarize` enqueues a `chat_summarize` worker job (payload is a reference: db path, chat id, resolved window, model; no message text). If Ollama is unreachable or `--no-llm` is set it prints deterministic stats instead (exit 0). Read the result path with `./bin/worker show <job_id>`. The job posts the transcript to the Ollama host in `$QWEN_OLLAMA_HOST`; it is local by default, and nothing checks that it is, so point it only at a host you trust.
 
-`attachments` assumes the media table `ZWAMEDIAITEM` (`ZMESSAGE`, `ZMEDIALOCALPATH`, optional `ZFILESIZE`); this schema is unverified and is detected at runtime. A missing table or column exits 2.
+`attachments` assumes the media table `ZWAMEDIAITEM` (`ZMESSAGE`, `ZMEDIALOCALPATH`, optional `ZFILESIZE`); this schema is unverified and is detected at runtime. Media paths resolve against `--media-root` (default: the `Message/` directory beside the database, as WhatsApp stores them). A missing table or column exits 2.
 
 `summaries/` and `exports/` under `output_dir('whatsapp')` are never pruned automatically (outside the worker purge scope); remove them by hand.
 

@@ -227,7 +227,9 @@ def cmd_export(args: argparse.Namespace) -> int:
 @app.argument("--chat", required=True, help="Chat id or name (substring, case-insensitive)")
 @app.argument("--since", help="UTC start (required): ISO date/datetime or relative 7d/12h/2w")
 @app.argument("--until", help="UTC end (exclusive): ISO date/datetime or relative")
-@app.argument("--media-root", dest="media_root", help="WhatsApp media root (default: next to DB)")
+@app.argument(
+    "--media-root", dest="media_root", help="WhatsApp media root (default: Message/ beside the DB)"
+)
 @app.argument(
     "--extract-to", dest="extract_to", help="Plan copying media into DIR (outside media root)"
 )

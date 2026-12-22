@@ -138,10 +138,10 @@ class TestAttachmentsCommand(CliCase):
     def test_extract_dir_inside_media_root_exits_usage(self):
         self.add_media()
         code, _, _ = self.attachments(
-            "--extract-to", str(self.container / "Media" / "out"), "--apply"
+            "--extract-to", str(self.container / "Message" / "Media" / "out"), "--apply"
         )
         self.assertEqual(code, int(ExitCode.USAGE))
-        self.assertFalse((self.container / "Media" / "out").exists())
+        self.assertFalse((self.container / "Message" / "Media" / "out").exists())
 
     def test_handler_accepts_a_plain_namespace(self):
         self.add_media()

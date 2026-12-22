@@ -82,14 +82,15 @@ PRESENT_ID, MISSING_ID, TRAVERSAL_ID, ABSOLUTE_ID, SYMLINK_ID, NOPATH_ID, DOC_ID
 
 
 class AttachmentsCase(TempDirMixin, unittest.TestCase):
-    """Container dir holds the DB and a Media tree; the DB's directory is the default media root."""
+    """Container dir holds the DB; its Message/ subdirectory (holding Media/) is the default media root."""
 
     def setUp(self) -> None:
         super().setUp()
         self.container = Path(self.tmpdir) / "container"
         self.container.mkdir()
         self.db = str(self.container / "ChatStorage.sqlite")
-        self.media = self.container / "Media"
+        self.message = self.container / "Message"
+        self.media = self.message / "Media"
         (self.media / "a").mkdir(parents=True)
         (self.media / "a" / "photo.jpg").write_bytes(PHOTO)
         (self.media / "b").mkdir()
@@ -315,8 +316,16 @@ class TestRunAttachmentsListing(AttachmentsCase):
         self.assertIsNone(outcome.extraction)
         self.assertFalse(outcome.applied)
 
-    def test_default_media_root_is_database_directory(self):
+    def test_default_media_root_is_message_directory_beside_database(self):
         self.assertEqual(self.listing()[PRESENT_ID].status, "present")
+
+    def test_file_beside_database_instead_of_under_message_is_missing(self):
+        (self.container / "Media" / "a").mkdir(parents=True)
+        (self.container / "Media" / "a" / "beside.jpg").write_bytes(PHOTO)
+        with sqlite3.connect(self.db) as conn:
+            insert_message(conn, 950, 1, "beside", 0, apple_ts(2024, 2, 1, 9))
+            insert_media(conn, 950, 950, "Media/a/beside.jpg", len(PHOTO))
+        self.assertEqual(self.listing()[950].status, "missing")
 
     def test_explicit_media_root_overrides_default(self):
         other = Path(self.tmpdir) / "elsewhere"
@@ -512,7 +521,7 @@ def _row(message_id: int, local_path: str | None, status: str = "present") -> At
 
 class TestPlanExtraction(AttachmentsCase):
     def plan(self, rows, dest: Path | None = None) -> list[ExtractRow]:
-        return plan_extraction(rows, self.container, dest or self.extract)
+        return plan_extraction(rows, self.message, dest or self.extract)
 
     def test_present_row_planned_with_id_prefixed_name_and_writes_nothing(self):
         plan = self.plan([_row(PRESENT_ID, "Media/a/photo.jpg")])
@@ -565,7 +574,7 @@ class TestPlanExtraction(AttachmentsCase):
 class TestExtractAttachments(AttachmentsCase):
     def planned(self, *rows: AttachmentRow) -> list[ExtractRow]:
         self.extract.mkdir(exist_ok=True)
-        return plan_extraction(list(rows), self.container, self.extract)
+        return plan_extraction(list(rows), self.message, self.extract)
 
     def test_copies_identical_bytes_and_leaves_source_untouched(self):
         source = self.media / "a" / "photo.jpg"
@@ -686,6 +695,10 @@ class TestRunAttachmentsExtraction(AttachmentsCase):
         with self.assertRaises(UsageError):
             run_attachments(self.request(extract_to=str(target), apply=True))
         self.assertFalse(target.exists())
+
+    def test_extract_to_default_media_root_refused(self):
+        with self.assertRaises(UsageError):
+            run_attachments(self.request(extract_to=str(self.message), apply=True))
 
     def test_extract_to_media_root_itself_refused(self):
         with self.assertRaises(UsageError):
