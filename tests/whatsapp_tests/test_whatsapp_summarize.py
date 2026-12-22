@@ -13,6 +13,7 @@ import os
 import sqlite3
 import stat
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -52,7 +53,7 @@ from whatsapp.summarize import (
     summary_path,
     write_summary,
 )
-from whatsapp.threads import ChatRef
+from whatsapp.threads import ChatRef, load_messages, message_where
 from whatsapp.timewindow import parse_time_window
 from worker import queue_ops
 from worker.qwen.contract import DEFAULT_MODEL_TAG, QwenGuardError
@@ -67,16 +68,16 @@ ENQUEUE_PATH = "worker.queue_ops.enqueue"
 
 
 def make_payload(db: str, **overrides) -> ChatSummarizePayload:
-    values = {
-        "db_path": db,
-        "chat_id": SAMPLE_ALICE_ID,
-        "since": "2024-01-01T00:00:00Z",
-        "until": "",
-        "model": "qwen-test:1b",
-        "max_messages": DEFAULT_MAX_MESSAGES,
-    }
-    values.update(overrides)
-    return ChatSummarizePayload(**values)
+    base = ChatSummarizePayload(
+        db_path=db,
+        chat_id=SAMPLE_ALICE_ID,
+        since="2024-01-01T00:00:00Z",
+        until="",
+        model="qwen-test:1b",
+        max_messages=DEFAULT_MAX_MESSAGES,
+    )
+    built: ChatSummarizePayload = replace(base, **overrides)
+    return built
 
 
 class SummarizeCase(TempDirMixin, unittest.TestCase):
@@ -88,6 +89,43 @@ class SummarizeCase(TempDirMixin, unittest.TestCase):
     def stats(self, chat: ChatRef = ALICE, window=OPEN_WINDOW) -> ChatStats:
         with open_readonly(self.db) as conn:
             return compute_stats(conn, chat, window)
+
+
+class TestStatsMatchTranscript(SummarizeCase):
+    """compute_stats and load_messages share threads.message_where."""
+
+    def _add_media_only_rows(self) -> None:
+        conn = sqlite3.connect(self.db)
+        try:
+            insert_message(conn, 901, SAMPLE_ALICE_ID, None, 0, apple_ts(2024, 1, 2, 9))
+            insert_message(conn, 902, SAMPLE_ALICE_ID, None, 1, apple_ts(2024, 1, 5, 9))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _both(self, window) -> tuple[int, int]:
+        with open_readonly(self.db) as conn:
+            rows, _ = load_messages(conn, ALICE, window, 1000)
+            return compute_stats(conn, ALICE, window).messages, len(rows)
+
+    def test_counts_agree_with_media_only_rows_in_open_window(self):
+        self._add_media_only_rows()
+        stats_count, transcript_count = self._both(OPEN_WINDOW)
+        self.assertEqual(transcript_count, len(MESSAGE_TEXTS))
+        self.assertEqual(stats_count, transcript_count)
+
+    def test_counts_agree_in_bounded_window(self):
+        self._add_media_only_rows()
+        window = parse_time_window("2024-01-02", "2024-01-03", now=NOW)
+        stats_count, transcript_count = self._both(window)
+        self.assertGreater(transcript_count, 0)
+        self.assertLess(transcript_count, len(MESSAGE_TEXTS))
+        self.assertEqual(stats_count, transcript_count)
+
+    def test_where_excludes_null_text_and_binds_chat_first(self):
+        where, params = message_where(ALICE, OPEN_WINDOW)
+        self.assertIn("m.ZTEXT IS NOT NULL", where)
+        self.assertEqual(params[0], SAMPLE_ALICE_ID)
 
 
 class TestConstants(unittest.TestCase):
@@ -390,13 +428,13 @@ class TestRunSummarize(QueueRootIsolationMixin, SummarizeCase):
         self.addCleanup(env.stop)
 
     def request(self, **overrides) -> SummarizeRequest:
-        values = {
-            "chat": SAMPLE_ALICE_NAME,
-            "window": parse_time_window("2024-01-01", None, now=NOW),
-            "db_path": self.db,
-        }
-        values.update(overrides)
-        return SummarizeRequest(**values)
+        base = SummarizeRequest(
+            chat=SAMPLE_ALICE_NAME,
+            window=parse_time_window("2024-01-01", None, now=NOW),
+            db_path=self.db,
+        )
+        built: SummarizeRequest = replace(base, **overrides)
+        return built
 
     def run_with_probes(self, *, available: bool, **overrides):
         with patch(OLLAMA_PATH, autospec=True, return_value=available) as probe:

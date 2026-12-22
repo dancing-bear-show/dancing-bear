@@ -28,7 +28,6 @@ from whatsapp.export import ExportRequest
 from whatsapp.pipeline import (
     ExportChatProcessor,
     ExportChatProducer,
-    ExportChatRequest,
     ListAttachmentsProcessor,
     ListAttachmentsProducer,
     ListAttachmentsRequest,
@@ -161,12 +160,12 @@ class TestPipelinePairsDirectly(CliCase):
         request = ExportRequest(
             chat="alice", window=window, fmt="json", db_path=self.db, out_dir=self.out
         )
-        first = ExportChatProcessor().process(ExportChatRequest(request))
+        first = ExportChatProcessor().process(request)
         self.assertTrue(first.ok())
         with capture_stdout() as out:
             ExportChatProducer().produce(first)
         self.assertEqual(json.loads(out.getvalue())["messages"], 3)
-        second = ExportChatProcessor().process(ExportChatRequest(request))
+        second = ExportChatProcessor().process(request)
         self.assertFalse(second.ok())
         self.assertEqual(second.diagnostics["code"], int(ExitCode.USAGE))
 

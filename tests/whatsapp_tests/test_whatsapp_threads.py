@@ -241,8 +241,8 @@ class TestLoadMessages(ThreadsDbCase):
 
     def test_sender_me_and_partner(self):
         rows, _ = self.load()
-        self.assertEqual(rows[0].sender, "Alice Example")  # from_me = 0
-        self.assertEqual(rows[1].sender, "me")  # from_me = 1
+        self.assertEqual(rows[0].sender, "Alice Example")
+        self.assertEqual(rows[1].sender, "me")
 
     def test_null_text_excluded(self):
         rows, _ = self.load()

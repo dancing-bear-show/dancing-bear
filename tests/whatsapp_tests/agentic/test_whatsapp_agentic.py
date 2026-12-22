@@ -5,11 +5,17 @@ from __future__ import annotations
 import re
 import shlex
 import unittest
+from typing import Any, cast
 from unittest.mock import patch
 
 from tests.agentic_builder_contract import AgenticBuilderContractMixin
 from tests.fixtures import capture_stderr
 from whatsapp import agentic
+
+
+def _clear_parser_cache() -> None:
+    """Reset the lru_cache-style memo on agentic._get_parser (not in its Callable type)."""
+    cast(Any, agentic._get_parser).cache_clear()
 
 
 class TestWhatsappAgenticContract(AgenticBuilderContractMixin, unittest.TestCase):
@@ -111,10 +117,12 @@ class TestCapsuleExamplesParse(unittest.TestCase):
     """Every advertised example must parse against the real parser (drift contract)."""
 
     def setUp(self) -> None:
-        agentic._get_parser.cache_clear()
-        self.addCleanup(agentic._get_parser.cache_clear)
-        self.parser = agentic._get_parser()
-        self.assertIsNotNone(self.parser, "whatsapp CLI parser failed to load")
+        _clear_parser_cache()
+        self.addCleanup(_clear_parser_cache)
+        parser = agentic._get_parser()
+        if parser is None:
+            self.fail("whatsapp CLI parser failed to load")
+        self.parser = parser
 
     def _assert_all_parse(self, text: str) -> set[str]:
         invocations = _whatsapp_invocations(text)
@@ -130,11 +138,11 @@ class TestCapsuleExamplesParse(unittest.TestCase):
 
     def test_capsule_examples_parse_and_cover_new_commands(self):
         commands = self._assert_all_parse(agentic.build_agentic_capsule())
-        self.assertTrue(set(NEW_COMMANDS) <= commands, commands)
+        self.assertLessEqual(set(NEW_COMMANDS), commands)
 
     def test_flow_map_examples_parse(self):
         commands = self._assert_all_parse(agentic._flow_map())
-        self.assertTrue(set(NEW_COMMANDS) <= commands, commands)
+        self.assertLessEqual(set(NEW_COMMANDS), commands)
 
     def test_a_wrong_example_would_be_caught(self):
         """Counterpart: the parser rejects an unknown flag, so the checks above have teeth."""

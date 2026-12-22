@@ -31,8 +31,6 @@ from worker.qwen import chat_summarize
 from worker.qwen import contract as qwen_contract
 from worker.qwen import deferral as qwen_deferral
 from worker.qwen import modellock as qwen_modellock
-from worker.qwen.chat_summarize import CHAT_SUMMARIZE_JOB_TYPE, handle_chat_summarize
-from worker.qwen.contract import INVALID_JOB_ID_OUTCOME, TRANSIENT_OUTCOME_PREFIX
 
 JOB_ID = "chat-summary-job"
 MESSAGE_TEXTS = ("hello from alice", "reply from me", "see you, bye")
@@ -75,7 +73,7 @@ class SummarizeHandlerCase(QwenHandlerCase):
     def summarize_job(self, payload: object = None, **overrides: object) -> dict[str, object]:
         record: dict[str, object] = {
             "id": JOB_ID,
-            "type": CHAT_SUMMARIZE_JOB_TYPE,
+            "type": chat_summarize.CHAT_SUMMARIZE_JOB_TYPE,
             "attempts": 0,
             "max_attempts": 3,
             "payload": self.payload() if payload is None else payload,
@@ -84,7 +82,7 @@ class SummarizeHandlerCase(QwenHandlerCase):
         return record
 
     def run_summarize(self, payload: object = None, **overrides: object) -> tuple[bool, object]:
-        ok, out = handle_chat_summarize(self.summarize_job(payload, **overrides))
+        ok, out = chat_summarize.handle_chat_summarize(self.summarize_job(payload, **overrides))
         self.assertIsInstance(ok, bool)
         return ok, out
 
@@ -116,10 +114,12 @@ class SummarizeHandlerCase(QwenHandlerCase):
 
 class TestWiring(unittest.TestCase):
     def test_job_type_constant(self):
-        self.assertEqual(CHAT_SUMMARIZE_JOB_TYPE, "chat_summarize")
+        self.assertEqual(chat_summarize.CHAT_SUMMARIZE_JOB_TYPE, "chat_summarize")
 
     def test_registry_maps_type_to_handler(self):
-        self.assertIs(REGISTRY[CHAT_SUMMARIZE_JOB_TYPE], handle_chat_summarize)
+        self.assertIs(
+            REGISTRY[chat_summarize.CHAT_SUMMARIZE_JOB_TYPE], chat_summarize.handle_chat_summarize
+        )
 
     def test_existing_handlers_still_registered(self):
         self.assertIn("qwen_patch", REGISTRY)
@@ -143,7 +143,7 @@ class TestJobTypeMatchesCli(QueueRootIsolationMixin, unittest.TestCase):
         job_id = enqueue_summary_job(payload)
         data = queue_ops.list_pending()[0][1]
         self.assertEqual(data["id"], job_id)
-        self.assertEqual(data["type"], CHAT_SUMMARIZE_JOB_TYPE)
+        self.assertEqual(data["type"], chat_summarize.CHAT_SUMMARIZE_JOB_TYPE)
         self.assertIn(data["type"], REGISTRY)
 
 
@@ -183,7 +183,7 @@ class TestSuccess(SummarizeHandlerCase):
         url, body, timeout = requests[0]
         self.assertTrue(url.endswith("/api/generate"))
         self.assertIsNotNone(body)
-        assert body is not None
+        body = body or {}
         self.assertEqual(body["model"], MODEL)
         self.assertIs(body["stream"], False)
         for text in MESSAGE_TEXTS:
@@ -234,7 +234,7 @@ class TestLockAndDeferral(SummarizeHandlerCase):
         self.assertFalse(ok)
         self.assertEqual((acquired.call_count, released.call_count), (1, 1))
         self.assertFalse(self.lock_path.exists())
-        self.assertTrue(str(out).startswith(TRANSIENT_OUTCOME_PREFIX))
+        self.assertTrue(str(out).startswith(qwen_contract.TRANSIENT_OUTCOME_PREFIX))
 
     def test_lock_released_when_ollama_rejects_request(self):
         acquired, released = self.spy_lock()
@@ -343,7 +343,7 @@ class TestLockAndDeferral(SummarizeHandlerCase):
         self.generate_error = http_error(503)
         ok, out = self.run_summarize()
         self.assertFalse(ok)
-        self.assertTrue(str(out).startswith(TRANSIENT_OUTCOME_PREFIX))
+        self.assertTrue(str(out).startswith(qwen_contract.TRANSIENT_OUTCOME_PREFIX))
         self.assertEqual(self.deferral_count(), 1)
 
     def _run_with_response(self, response: dict[str, object]) -> tuple[bool, object]:
@@ -368,14 +368,14 @@ class TestFailureOutcomes(SummarizeHandlerCase):
         self.generate_raw = b"<html>proxy error</html>"
         ok, out = self.run_summarize()
         self.assertFalse(ok)
-        self.assertEqual(out, f"{TRANSIENT_OUTCOME_PREFIX}: malformed response body")
+        self.assertEqual(out, f"{qwen_contract.TRANSIENT_OUTCOME_PREFIX}: malformed response body")
         self.assertEqual(self.summary_files(), [])
 
     def test_connection_failure_is_transient(self):
         self.generate_error = ConnectionError("refused")
         ok, out = self.run_summarize()
         self.assertFalse(ok)
-        self.assertTrue(str(out).startswith(f"{TRANSIENT_OUTCOME_PREFIX}: "))
+        self.assertTrue(str(out).startswith(f"{qwen_contract.TRANSIENT_OUTCOME_PREFIX}: "))
 
     def test_model_not_found_is_terminal(self):
         self.generate_error = http_error(404)
@@ -400,7 +400,10 @@ class TestFailureOutcomes(SummarizeHandlerCase):
             with self.subTest(payload=bad):
                 record = self.summarize_job()
                 record["payload"] = bad
-                self.assertEqual(handle_chat_summarize(record), (False, "terminal-invalid-payload"))
+                self.assertEqual(
+                    chat_summarize.handle_chat_summarize(record),
+                    (False, "terminal-invalid-payload"),
+                )
         self.assertNoCall()
 
     def test_ill_typed_payload_is_invalid_payload(self):
@@ -432,14 +435,19 @@ class TestFailureOutcomes(SummarizeHandlerCase):
     def test_unsafe_job_ids_are_refused_before_any_work(self):
         for bad in ("../escape", "a/b", "", ".hidden", "x" * 200):
             with self.subTest(job_id=bad):
-                self.assertEqual(self.run_summarize(id=bad), (False, INVALID_JOB_ID_OUTCOME))
+                self.assertEqual(
+                    self.run_summarize(id=bad), (False, qwen_contract.INVALID_JOB_ID_OUTCOME)
+                )
         self.assertNoCall()
         self.assertFalse(os.path.exists(os.path.join(self.tmpdir, "escape.md")))
 
     def test_missing_job_id_is_refused(self):
         record = self.summarize_job()
         del record["id"]
-        self.assertEqual(handle_chat_summarize(record), (False, INVALID_JOB_ID_OUTCOME))
+        self.assertEqual(
+            chat_summarize.handle_chat_summarize(record),
+            (False, qwen_contract.INVALID_JOB_ID_OUTCOME),
+        )
 
     def test_missing_database_is_content_free_terminal(self):
         absent = os.path.join(self.tmpdir, "no-such-dir", "ChatStorage.sqlite")

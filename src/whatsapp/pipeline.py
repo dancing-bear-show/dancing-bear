@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from dataclasses import dataclass
 from typing import Any
 
@@ -10,10 +9,12 @@ from core.cli_output import OutputFormat, OutputWriter, emit_one, emit_rows
 from core.pipeline import BaseProducer, RequestConsumer, SafeProcessor
 
 from .attachments import (
+    ALL_REFUSED_NOTE,
     ATTACHMENT_HEADERS,
     EXTRACT_HEADERS,
     AttachmentsOutcome,
     AttachmentsRequest,
+    all_media_refused,
     run_attachments,
 )
 from .export import ExportRequest, ExportResult, run_export
@@ -85,7 +86,7 @@ def _format_name(fmt: OutputFormat | str) -> str:
     return fmt.value if isinstance(fmt, OutputFormat) else fmt
 
 
-@dataclass
+@dataclass(frozen=True)
 class ListThreadsRequest:
     """Parameters for listing chats."""
 
@@ -94,7 +95,7 @@ class ListThreadsRequest:
     output_format: OutputFormat | str = OutputFormat.JSON
 
 
-@dataclass
+@dataclass(frozen=True)
 class ListThreadsResult:
     """Chat rows and output preference."""
 
@@ -113,9 +114,6 @@ class ListThreadsProcessor(SafeProcessor[ListThreadsRequest, ListThreadsResult])
 class ListThreadsProducer(BaseProducer):
     """Emit chat rows."""
 
-    def __init__(self, writer: OutputWriter | None = None) -> None:
-        super().__init__(writer)
-
     def _produce_success(
         self, payload: ListThreadsResult, diagnostics: dict[str, Any] | None
     ) -> None:
@@ -128,36 +126,25 @@ class ListThreadsProducer(BaseProducer):
         )
 
 
-@dataclass
-class ExportChatRequest:
-    """Wraps an export request."""
-
-    request: ExportRequest
-
-
-class ExportChatProcessor(SafeProcessor[ExportChatRequest, ExportResult]):
+class ExportChatProcessor(SafeProcessor[ExportRequest, ExportResult]):
     """Export one chat with automatic error handling."""
 
-    def _process_safe(self, payload: ExportChatRequest) -> ExportResult:
-        return run_export(payload.request)
+    def _process_safe(self, payload: ExportRequest) -> ExportResult:
+        return run_export(payload)
 
 
 class ExportChatProducer(BaseProducer):
     """Emit the export result as JSON."""
 
-    def __init__(self, writer: OutputWriter | None = None) -> None:
-        super().__init__(writer)
-
     def _produce_success(self, payload: ExportResult, diagnostics: dict[str, Any] | None) -> None:
         if payload.truncated:
-            print(
-                f"Warning: export truncated at {payload.messages} messages; raise --limit",
-                file=sys.stderr,
+            self._writer.print_warning(
+                f"export truncated at {payload.messages} messages; raise --limit"
             )
         emit_one(payload, "json")
 
 
-@dataclass
+@dataclass(frozen=True)
 class ListAttachmentsRequest:
     """Wraps an attachments request."""
 
@@ -165,7 +152,7 @@ class ListAttachmentsRequest:
     output_format: OutputFormat | str = OutputFormat.JSON
 
 
-@dataclass
+@dataclass(frozen=True)
 class ListAttachmentsResult:
     """Attachment outcome and output preference."""
 
@@ -184,14 +171,13 @@ class ListAttachmentsProcessor(SafeProcessor[ListAttachmentsRequest, ListAttachm
 class ListAttachmentsProducer(BaseProducer):
     """Emit attachment rows, then extraction rows when planned or applied."""
 
-    def __init__(self, writer: OutputWriter | None = None) -> None:
-        super().__init__(writer)
-
     def _produce_success(
         self, payload: ListAttachmentsResult, diagnostics: dict[str, Any] | None
     ) -> None:
         fmt = _format_name(payload.output_format)
         outcome = payload.outcome
+        if all_media_refused(outcome.rows):
+            self._writer.print(ALL_REFUSED_NOTE, file=self._writer.config.error_stream)
         emit_rows(
             list(outcome.rows),
             fmt,
@@ -209,7 +195,7 @@ class ListAttachmentsProducer(BaseProducer):
             )
 
 
-@dataclass
+@dataclass(frozen=True)
 class SummarizeChatRequest:
     """Wraps a summarize request."""
 
@@ -217,7 +203,7 @@ class SummarizeChatRequest:
     output_format: OutputFormat | str = OutputFormat.JSON
 
 
-@dataclass
+@dataclass(frozen=True)
 class SummarizeChatResult:
     """Summarize outcome and output preference."""
 
@@ -235,9 +221,6 @@ class SummarizeChatProcessor(SafeProcessor[SummarizeChatRequest, SummarizeChatRe
 
 class SummarizeChatProducer(BaseProducer):
     """Emit the summarize outcome."""
-
-    def __init__(self, writer: OutputWriter | None = None) -> None:
-        super().__init__(writer)
 
     def _produce_success(
         self, payload: SummarizeChatResult, diagnostics: dict[str, Any] | None

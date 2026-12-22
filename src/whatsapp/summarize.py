@@ -16,7 +16,7 @@ import sqlite3
 import sys
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -25,20 +25,14 @@ from core.date_utils import parse_iso_utc, parse_iso_utc_strict
 from core.fileutil import atomic_write_text
 from core.paths import output_dir
 from core.text_utils import truncate_text
+from whatsapp.common import SENDER_ME, SENDER_THEM, utc_iso
 from whatsapp.search import (
     APPLE_EPOCH_OFFSET,
     apple_from_datetime,
     open_readonly,
     resolve_db_path,
 )
-from whatsapp.threads import (
-    SENDER_ME,
-    SENDER_THEM,
-    ChatRef,
-    load_messages,
-    resolve_chat,
-    utc_iso,
-)
+from whatsapp.threads import ChatRef, load_messages, message_where, resolve_chat
 from whatsapp.timewindow import TimeWindow
 
 DEFAULT_MAX_MESSAGES: int = 2000
@@ -181,19 +175,13 @@ class SummarizeOutcome:
 
     mode: str  # "queued" | "stats-only" | "planned"
     reason: str  # "" | "no-llm" | "ollama-unavailable" | "dry-run"
-    job_id: str
-    result_path: str
+    job_id: str = field(default="", kw_only=True)
+    result_path: str = field(default="", kw_only=True)
     stats: ChatStats
-    job_payload: dict[str, object] | None
+    job_payload: dict[str, object] | None = field(default=None, kw_only=True)
 
 
 _DAY_SQL = "strftime('%Y-%m-%d', m.ZMESSAGEDATE + ?, 'unixepoch')"
-
-
-def _base_where(chat: ChatRef, window: TimeWindow) -> tuple[str, list[Any]]:
-    conds, params = window.sql_conditions("m.ZMESSAGEDATE")
-    where = " AND ".join(["m.ZCHATSESSION = ?", "m.ZTEXT IS NOT NULL", *conds])
-    return where, [chat.chat_id, *params]
 
 
 def _participants(chat: ChatRef, sent_by_me: int, received: int) -> tuple[ParticipantCount, ...]:
@@ -226,7 +214,7 @@ def _activity_by_day(
 
 def compute_stats(conn: sqlite3.Connection, chat: ChatRef, window: TimeWindow) -> ChatStats:
     """SQL-aggregate stats for ``chat`` inside ``window`` (bounded; UTC timestamps)."""
-    where, params = _base_where(chat, window)
+    where, params = message_where(chat, window)
     # Safe: where is built from constants and ? placeholders only
     total, mine, first, last = conn.execute(
         "SELECT COUNT(*), COALESCE(SUM(CASE WHEN m.ZISFROMME = 1 THEN 1 ELSE 0 END), 0), "  # nosec B608
@@ -348,18 +336,6 @@ def _default_model() -> str:
     return DEFAULT_MODEL_TAG
 
 
-def _outcome(
-    mode: str,
-    reason: str,
-    stats: ChatStats,
-    *,
-    job_id: str = "",
-    result_path: str = "",
-    job_payload: dict[str, object] | None = None,
-) -> SummarizeOutcome:
-    return SummarizeOutcome(mode, reason, job_id, result_path, stats, job_payload)
-
-
 def _note_unavailable(model: str) -> None:
     from worker.qwen.ollama import ollama_host
 
@@ -377,10 +353,10 @@ def _enqueue_outcome(payload: ChatSummarizePayload, stats: ChatStats) -> Summari
         "for the summary path; the job stays pending until a worker runs",
         file=sys.stderr,
     )
-    return _outcome(
-        "queued",
-        "",
-        stats,
+    return SummarizeOutcome(
+        mode="queued",
+        reason="",
+        stats=stats,
         job_id=job_id,
         result_path=result_path,
         job_payload=payload.to_payload(),
@@ -398,7 +374,7 @@ def run_summarize(request: SummarizeRequest) -> SummarizeOutcome:
         chat = resolve_chat(conn, request.chat)
         stats = compute_stats(conn, chat, request.window)
     if request.no_llm:
-        return _outcome("stats-only", "no-llm", stats)
+        return SummarizeOutcome(mode="stats-only", reason="no-llm", stats=stats)
     model = request.model or _default_model()
     payload = ChatSummarizePayload(
         db_path=os.path.abspath(db_path),
@@ -409,8 +385,10 @@ def run_summarize(request: SummarizeRequest) -> SummarizeOutcome:
         max_messages=request.max_messages,
     )
     if request.dry_run:
-        return _outcome("planned", "dry-run", stats, job_payload=payload.to_payload())
+        return SummarizeOutcome(
+            mode="planned", reason="dry-run", stats=stats, job_payload=payload.to_payload()
+        )
     if not ollama_is_up(model):
         _note_unavailable(model)
-        return _outcome("stats-only", "ollama-unavailable", stats)
+        return SummarizeOutcome(mode="stats-only", reason="ollama-unavailable", stats=stats)
     return _enqueue_outcome(payload, stats)

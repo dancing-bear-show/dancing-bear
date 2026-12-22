@@ -11,14 +11,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.cli_errors import NotFoundError, UsageError
-from whatsapp.search import datetime_from_apple, open_readonly, resolve_db_path
-from whatsapp.timewindow import ISO_FMT, TimeWindow
+from whatsapp.common import SENDER_ME, SENDER_THEM, utc_iso
+from whatsapp.search import open_readonly, resolve_db_path
+from whatsapp.timewindow import TimeWindow
 
 THREAD_HEADERS: list[str] = ["chat_id", "name", "messages", "last_activity"]
 
 _MAX_CANDIDATES = 10
-SENDER_ME = "me"
-SENDER_THEM = "them"
 
 
 @dataclass(frozen=True)
@@ -47,13 +46,6 @@ class TranscriptRow:
     ts: str
     sender: str
     text: str
-
-
-def utc_iso(apple_ts: float | None) -> str:
-    """UTC ISO string for an Apple-epoch value; empty when the value is missing."""
-    if apple_ts is None:
-        return ""
-    return datetime_from_apple(float(apple_ts)).strftime(ISO_FMT)
 
 
 def list_threads(db_path: str | None = None, *, limit: int = 50) -> list[ThreadRow]:
@@ -149,6 +141,18 @@ def _transcript_row(row: tuple[Any, ...], chat: ChatRef) -> TranscriptRow:
     )
 
 
+def message_where(chat: ChatRef, window: TimeWindow) -> tuple[str, list[Any]]:
+    """WHERE clause (alias ``m``) and params selecting a chat's text messages in ``window``.
+
+    Shared by the transcript loader and the stats query so both describe the same rows.
+    Media-only rows (``ZTEXT`` NULL) are excluded. The clause is built from constants
+    and ``?`` placeholders only.
+    """
+    conds, params = window.sql_conditions("m.ZMESSAGEDATE")
+    where = " AND ".join(["m.ZCHATSESSION = ?", "m.ZTEXT IS NOT NULL", *conds])
+    return where, [chat.chat_id, *params]
+
+
 def load_messages(
     conn: sqlite3.Connection,
     chat: ChatRef,
@@ -164,15 +168,14 @@ def load_messages(
     """
     if limit < 1:
         raise UsageError("limit must be >= 1")
-    conds, params = window.sql_conditions("m.ZMESSAGEDATE")
-    where = " AND ".join(["m.ZCHATSESSION = ?", "m.ZTEXT IS NOT NULL", *conds])
+    where, params = message_where(chat, window)
     direction = "DESC" if newest else "ASC"
     # Safe: where/direction are built from constants and ? placeholders only
     sql = (
         "SELECT m.Z_PK, m.ZMESSAGEDATE, m.ZISFROMME, m.ZTEXT FROM ZWAMESSAGE m "  # nosec B608
         f"WHERE {where} ORDER BY m.ZMESSAGEDATE {direction}, m.Z_PK {direction} LIMIT ?"
     )
-    fetched = conn.execute(sql, [chat.chat_id, *params, int(limit) + 1]).fetchall()
+    fetched = conn.execute(sql, [*params, int(limit) + 1]).fetchall()
     truncated = len(fetched) > limit
     kept = fetched[:limit]
     if newest:

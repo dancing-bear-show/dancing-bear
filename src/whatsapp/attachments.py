@@ -15,7 +15,6 @@ from __future__ import annotations
 import contextlib
 import os
 import sqlite3
-import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,8 +22,9 @@ from typing import Any
 
 from core.cli_errors import UsageError
 from core.fileutil import safe_basename, write_once
+from whatsapp.common import SENDER_ME, SENDER_THEM, utc_iso
 from whatsapp.search import open_readonly, resolve_db_path
-from whatsapp.threads import SENDER_ME, SENDER_THEM, ChatRef, resolve_chat, utc_iso
+from whatsapp.threads import ChatRef, resolve_chat
 from whatsapp.timewindow import TimeWindow
 
 MEDIA_TABLE: str = "ZWAMEDIAITEM"  # ASSUMPTION, unverified
@@ -35,6 +35,12 @@ MEDIA_SIZE_COL: str = "ZFILESIZE"  # ASSUMPTION, optional
 ATTACHMENT_HEADERS: list[str] = ["message_id", "ts", "sender", "local_path", "status", "size"]
 EXTRACT_HEADERS: list[str] = ["message_id", "source", "dest", "status"]
 DEFAULT_ATTACHMENT_LIMIT: int = 500
+
+STATUS_PRESENT = "present"
+STATUS_MISSING = "missing"
+STATUS_OUTSIDE_ROOT = "outside-root"
+STATUS_ABSOLUTE_PATH = "absolute-path"
+STATUS_NO_PATH = "no-path"
 
 
 @dataclass(frozen=True)
@@ -93,10 +99,11 @@ class AttachmentsOutcome:
 
 
 _SKIP_STATUS = {
-    "missing": "skipped-missing",
-    "outside-root": "skipped-outside-root",
-    "absolute-path": "skipped-absolute-path",
+    STATUS_MISSING: "skipped-missing",
+    STATUS_OUTSIDE_ROOT: "skipped-outside-root",
+    STATUS_ABSOLUTE_PATH: "skipped-absolute-path",
 }
+_REFUSED_STATUSES = frozenset({STATUS_ABSOLUTE_PATH, STATUS_OUTSIDE_ROOT})
 
 
 def detect_media_schema(conn: sqlite3.Connection) -> MediaSchema:
@@ -120,16 +127,16 @@ def resolve_media_path(media_root: Path, local_path: str) -> tuple[Path | None, 
     'outside-root'; a missing file is 'missing'.
     """
     if os.path.isabs(local_path):
-        return None, "absolute-path"
+        return None, STATUS_ABSOLUTE_PATH
     if "\x00" in local_path:
-        return None, "outside-root"
+        return None, STATUS_OUTSIDE_ROOT
     root = media_root.resolve()
     candidate = (media_root / local_path).resolve()
     if not candidate.is_relative_to(root):
-        return None, "outside-root"
+        return None, STATUS_OUTSIDE_ROOT
     if not candidate.is_file():
-        return None, "missing"
-    return candidate, "present"
+        return None, STATUS_MISSING
+    return candidate, STATUS_PRESENT
 
 
 def _nearest_existing(path: Path) -> Path:
@@ -170,7 +177,7 @@ def resolve_extract_dir(extract_to: str, media_root: Path) -> Path:
 
 def _plan_row(row: AttachmentRow, media_root: Path, dest_dir: Path) -> ExtractRow | None:
     """The plan entry for one listed row; None when there is nothing to copy."""
-    if row.status == "no-path":
+    if row.status == STATUS_NO_PATH:
         return None
     if row.status in _SKIP_STATUS:
         return ExtractRow(row.message_id, row.local_path, "", _SKIP_STATUS[row.status])
@@ -243,7 +250,7 @@ def _query_rows(
 def _attachment_row(raw: tuple[Any, ...], chat: ChatRef, media_root: Path) -> AttachmentRow:
     pk, date, from_me, local_path, size = raw
     path_text = str(local_path or "")
-    status = "no-path" if not path_text else resolve_media_path(media_root, path_text)[1]
+    status = STATUS_NO_PATH if not path_text else resolve_media_path(media_root, path_text)[1]
     return AttachmentRow(
         message_id=int(pk),
         ts=utc_iso(date),
@@ -254,14 +261,15 @@ def _attachment_row(raw: tuple[Any, ...], chat: ChatRef, media_root: Path) -> At
     )
 
 
-def _note_if_all_refused(rows: Sequence[AttachmentRow]) -> None:
-    refused = {"absolute-path", "outside-root"}
-    if rows and all(row.status in refused for row in rows):
-        print(
-            "note: every media path is absolute or outside the media root; "
-            "the relative-path assumption may be wrong (see README)",
-            file=sys.stderr,
-        )
+ALL_REFUSED_NOTE = (
+    "note: every media path is absolute or outside the media root; "
+    "the relative-path assumption may be wrong (see README)"
+)
+
+
+def all_media_refused(rows: Sequence[AttachmentRow]) -> bool:
+    """True when there are rows and every one is an absolute or out-of-root path."""
+    return bool(rows) and all(row.status in _REFUSED_STATUSES for row in rows)
 
 
 def _media_root_for(request: AttachmentsRequest, db_path: str) -> Path:
@@ -279,7 +287,6 @@ def run_attachments(request: AttachmentsRequest) -> AttachmentsOutcome:
         schema = detect_media_schema(conn)
         raw_rows = _query_rows(conn, chat, request.window, schema, request.limit)
     rows = tuple(_attachment_row(raw, chat, media_root) for raw in raw_rows)
-    _note_if_all_refused(rows)
     if request.extract_to is None:
         return AttachmentsOutcome(rows=rows, extraction=None, applied=False)
     dest_dir = resolve_extract_dir(request.extract_to, media_root)

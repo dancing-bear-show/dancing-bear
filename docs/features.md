@@ -225,8 +225,9 @@ maintains. No API, no account linking, no network. macOS only.
 
 `--contains` repeats; combine terms with `--any` (default) or `--all`, and
 narrow direction with `--from-me` / `--from-them`. `export`, `attachments` and
-`summarize` are plan-first (`--dry-run`, `--apply`); `summarize` falls back to
-stats when Ollama is down.
+`summarize` write only locally: `export` has `--dry-run`/`--overwrite`,
+`attachments` plans by default and copies only with `--extract-to DIR --apply`,
+`summarize` has `--dry-run`/`--no-llm` and falls back to stats when Ollama is down.
 
 ---
 

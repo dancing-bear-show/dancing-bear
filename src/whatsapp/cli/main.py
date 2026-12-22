@@ -2,17 +2,20 @@
 
 Read-only helpers to search, list, export, extract attachments from and
 summarize chats in the local macOS WhatsApp database (ChatStorage.sqlite).
-All operations are offline; writes need explicit flags or are plan-only.
+All operations are offline. ``attachments`` copies only with ``--extract-to`` plus
+``--apply``; ``export`` writes one local create-only file and ``summarize`` enqueues
+one local job unless ``--dry-run`` is given.
 """
 
 from __future__ import annotations
 
+import argparse
 import sys
 from functools import lru_cache
 from typing import Any
 
 from core.assistant import BaseAssistant
-from core.cli_errors import CLIError, ExitCode
+from core.cli_errors import CLIError, ExitCode, UsageError
 from core.cli_framework import CLIApp
 from core.cli_output import OutputFormat
 from core.pipeline import ResultEnvelope
@@ -23,7 +26,6 @@ from ..meta import META
 from ..pipeline import (
     ExportChatProcessor,
     ExportChatProducer,
-    ExportChatRequest,
     ListAttachmentsProcessor,
     ListAttachmentsProducer,
     ListAttachmentsRequest,
@@ -137,7 +139,7 @@ def cmd_search(args) -> int:
 _TABLE_FORMATS = ["json", "table", "csv", "yaml"]
 
 
-def _window_from_args(args, *, require_since: bool) -> TimeWindow:
+def _window_from_args(args: argparse.Namespace, *, require_since: bool) -> TimeWindow:
     """Parse --since/--until into a UTC window; echo the resolved bounds on stderr."""
     window = parse_time_window(
         getattr(args, "since", None),
@@ -148,8 +150,15 @@ def _window_from_args(args, *, require_since: bool) -> TimeWindow:
     return window
 
 
-def _positive(args, name: str, default: int) -> int:
-    return max(1, int(getattr(args, name, default) or default))
+def _positive_int(raw: str) -> int:
+    """argparse ``type=``: an integer >= 1, else a usage error (exit 2)."""
+    try:
+        value = int(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not an integer: {raw!r}") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be >= 1")
+    return value
 
 
 def _run_pipeline(processor: Any, producer: Any, request: Any) -> ResultEnvelope:
@@ -167,13 +176,13 @@ def _run_pipeline(processor: Any, producer: Any, request: Any) -> ResultEnvelope
 
 @app.command("threads", help="List chats with message counts and last activity (UTC)")
 @app.argument("--db", help="Path to ChatStorage.sqlite (defaults to macOS group container)")
-@app.argument("--limit", type=int, default=50, help="Max chats (default 50)")
+@app.argument("--limit", type=_positive_int, default=50, help="Max chats (default 50)")
 @app.argument("--format", choices=_TABLE_FORMATS, default="json", help="Output format")
-def cmd_threads(args) -> int:
+def cmd_threads(args: argparse.Namespace) -> int:
     """List chats."""
     request = ListThreadsRequest(
         db_path=getattr(args, "db", None),
-        limit=_positive(args, "limit", 50),
+        limit=getattr(args, "limit", 50),
         output_format=args.format,
     )
     _run_pipeline(ListThreadsProcessor(), ListThreadsProducer(), request)
@@ -188,11 +197,14 @@ def cmd_threads(args) -> int:
 @app.argument("--format", choices=list(EXPORT_FORMATS), default="md", help="Export file format")
 @app.argument("--out-dir", dest="out_dir", help="Output base dir (default: data home)")
 @app.argument(
-    "--limit", type=int, default=DEFAULT_EXPORT_LIMIT, help="Max messages (default 100000)"
+    "--limit",
+    type=_positive_int,
+    default=DEFAULT_EXPORT_LIMIT,
+    help="Max messages (default 100000)",
 )
 @app.argument("--overwrite", action="store_true", help="Replace an existing export file")
 @app.argument("--dry-run", dest="dry_run", action="store_true", help="Plan only; write nothing")
-def cmd_export(args) -> int:
+def cmd_export(args: argparse.Namespace) -> int:
     """Export a chat."""
     request = ExportRequest(
         chat=args.chat,
@@ -200,11 +212,11 @@ def cmd_export(args) -> int:
         fmt=args.format,
         db_path=getattr(args, "db", None),
         out_dir=getattr(args, "out_dir", None),
-        limit=_positive(args, "limit", DEFAULT_EXPORT_LIMIT),
+        limit=getattr(args, "limit", DEFAULT_EXPORT_LIMIT),
         overwrite=bool(getattr(args, "overwrite", False)),
         dry_run=bool(getattr(args, "dry_run", False)),
     )
-    _run_pipeline(ExportChatProcessor(), ExportChatProducer(), ExportChatRequest(request))
+    _run_pipeline(ExportChatProcessor(), ExportChatProducer(), request)
     return 0
 
 
@@ -218,10 +230,14 @@ def cmd_export(args) -> int:
     "--extract-to", dest="extract_to", help="Plan copying media into DIR (outside media root)"
 )
 @app.argument("--apply", action="store_true", help="Perform the copy planned by --extract-to")
-@app.argument("--limit", type=int, default=DEFAULT_ATTACHMENT_LIMIT, help="Max rows (default 500)")
+@app.argument(
+    "--limit", type=_positive_int, default=DEFAULT_ATTACHMENT_LIMIT, help="Max rows (default 500)"
+)
 @app.argument("--format", choices=_TABLE_FORMATS, default="json", help="Output format")
-def cmd_attachments(args) -> int:
+def cmd_attachments(args: argparse.Namespace) -> int:
     """List attachments and optionally copy them."""
+    if getattr(args, "apply", False) and not getattr(args, "extract_to", None):
+        raise UsageError("--apply requires --extract-to")
     request = AttachmentsRequest(
         chat=args.chat,
         window=_window_from_args(args, require_since=True),
@@ -229,7 +245,7 @@ def cmd_attachments(args) -> int:
         media_root=getattr(args, "media_root", None),
         extract_to=getattr(args, "extract_to", None),
         apply=bool(getattr(args, "apply", False)),
-        limit=_positive(args, "limit", DEFAULT_ATTACHMENT_LIMIT),
+        limit=getattr(args, "limit", DEFAULT_ATTACHMENT_LIMIT),
     )
     envelope = _run_pipeline(
         ListAttachmentsProcessor(),
@@ -251,12 +267,12 @@ def cmd_attachments(args) -> int:
 @app.argument(
     "--max-messages",
     dest="max_messages",
-    type=int,
+    type=_positive_int,
     default=DEFAULT_MAX_MESSAGES,
     help="Max messages in the prompt (default 2000)",
 )
 @app.argument("--format", choices=["json", "yaml"], default="json", help="Output format")
-def cmd_summarize(args) -> int:
+def cmd_summarize(args: argparse.Namespace) -> int:
     """Summarize a chat."""
     request = SummarizeRequest(
         chat=args.chat,
@@ -265,7 +281,7 @@ def cmd_summarize(args) -> int:
         model=getattr(args, "model", None),
         no_llm=bool(getattr(args, "no_llm", False)),
         dry_run=bool(getattr(args, "dry_run", False)),
-        max_messages=_positive(args, "max_messages", DEFAULT_MAX_MESSAGES),
+        max_messages=getattr(args, "max_messages", DEFAULT_MAX_MESSAGES),
     )
     _run_pipeline(
         SummarizeChatProcessor(),

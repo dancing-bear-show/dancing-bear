@@ -125,7 +125,7 @@ class TestOpenReadonly(TempDirMixin, unittest.TestCase):
         missing = os.path.join(self.tmpdir, "absent.sqlite")
         with self.assertRaises(sqlite3.OperationalError):
             with search.open_readonly(missing):
-                pass
+                self.fail("opened a missing database")
         self.assertFalse(os.path.exists(missing))
 
     def test_search_messages_closes_its_connection(self):

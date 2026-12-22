@@ -11,13 +11,14 @@ import os
 import sqlite3
 import stat
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
 from core.cli_errors import ExitCode, NotFoundError, UsageError
 from core.fileutil import file_sha256
-from tests.fixtures import TempDirMixin, capture_stderr
+from tests.fixtures import TempDirMixin, capture_stderr, capture_stdout
 from tests.whatsapp_tests.fixtures import (
     SAMPLE_ALICE_NAME,
     apple_ts,
@@ -31,6 +32,7 @@ from tests.whatsapp_tests.fixtures import (
 )
 from whatsapp import attachments
 from whatsapp.attachments import (
+    ALL_REFUSED_NOTE,
     ATTACHMENT_HEADERS,
     DEFAULT_ATTACHMENT_LIMIT,
     EXTRACT_HEADERS,
@@ -43,12 +45,18 @@ from whatsapp.attachments import (
     AttachmentsRequest,
     ExtractRow,
     MediaSchema,
+    all_media_refused,
     detect_media_schema,
     extract_attachments,
     plan_extraction,
     resolve_extract_dir,
     resolve_media_path,
     run_attachments,
+)
+from whatsapp.pipeline import (
+    ListAttachmentsProcessor,
+    ListAttachmentsProducer,
+    ListAttachmentsRequest,
 )
 from whatsapp.search import open_readonly
 from whatsapp.timewindow import parse_time_window
@@ -116,9 +124,9 @@ class AttachmentsCase(TempDirMixin, unittest.TestCase):
             conn.close()
 
     def request(self, **overrides) -> AttachmentsRequest:
-        values = {"chat": SAMPLE_ALICE_NAME, "window": OPEN_WINDOW, "db_path": self.db}
-        values.update(overrides)
-        return AttachmentsRequest(**values)
+        base = AttachmentsRequest(chat=SAMPLE_ALICE_NAME, window=OPEN_WINDOW, db_path=self.db)
+        built: AttachmentsRequest = replace(base, **overrides)
+        return built
 
     def listing(self, **overrides) -> dict[int, AttachmentRow]:
         outcome = run_attachments(self.request(**overrides))
@@ -210,6 +218,17 @@ class TestResolveMediaPath(TempDirMixin, unittest.TestCase):
         os.symlink(self.tmpdir, self.root / "escape")
         path, status = resolve_media_path(self.root, "escape/outside.bin")
         self.assertEqual(status, "outside-root")
+        self.assertIsNone(path)
+
+    def test_nul_byte_is_outside_root_without_touching_the_filesystem(self):
+        path, status = resolve_media_path(self.root, "sub/fi\x00le.bin")
+        self.assertEqual(status, "outside-root")
+        self.assertIsNone(path)
+
+    def test_path_without_nul_byte_is_not_rejected_as_outside_root(self):
+        """Counterpart: the same name minus the NUL byte resolves normally (missing here)."""
+        path, status = resolve_media_path(self.root, "sub/file2.bin")
+        self.assertEqual(status, "missing")
         self.assertIsNone(path)
 
     def test_absolute_path_is_classified_before_any_file_access(self):
@@ -344,18 +363,60 @@ class TestEveryRowRefusedNote(AttachmentsCase):
             conn.close()
         return db
 
+    def _produce(self, request: AttachmentsRequest) -> tuple[str, str]:
+        envelope = ListAttachmentsProcessor().process(ListAttachmentsRequest(request))
+        self.assertTrue(envelope.ok())
+        with capture_stdout() as out, capture_stderr() as err:
+            ListAttachmentsProducer().produce(envelope)
+        return out.getvalue(), err.getvalue()
+
     def test_note_on_stderr_when_every_row_is_absolute_or_outside(self):
         db = self._only_refused_rows_db()
-        with capture_stderr() as err:
-            outcome = run_attachments(self.request(db_path=db))
+        outcome = run_attachments(self.request(db_path=db))
         self.assertEqual({r.status for r in outcome.rows}, {"absolute-path", "outside-root"})
-        self.assertNotEqual(err.getvalue().strip(), "")
-        self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
+        out, err = self._produce(self.request(db_path=db))
+        self.assertEqual(err.strip(), ALL_REFUSED_NOTE)
+        self.assertNotIn(ALL_REFUSED_NOTE, out)
+
+    def test_run_attachments_itself_prints_nothing(self):
+        db = self._only_refused_rows_db()
+        with capture_stdout() as out, capture_stderr() as err:
+            run_attachments(self.request(db_path=db))
+        self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
 
     def test_no_note_when_some_row_resolves(self):
-        with capture_stderr() as err:
-            run_attachments(self.request())
-        self.assertEqual(err.getvalue().strip(), "")
+        outcome = run_attachments(self.request())
+        self.assertNotEqual({r.status for r in outcome.rows}, set())
+        self.assertFalse(all_media_refused(outcome.rows))
+        _, err = self._produce(self.request())
+        self.assertEqual(err, "")
+
+
+class TestAllMediaRefused(unittest.TestCase):
+    @staticmethod
+    def _row(status: str) -> AttachmentRow:
+        return AttachmentRow(
+            message_id=1,
+            ts="2024-01-01T00:00:00Z",
+            sender="me",
+            local_path="x",
+            status=status,
+            size=None,
+        )
+
+    def test_empty_is_false(self):
+        self.assertIs(all_media_refused([]), False)
+
+    def test_mixed_is_false(self):
+        rows = [self._row("absolute-path"), self._row("present")]
+        self.assertIs(all_media_refused(rows), False)
+
+    def test_all_absolute_or_outside_is_true(self):
+        rows = [self._row("absolute-path"), self._row("outside-root")]
+        self.assertIs(all_media_refused(rows), True)
+
+    def test_missing_only_is_false(self):
+        self.assertIs(all_media_refused([self._row("missing")]), False)
 
 
 class TestResolveExtractDir(TempDirMixin, unittest.TestCase):

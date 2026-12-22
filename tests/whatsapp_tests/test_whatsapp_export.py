@@ -12,6 +12,7 @@ import json
 import os
 import stat
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -105,10 +106,10 @@ class TestRenderers(unittest.TestCase):
         row = TranscriptRow(message_id=3, ts="2024-01-03T00:00:00Z", sender="me", text="café 日本")
         self.assertEqual(json.loads(render_json([row]))[0]["text"], "café 日本")
 
-    def test_json_does_not_use_search_row_serialiser(self):
-        """MessageRow-only helpers would fail on TranscriptRow (no 'partner'/'from_me')."""
-        with patch("whatsapp.search.rows_to_dicts", side_effect=AssertionError("must not be used")):
-            data = json.loads(render_json(ROWS))
+    def test_json_rows_carry_exactly_the_transcript_fields(self):
+        """Transcript rows have no search-row fields such as 'partner' or 'from_me'."""
+        data = json.loads(render_json(ROWS))
+        self.assertEqual(set(data[0]), {"message_id", "ts", "sender", "text"})
         self.assertEqual(data[0]["ts"], "2024-01-01T10:00:00Z")
 
 
@@ -153,14 +154,11 @@ class ExportCase(TempDirMixin, unittest.TestCase):
         self.out = os.path.join(self.tmpdir, "out")
 
     def request(self, **overrides) -> ExportRequest:
-        values = {
-            "chat": SAMPLE_ALICE_NAME,
-            "window": OPEN_WINDOW,
-            "db_path": self.db,
-            "out_dir": self.out,
-        }
-        values.update(overrides)
-        return ExportRequest(**values)
+        base = ExportRequest(
+            chat=SAMPLE_ALICE_NAME, window=OPEN_WINDOW, db_path=self.db, out_dir=self.out
+        )
+        built: ExportRequest = replace(base, **overrides)
+        return built
 
 
 class TestRunExportWrites(ExportCase):
