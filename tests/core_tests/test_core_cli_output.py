@@ -671,5 +671,55 @@ class TestEmitNormalizesDataclasses(unittest.TestCase):
         self.assertIn("(1, 2)", out)
 
 
+class TestOutputQuietAndFallbackSadPath(unittest.TestCase):
+    def test_print_success_suppressed_when_quiet(self):
+        loud = StringIO()
+        OutputWriter(OutputConfig(file=loud)).print_success("done")
+        quiet = StringIO()
+        OutputWriter(OutputConfig(file=quiet, quiet=True)).print_success("done")
+        self.assertEqual(loud.getvalue(), "done\n")
+        self.assertEqual(quiet.getvalue(), "")
+
+    def test_print_error_and_warning_not_suppressed_when_quiet(self):
+        buf = StringIO()
+        writer = OutputWriter(OutputConfig(file=buf, quiet=True))
+        writer.print("hidden")
+        writer.print_error("bad")
+        writer.print_warning("careful")
+        self.assertEqual(buf.getvalue(), "Error: bad\nWarning: careful\n")
+
+    def test_output_yaml_falls_back_to_parseable_json_without_pyyaml(self):
+        buf = StringIO()
+        with (
+            unittest.mock.patch.dict("sys.modules", {"yaml": None}),
+            unittest.mock.patch("sys.stdout", buf),
+        ):
+            output_yaml({"key": "val"})
+        self.assertEqual(json.loads(buf.getvalue()), {"key": "val"})
+
+    def test_output_yaml_emits_yaml_when_pyyaml_available(self):
+        buf = StringIO()
+        with unittest.mock.patch("sys.stdout", buf):
+            output_yaml({"key": "val"})
+        self.assertEqual(buf.getvalue(), "key: val\n\n")
+
+    def test_output_json_stringifies_unserializable_values(self):
+        class Opaque:
+            def __str__(self) -> str:
+                return "opaque-value"
+
+        buf = StringIO()
+        with unittest.mock.patch("sys.stdout", buf):
+            output_json({"item": Opaque(), "n": 1})
+        self.assertEqual(json.loads(buf.getvalue()), {"item": "opaque-value", "n": 1})
+
+    def test_output_unknown_format_falls_back_to_text(self):
+        buf = StringIO()
+        with unittest.mock.patch("sys.stdout", buf):
+            output("plain", cast(Any, "bogus"))
+            output("plain", OutputFormat.JSON)
+        self.assertEqual(buf.getvalue(), 'plain\n"plain"\n')
+
+
 if __name__ == "__main__":
     unittest.main()
