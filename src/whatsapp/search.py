@@ -245,7 +245,7 @@ def search_media(
         "AND m.ZMESSAGEDATE >= ? ORDER BY m.ZMESSAGEDATE"
     )
     rows: list[MediaRow] = []
-    with _connect_ro(path) as conn:
+    with open_readonly(path) as conn:
         args = [*names, since_unix - APPLE_EPOCH_OFFSET]
         for ts, partner, rel, title in conn.execute(sql, args):
             full = _media_path(root, str(rel))
