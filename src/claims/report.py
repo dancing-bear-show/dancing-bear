@@ -9,7 +9,7 @@ from datetime import date
 from core.cli_errors import CLIError, ExitCode
 
 from .caps import CapRow, compute_caps
-from .config import ClaimsConfig
+from .config_types import ClaimsConfig
 from .match import match
 from .receipts import Receipt, load_receipts
 from .statements import (

@@ -22,7 +22,8 @@ import yaml
 from claims import sweep as sweep_mod
 from claims import sweep_sources
 from claims.cli import main
-from claims.config import SweepConfig, load_config
+from claims.config import load_config
+from claims.config_types import SweepConfig
 from claims.sweep import (
     ARCHIVED,
     BATCH,

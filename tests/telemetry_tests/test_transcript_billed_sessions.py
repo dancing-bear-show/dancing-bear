@@ -15,7 +15,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from telemetry.insights import compare_rows
-from telemetry.providers.transcript import BilledSession, TranscriptProvider
+from telemetry.providers.transcript import TranscriptProvider
+from telemetry.providers.transcript_billing import BilledSession
 from tests.telemetry_tests.shared_fixtures import (
     TempProjectsDirMixin,
     _write_jsonl,

@@ -24,7 +24,7 @@ from core.cli_errors import CLIError, ConfigError, ExitCode
 from core.fileutil import atomic_write_bytes, atomic_write_text
 from forms.sidecar import SIDECAR_SUFFIX
 
-from .config import ClaimForm, ClaimsConfig, Round
+from .config_types import ClaimForm, ClaimsConfig, Round
 from .round import (
     ROUND_FILE,
     RoundFile,

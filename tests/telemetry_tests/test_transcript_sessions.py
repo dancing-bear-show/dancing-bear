@@ -41,9 +41,9 @@ class TestFlatSessionSummary(TempProjectsDirMixin, unittest.TestCase):
         self.assertFalse(summary.cost_is_estimated)
 
     def test_empty_project_path_becomes_none(self):
-        from telemetry.providers.transcript import _SessionUnit
+        from telemetry.providers.transcript_billing import SessionUnit
 
-        unit = _SessionUnit("sess-1", "", [], [], datetime.now(UTC))
+        unit = SessionUnit("sess-1", "", [], [], datetime.now(UTC))
         self.assertIsNone(TranscriptProvider._summary_from_unit(unit, []).project_path)
 
     def test_malformed_file_falls_back_gracefully(self):

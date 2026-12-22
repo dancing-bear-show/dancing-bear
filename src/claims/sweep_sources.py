@@ -17,7 +17,7 @@ from typing import Any
 
 from core.cli_errors import UsageError
 
-from .config import SweepConfig
+from .config_types import SweepConfig
 
 FOLDER, WHATSAPP, GMAIL = "folder", "whatsapp", "gmail"
 PDF_MAGIC = b"%PDF"
