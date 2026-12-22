@@ -836,7 +836,7 @@ stages:
         c. src/workflow/dispatch.py KNOWN_ROLES: add "form-spec-author"
         d. Pinned lists: grep -rn "thread-fixer\|ROLE_MAP\|KNOWN_ROLES" tests
            .claude/hooks src; update any test or table that enumerates agents
-           (tests/workflow_tests/test_dispatch.py derives its checks from
+           (tests/workflow_tests/test_dispatch_prompts.py derives its checks from
            .claude/agents, KNOWN_ROLES and the ROLE_MAP table, so all three
            must agree). Do NOT edit .claude/hooks/*: form-spec-author is already
            in READONLY_ROLES in .claude/hooks/block-readonly-role-writes.sh, and
@@ -844,7 +844,7 @@ stages:
            with grep and report them; do not re-add.
 
       Step 4 -- verify (confirm the "Ran N tests" line, not the exit code):
-        make test TESTS=tests.workflow_tests.test_dispatch
+        make test TESTS=tests.workflow_tests.test_dispatch_prompts
         ./bin/workflow lint workflows/code/forms-domain-build.yaml (the stage
         spec-author-trial in this file names the role and must lint clean).
 
