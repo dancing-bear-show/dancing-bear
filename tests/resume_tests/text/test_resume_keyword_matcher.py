@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from typing import Any, cast
 
 from resume.keyword_matcher import (
     KeywordInfo,
@@ -568,12 +569,8 @@ class TestExpandKeywordsEdges(unittest.TestCase):
         self.assertEqual(expanded, ["Python", "py"])
 
     def test_expand_keywords_none_keywords_returns_empty_list(self):
-        self.assertEqual(expand_keywords(None, synonyms={"Python": ["py"]}), [])
+        self.assertEqual(expand_keywords(cast(Any, None), synonyms={"Python": ["py"]}), [])
         self.assertEqual(expand_keywords(["Python"], synonyms={"Python": ["py"]}), ["Python", "py"])
-
-
-class TestMatchResultToDictEdges(unittest.TestCase):
-    """Edge cases for MatchResult.to_dict."""
 
 
 if __name__ == "__main__":
