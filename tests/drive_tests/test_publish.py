@@ -19,7 +19,7 @@ from core.publish_args import (
     publish_options,
 )
 from drive.client import DriveClient, DriveError
-from drive.publish import open_client, publish_file, publish_generated
+from drive.publish import _transport_errors, open_client, publish_file, publish_generated
 from tests.fakes.drive import FakeDriveService, drive_file
 from tests.fixtures import TempDirMixin, capture_stderr, capture_stdout
 
@@ -193,6 +193,19 @@ class TestPublishIfRequested(unittest.TestCase):
 
         self.assertEqual(rc, 5)
         pg.assert_called_once_with("x.pptx", "slides", args)
+
+
+class TestTransportErrors(unittest.TestCase):
+    def test_includes_httplib2_error_when_available(self) -> None:
+        try:
+            import httplib2
+        except ImportError:
+            self.skipTest("httplib2 not installed")
+        self.assertEqual(_transport_errors(), (OSError, httplib2.HttpLib2Error))
+
+    def test_falls_back_to_oserror_when_httplib2_missing(self) -> None:
+        with mock.patch.dict(sys.modules, {"httplib2": None}):
+            self.assertEqual(_transport_errors(), (OSError,))
 
 
 class TestOpenClient(unittest.TestCase):

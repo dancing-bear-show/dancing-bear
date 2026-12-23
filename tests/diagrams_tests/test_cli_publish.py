@@ -176,6 +176,7 @@ class TestPublishFailures(DiagramsPublishTestCase):
         self.assertEqual(rc, int(ExitCode.NETWORK_ERROR))
         self.assertIn("Error publishing: connection reset", err)
         self.assertNotIn("Traceback", err)
+        self.assertTrue(Path(self.out).is_file())
 
 
 class TestCapsule(unittest.TestCase):

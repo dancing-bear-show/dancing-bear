@@ -193,6 +193,7 @@ class TestPublishFailures(SlidesPublishTestCase):
         self.assertIn("Error publishing: connection reset", err)
         self.assertNotIn("Traceback", err)
         self.assertIn("Generated:", out)
+        self.assertTrue(Path(self.out).is_file())
 
     def test_generation_failure_exits_1_and_does_not_publish(self) -> None:
         with mock.patch.object(_StubGenerator, "generate", side_effect=RuntimeError("boom")):
