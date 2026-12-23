@@ -66,6 +66,14 @@ class TestBuildPingTargets(unittest.TestCase):
         self.assertIn("gateway", labels)
         self.assertNotIn("192.168.1.1", labels)
 
+    def test_duplicate_targets_collapsed_preserving_order(self):
+        result = _build_ping_targets(None, ["8.8.8.8", "1.1.1.1", "8.8.8.8"])
+        self.assertEqual(result, [("8.8.8.8", "8.8.8.8"), ("1.1.1.1", "1.1.1.1")])
+
+    def test_empty_gateway_treated_as_absent(self):
+        result = _build_ping_targets("", ["8.8.8.8"])
+        self.assertEqual(result, [("8.8.8.8", "8.8.8.8")])
+
 
 class TestSelectTraceTarget(unittest.TestCase):
     def test_uses_explicit_target(self):
@@ -89,6 +97,11 @@ class TestSelectTraceTarget(unittest.TestCase):
         config = DiagnoseConfig(ping_targets=[], dns_host="google.com")
         result = _select_trace_target(config, [])
         self.assertEqual(result, "google.com")
+
+    def test_empty_trace_target_falls_through_to_ping_targets(self):
+        config = DiagnoseConfig(ping_targets=["8.8.8.8"], trace_target="")
+        ping_targets = [("gateway", "192.168.1.1"), ("8.8.8.8", "8.8.8.8")]
+        self.assertEqual(_select_trace_target(config, ping_targets), "8.8.8.8")
 
 
 class TestCheckGatewayHealth(unittest.TestCase):
@@ -258,6 +271,20 @@ class TestDnsLookup(unittest.TestCase):
         self.assertTrue(result.success)
         self.assertEqual(result.addresses, ["2001:db8::1", "192.0.2.1"])
 
+    def test_resolution_failure_returns_error_result(self):
+        import socket
+
+        with patch(
+            "wifi.diagnostics_probes.socket.getaddrinfo",
+            side_effect=socket.gaierror("Name or service not known"),
+        ):
+            result = dns_lookup("nonexistent.invalid")
+        self.assertFalse(result.success)
+        self.assertEqual(result.addresses, [])
+        self.assertEqual(result.error, "Name or service not known")
+        self.assertEqual(result.host, "nonexistent.invalid")
+        self.assertIsNotNone(result.elapsed_ms)
+
 
 class TestTraceRoute(unittest.TestCase):
     def test_traceroute_success(self):
@@ -283,6 +310,35 @@ class TestTraceRoute(unittest.TestCase):
         )
         result = trace_route("8.8.8.8", runner=runner)
         self.assertTrue(result.success)
+
+    def test_nonzero_exit_without_not_found_does_not_fall_back(self):
+        runner = FakeRunner(
+            {
+                "traceroute": CommandResult(stdout="", stderr="network unreachable", returncode=1),
+                "tracepath": CommandResult(stdout="tracepath output", stderr="", returncode=0),
+            }
+        )
+        result = trace_route("8.8.8.8", runner=runner)
+        self.assertFalse(result.success)
+        self.assertEqual(result.error, "network unreachable")
+        self.assertEqual([c[0] for c in runner.calls], ["traceroute"])
+
+    def test_both_tools_missing_reports_tracepath_failure(self):
+        runner = FakeRunner(
+            {
+                "traceroute": CommandResult(
+                    stdout="", stderr="traceroute: not found", returncode=127
+                ),
+                "tracepath": CommandResult(
+                    stdout="", stderr="tracepath: not found", returncode=127
+                ),
+            }
+        )
+        result = trace_route("8.8.8.8", runner=runner)
+        self.assertFalse(result.success)
+        self.assertEqual(result.error, "tracepath: not found")
+        self.assertEqual(result.lines, [])
+        self.assertEqual([c[0] for c in runner.calls], ["traceroute", "tracepath"])
 
 
 class TestRunDiagnosis(unittest.TestCase):

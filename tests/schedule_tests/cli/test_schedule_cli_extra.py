@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from typing import Any
 
 
 class TestIsoToDate(unittest.TestCase):
@@ -413,6 +414,61 @@ class TestReadYamlAndWriteYaml(unittest.TestCase):
 
         with self.assertRaises(FileNotFoundError):
             _read_yaml("/nonexistent/file.yaml")
+
+
+class TestScheduleHelperEdgeCases(unittest.TestCase):
+    def test_build_series_event_missing_dates_yield_empty_range_strings(self):
+        from schedule.cli.main import SeriesParams, _build_series_event
+
+        base: dict[str, Any] = dict(
+            subject="Yoga", start_time="18:00", end_time="19:00", day_of_week="MO"
+        )
+        dated = _build_series_event(
+            SeriesParams(**base, start_date=dt.date(2025, 1, 6), end_date=dt.date(2025, 1, 27))
+        )
+        self.assertEqual(dated["range"], {"start_date": "2025-01-06", "until": "2025-01-27"})
+        undated = _build_series_event(SeriesParams(**base))
+        self.assertEqual(undated["range"], {"start_date": "", "until": ""})
+
+    def test_build_series_event_empty_exdates_and_location_omitted(self):
+        from schedule.cli.main import SeriesParams, _build_series_event
+
+        base: dict[str, Any] = dict(
+            subject="Yoga",
+            start_time="18:00",
+            end_time="19:00",
+            day_of_week="MO",
+            start_date=dt.date(2025, 1, 6),
+            end_date=dt.date(2025, 1, 27),
+        )
+        present = _build_series_event(
+            SeriesParams(**base, location="Studio", calendar="Health", exdates=["2025-01-13"])
+        )
+        self.assertEqual(present["location"], "Studio")
+        self.assertEqual(present["calendar"], "Health")
+        self.assertEqual(present["exdates"], ["2025-01-13"])
+        absent = _build_series_event(SeriesParams(**base, location="", calendar="", exdates=[]))
+        self.assertNotIn("location", absent)
+        self.assertNotIn("calendar", absent)
+        self.assertNotIn("exdates", absent)
+
+    def test_compress_sort_key_series_missing_fields_default_to_empty(self):
+        from schedule.cli.main import _compress_sort_key
+
+        self.assertEqual(_compress_sort_key({"repeat": "weekly"}), ("", "", "", ""))
+        self.assertEqual(
+            _compress_sort_key({"subject": "Yoga", "repeat": "weekly", "byday": [], "range": None}),
+            ("Yoga", "", "", ""),
+        )
+
+    def test_compress_sort_key_oneoff_missing_fields_default_to_empty(self):
+        from schedule.cli.main import _compress_sort_key
+
+        self.assertEqual(_compress_sort_key({}), ("", "", "", ""))
+        self.assertEqual(
+            _compress_sort_key({"subject": None, "start": None}),
+            ("", "", "", ""),
+        )
 
 
 if __name__ == "__main__":

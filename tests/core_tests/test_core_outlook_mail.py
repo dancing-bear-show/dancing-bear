@@ -139,6 +139,21 @@ class TestCreateLabel(OutlookMailTestBase):
         call_json = mock_requests.post.call_args.kwargs["json"]
         self.assertNotIn("color", call_json)
 
+    @patch("core.outlook._mail_labels._requests")
+    def test_create_label_omits_color_when_name_missing_or_empty(self, mock_requests_fn):
+        mock_requests = self._setup_mock_requests(mock_requests_fn)
+        mock_requests.post.return_value = make_mock_response({"id": "c", "displayName": "L"})
+        client = FakeMailClient()
+
+        client.create_label("L", color={"name": "preset5"})
+        client.create_label("L", color={"name": ""})
+        client.create_label("L", color={})
+
+        bodies = [c.kwargs["json"] for c in mock_requests.post.call_args_list]
+        self.assertEqual(bodies[0]["color"], "preset5")
+        for body in bodies[1:]:
+            self.assertEqual(body, {"displayName": "L"})
+
 
 class TestUpdateLabel(OutlookMailTestBase):
     """Tests for update_label method."""
@@ -486,6 +501,57 @@ class TestSearchInboxMessages(OutlookMailTestBase):
 
         self.assertEqual(len(result), 2)
 
+    @patch("core.outlook.mail._requests")
+    def test_search_inbox_cache_hit_skips_second_request(self, mock_requests_fn):
+        from core.outlook.models import SearchParams
+
+        mock_requests = self._setup_mock_requests(mock_requests_fn)
+        mock_requests.get.return_value = make_mock_response({"value": MESSAGE_LIST})
+        client = FakeMailClient(cache_dir=test_path("test"))  # nosec B108 - test fixture
+        params = SearchParams(search_query="test", use_cache=True)
+
+        first = client.search_inbox_messages(params)
+        second = client.search_inbox_messages(params)
+
+        self.assertEqual(first, ["msg-1", "msg-2"])
+        self.assertEqual(second, first)
+        self.assertEqual(mock_requests.get.call_count, 1)
+
+    @patch("core.outlook.mail._requests")
+    def test_search_inbox_without_cache_dir_never_touches_cache(self, mock_requests_fn):
+        from core.outlook.models import SearchParams
+
+        mock_requests = self._setup_mock_requests(mock_requests_fn)
+        mock_requests.get.return_value = make_mock_response({"value": MESSAGE_LIST})
+        client = FakeMailClient(cache_dir=None)
+        params = SearchParams(search_query="test", use_cache=True)
+
+        with (
+            patch.object(client, "cfg_get_json", wraps=client.cfg_get_json) as cfg_get,
+            patch.object(client, "cfg_put_json", wraps=client.cfg_put_json) as cfg_put,
+        ):
+            client.search_inbox_messages(params)
+            client.search_inbox_messages(params)
+
+        cfg_get.assert_not_called()
+        cfg_put.assert_not_called()
+        self.assertEqual(client._cfg_cache, {})
+        self.assertEqual(mock_requests.get.call_count, 2)
+
+    @patch("core.outlook.mail._requests")
+    def test_search_inbox_cache_write_failure_is_non_fatal(self, mock_requests_fn):
+        from core.outlook.models import SearchParams
+
+        mock_requests = self._setup_mock_requests(mock_requests_fn)
+        mock_requests.get.return_value = make_mock_response({"value": MESSAGE_LIST})
+        client = FakeMailClient(cache_dir=test_path("test"))  # nosec B108 - test fixture
+
+        with patch.object(client, "cfg_put_json", side_effect=OSError("disk full")) as put:
+            result = client.search_inbox_messages(SearchParams(search_query="test", use_cache=True))
+
+        self.assertEqual(result, ["msg-1", "msg-2"])
+        put.assert_called_once()
+
 
 class TestListMessages(OutlookMailTestBase):
     """Tests for list_messages method."""
@@ -520,6 +586,39 @@ class TestListMessages(OutlookMailTestBase):
         result = FakeMailClient().list_messages(pages=2)
 
         self.assertEqual(len(result), 2)
+
+    @patch("core.outlook.mail._requests")
+    def test_list_messages_zero_pages_still_fetches_one_page(self, mock_requests_fn):
+        mock_requests = self._setup_mock_requests(mock_requests_fn)
+        mock_requests.get.return_value = make_mock_response({"value": MESSAGE_LIST})
+
+        result = FakeMailClient().list_messages(pages=0)
+
+        self.assertEqual(result, MESSAGE_LIST)
+        self.assertEqual(mock_requests.get.call_count, 1)
+
+    @patch("core.outlook.mail._requests")
+    def test_list_messages_page_cap_stops_before_next_link(self, mock_requests_fn):
+        mock_requests = self._setup_mock_requests(mock_requests_fn)
+        mock_requests.get.side_effect = [
+            make_mock_response({"value": [{"id": "1"}], "@odata.nextLink": "http://next"}),
+            make_mock_response({"value": [{"id": "2"}]}),
+        ]
+
+        result = FakeMailClient().list_messages(pages=1)
+
+        self.assertEqual(result, [{"id": "1"}])
+        self.assertEqual(mock_requests.get.call_count, 1)
+
+    @patch("core.outlook.mail._requests")
+    def test_list_messages_stops_without_next_link_before_page_cap(self, mock_requests_fn):
+        mock_requests = self._setup_mock_requests(mock_requests_fn)
+        mock_requests.get.return_value = make_mock_response({"value": [{"id": "1"}]})
+
+        result = FakeMailClient().list_messages(pages=5)
+
+        self.assertEqual(result, [{"id": "1"}])
+        self.assertEqual(mock_requests.get.call_count, 1)
 
 
 class TestMoveMessage(OutlookMailTestBase):

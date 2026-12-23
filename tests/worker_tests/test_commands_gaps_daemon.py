@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import unittest
 from pathlib import Path
 from typing import Any
@@ -179,6 +180,85 @@ class TestDaemonRunnerProcessBatch(unittest.TestCase, QueueRootIsolationMixin):
         items = [(Path(self.root / "pending" / "pt1.json"), {"id": "pt1", "timeout_sec": 10})]
         result = runner._process_batch(items)
         self.assertEqual(result, 1)
+
+
+def _start_failing_on_second() -> Any:
+    """Thread.start stand-in that raises on its 2nd call only (lock-guarded counter).
+
+    Patching Thread.start is process-wide: "2nd call" is deterministic only because
+    nothing else starts a thread in that window in a serial unittest run.
+    """
+    real_start = threading.Thread.start
+    counter = {"n": 0}
+    lock = threading.Lock()
+
+    def _start(thread: threading.Thread) -> None:
+        with lock:
+            counter["n"] += 1
+            n = counter["n"]
+        if n == 2:
+            raise RuntimeError("can't start new thread")
+        real_start(thread)
+
+    return _start
+
+
+class TestDaemonRunnerProcessBatchFailures(unittest.TestCase, QueueRootIsolationMixin):
+    def setUp(self):
+        self.setup_queue_root()
+
+    def _runner(self, process_one, **config_kwargs):
+        from worker import queue_ops as q
+        from worker.job_processing import JobProcessor, WorkerConfig
+        from worker.job_runtime import DaemonRunner
+        from worker.queue_ops import _ensure_dirs
+
+        q.QUEUE_ROOT = self.root
+        _ensure_dirs(self.root)
+        proc = MagicMock(spec=JobProcessor)
+        proc.process_one.side_effect = process_one
+        return DaemonRunner(WorkerConfig(**config_kwargs), proc)
+
+    def _items(self, *stems):
+        return [(Path(self.root / "pending" / f"{s}.json"), {"id": s}) for s in stems]
+
+    def test_process_batch_counts_job_raising_outside_handler_and_logs(self):
+        def _process_one(path, _data):
+            if path.stem == "boom":
+                raise OSError("queue io broke")
+            return 1
+
+        runner = self._runner(_process_one)
+        with self.assertLogs("worker.job_runtime", "ERROR") as logs:
+            result = runner._process_batch(self._items("ok", "boom"))
+        self.assertEqual(result, 2)
+        self.assertIn("worker job boom raised outside the handler", logs.output[0])
+
+    def test_process_batch_start_failure_skips_unstarted_job_and_returns_started_count(self):
+        runner = self._runner(lambda _p, _d: 1)
+        with (
+            patch.object(threading.Thread, "start", _start_failing_on_second()),
+            self.assertLogs("worker.job_runtime", "ERROR") as logs,
+        ):
+            result = runner._process_batch(self._items("a", "b", "c"))
+        self.assertEqual(result, 1)
+        self.assertEqual(runner.processor.process_one.call_count, 1)
+        self.assertIn("worker thread for job b failed to start", logs.output[0])
+
+    def test_process_batch_start_failure_with_job_timeout_still_joins_started_jobs(self):
+        runner = self._runner(lambda _p, _d: 1, job_timeout=5)
+        with (
+            patch.object(threading.Thread, "start", _start_failing_on_second()),
+            patch.object(runner, "_join_with_timeout", wraps=runner._join_with_timeout) as join,
+            self.assertLogs("worker.job_runtime", "ERROR"),
+        ):
+            result = runner._process_batch(self._items("a", "b"))
+        self.assertEqual(result, 1)
+        join.assert_called_once()
+        threads, timeouts = join.call_args.args
+        self.assertEqual(len(threads), 1)
+        self.assertIsInstance(threads[0], threading.Thread)
+        self.assertEqual(timeouts, [5])
 
 
 class TestDaemonRunnerDaemon(unittest.TestCase, QueueRootIsolationMixin):
