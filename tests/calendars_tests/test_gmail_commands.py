@@ -238,6 +238,48 @@ class TestRunGmailScanActiverh(unittest.TestCase):
         mock_rp.assert_called_once()
 
 
+class TestRunGmailScanActiverhEdges(unittest.TestCase):
+    @staticmethod
+    def _args(**overrides):
+        base = dict(
+            profile=None,
+            credentials=None,
+            token=None,
+            cache=None,
+            from_text="example.org",
+            pages=1,
+            page_size=10,
+            calendar=None,
+            out="out.yaml",
+        )
+        base.update(overrides)
+        return SimpleNamespace(**base)
+
+    def test_empty_query_string_builds_query_with_default_days(self):
+        patcher_rp, mock_rp = _mock_run_pipeline()
+        with (
+            patcher_rp,
+            patch(
+                "calendars.gmail_service.GmailService.build_activerh_query",
+                return_value="built-query",
+            ) as mock_bq,
+        ):
+            # Positive control: a non-empty query bypasses the builder.
+            run_gmail_scan_activerh(self._args(query="from:riley@example.com"))
+            mock_bq.assert_not_called()
+            self.assertEqual(mock_rp.call_args[0][0].query, "from:riley@example.com")
+
+            # Edge: empty query is falsy -> builder runs; 'days' absent -> 365.
+            args = self._args(query="")
+            rc = run_gmail_scan_activerh(args)
+        self.assertEqual(rc, 0)
+        mock_bq.assert_called_once_with(
+            days=365, explicit=None, programs=None, from_text="example.org"
+        )
+        self.assertEqual(args.query, "built-query")
+        self.assertEqual(mock_rp.call_args[0][0].query, "built-query")
+
+
 class TestGmailScanCommandsEndToEnd(unittest.TestCase):
     """E2E coverage through a FakeGmailClient — real text extraction and pipeline execution.
 
