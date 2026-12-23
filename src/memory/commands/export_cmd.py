@@ -100,16 +100,58 @@ ARGUMENTS: list[ArgSpec] = [
 ]
 
 
-def run(args: argparse.Namespace) -> int:
-    """Export selected memories as a redaction-scanned bundle."""
+def _resolve_export_store(args: argparse.Namespace) -> MemoryStore | int:
+    """Validate that a selector is given and load the single target store."""
     # At least one selector is required
-    has_selector = bool(args.slugs) or bool(args.types) or args.all
-    if not has_selector:
+    if not (args.slugs or args.types or args.all):
         return validation_error(
             "selector", "export requires at least one selector: --slug, --type, or --all"
         )
+    return select_single_store(args.store)
 
-    store = select_single_store(args.store)
+
+def _check_redactions(redactions: list[Redaction], allow_warn: bool) -> int | None:
+    """Return 1 (after reporting) if redaction findings block export, else None."""
+    # Block-severity findings always refuse export — --allow-warn has no effect here
+    if has_blocking(tuple(redactions)):
+        print(
+            "Export blocked: bundle contains block-severity redaction findings.",
+            file=sys.stderr,
+        )
+        _print_redaction_summary(redactions)
+        return 1
+
+    # Warn-severity findings refuse export unless --allow-warn is set
+    has_warn = any(r.severity == SEVERITY_WARN for r in redactions)
+    if has_warn and not allow_warn:
+        print(
+            "Export blocked: bundle contains warn-severity redaction findings. "
+            "Pass --allow-warn to export anyway.",
+            file=sys.stderr,
+        )
+        _print_redaction_summary(redactions)
+        return 1
+    return None
+
+
+def _export_gate(args: argparse.Namespace, count: int) -> int | None:
+    """Return an exit code if a dry run or declined confirmation ends the export."""
+    if args.dry_run:
+        print(
+            f"Dry-run: {count} memory/memories would be exported.",
+            file=sys.stderr,
+        )
+        return 0
+
+    # Require explicit confirmation unless --yes is set
+    if not args.yes and not _confirm_export(count):
+        return 1
+    return None
+
+
+def run(args: argparse.Namespace) -> int:
+    """Export selected memories as a redaction-scanned bundle."""
+    store = _resolve_export_store(args)
     if isinstance(store, int):
         return store
 
@@ -128,39 +170,16 @@ def run(args: argparse.Namespace) -> int:
     # Collect all redactions from every exported memory
     all_redactions: list[Redaction] = [r for em in bundle.memories for r in em.redactions]
 
-    # Block-severity findings always refuse export — --allow-warn has no effect here
-    if has_blocking(tuple(all_redactions)):
-        print(
-            "Export blocked: bundle contains block-severity redaction findings.",
-            file=sys.stderr,
-        )
-        _print_redaction_summary(all_redactions)
-        return 1
-
-    # Warn-severity findings refuse export unless --allow-warn is set
-    has_warn = any(r.severity == SEVERITY_WARN for r in all_redactions)
-    if has_warn and not args.allow_warn:
-        print(
-            "Export blocked: bundle contains warn-severity redaction findings. "
-            "Pass --allow-warn to export anyway.",
-            file=sys.stderr,
-        )
-        _print_redaction_summary(all_redactions)
-        return 1
+    blocked = _check_redactions(all_redactions, args.allow_warn)
+    if blocked is not None:
+        return blocked
 
     # Always print redaction summary to stderr (keeps stdout clean)
     _print_redaction_summary(all_redactions)
 
-    if args.dry_run:
-        print(
-            f"Dry-run: {len(selected)} memory/memories would be exported.",
-            file=sys.stderr,
-        )
-        return 0
-
-    # Require explicit confirmation unless --yes is set
-    if not args.yes and not _confirm_export(len(selected)):
-        return 1
+    gate = _export_gate(args, len(selected))
+    if gate is not None:
+        return gate
 
     content = serialize_bundle(bundle, fmt=args.format)
     return _write_bundle_output(content, args.output)

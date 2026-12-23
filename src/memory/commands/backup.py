@@ -26,6 +26,7 @@ from memory.commands._common import (
     validation_error,
 )
 from memory.discovery import discover_stores, load_store
+from memory.models import MemoryStore
 
 
 def default_backup_dest() -> Path:
@@ -46,34 +47,23 @@ ARGUMENTS: list[ArgSpec] = [
 ]
 
 
-def run(args: argparse.Namespace) -> int:
-    """Back up MEMORY.md, memory files and non-memory *.md (symlinks skipped) to a local git repo."""
-    scope_error = exclusive_store_scope(args.store, args.all_stores)
-    if scope_error is not None:
-        return scope_error
-
-    dest = Path(args.dest).expanduser() if args.dest else default_backup_dest()
-
-    if args.status:
-        status = backup_status(dest)
-        return emit_one(status, args.format)
-
+def _resolve_stores(args: argparse.Namespace) -> tuple[MemoryStore, ...] | int:
+    """Return the stores to back up, or an exit code if the target is invalid."""
     # A target must be specified for actual backup operations
     if not args.store and not args.all_stores:
         return validation_error("target", "specify --store <slug> or --all-stores")
-
     if args.all_stores:
-        stores = discover_stores()
-    else:
-        try:
-            stores = (load_store(args.store),)
-        except (Exception) as exc:  # NOSONAR - CLI boundary: surface as a validation error, never a raw traceback  # fmt: skip
-            return validation_error("--store", f"could not load store {args.store!r}: {exc}")
+        return discover_stores()
+    try:
+        return (load_store(args.store),)
+    except (Exception) as exc:  # NOSONAR - CLI boundary: surface as a validation error, never a raw traceback  # fmt: skip
+        return validation_error("--store", f"could not load store {args.store!r}: {exc}")
 
-    if not stores:
-        print("No stores to back up.", file=sys.stderr)
-        return 0
 
+def _backup_and_report(
+    stores: tuple[MemoryStore, ...], dest: Path, args: argparse.Namespace
+) -> int:
+    """Run the backup and emit its result; return the exit code."""
     try:
         result = backup_stores(stores, dest, message=args.message)
     except (Exception) as exc:  # NOSONAR - CLI boundary: a failed backup must report, never crash with a traceback  # fmt: skip
@@ -104,3 +94,25 @@ def run(args: argparse.Namespace) -> int:
         args.format,
     )
     return 0
+
+
+def run(args: argparse.Namespace) -> int:
+    """Back up MEMORY.md, memory files and non-memory *.md (symlinks skipped) to a local git repo."""
+    scope_error = exclusive_store_scope(args.store, args.all_stores)
+    if scope_error is not None:
+        return scope_error
+
+    dest = Path(args.dest).expanduser() if args.dest else default_backup_dest()
+
+    if args.status:
+        return emit_one(backup_status(dest), args.format)
+
+    stores = _resolve_stores(args)
+    if isinstance(stores, int):
+        return stores
+
+    if not stores:
+        print("No stores to back up.", file=sys.stderr)
+        return 0
+
+    return _backup_and_report(stores, dest, args)
