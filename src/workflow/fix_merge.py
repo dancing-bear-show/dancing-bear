@@ -35,11 +35,11 @@ from workflow.review_fix_results import (
     _claimed_paths,
     _count_actions,
     _failed_test,
-    _is_safe_repo_path,
     _is_unproven_fix,
     _out_of_scope_requests,
     _validated_tests,
 )
+from workflow.review_ids import _is_safe_repo_path
 
 _LIST = "list"
 _DICT = "object"

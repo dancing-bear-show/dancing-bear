@@ -45,6 +45,52 @@ from workflow.param_guard import load_params
 #: option. Do not widen it into a denylist.
 FILE_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}")
 
+#: Allowlist for one ``/``-separated segment of a repo-relative path bound
+#: for ``files_changed`` -- both a fixer's reported files_changed entries and
+#: the path half of a ``tests_added`` id (before ``::``), which fix-aggregate
+#: folds into files_changed in ``review_fix_results._test_file_of``. See
+#: :func:`_is_safe_repo_path`, which applies this to both. files_changed is
+#: staged with commit-and-push's ``git add <file1> <file2> ...`` and
+#: ``./bin/workflow check-paths <file1> <file2> ...`` -- both LLM agent stages
+#: that interpolate the path into shell command text, not a sandboxed argv
+#: array. A fixer/LLM-authored value such as ``tests/$(...)\.py`` or
+#: ``a.py; rm -rf /`` would otherwise reach that text unchanged, ahead of
+#: check-paths, which only runs once this list is already built into that
+#: text. Only plain relative POSIX path characters are accepted per segment
+#: (alphanumeric, ``.``, ``_``, ``-``); no ``\``, quotes, ``$``, backticks,
+#: parens, semicolons, or whitespace. A leading ``.`` is allowed so dotdirs
+#: like ``.claude``/``.github`` still reach files_changed and get refused
+#: downstream by check-paths -- a leading ``-`` is rejected so a segment can
+#: never be read as a flag, and a segment of exactly ``.`` or ``..`` is
+#: rejected separately, below, to block traversal. A rejected value is
+#: dropped, the same outcome as a non-path-shaped tests_added id --
+#: commit-and-push's unlisted-edit check (Step 3b) is what catches a file
+#: that reaches the tree without going through this path.
+_TEST_PATH_SEGMENT = re.compile(r"(?!-)[A-Za-z0-9._-]+")
+
+
+def _is_safe_repo_path(path: str) -> bool:
+    """True when every ``/``-separated segment of ``path`` is shell-safe.
+
+    The same contract ``_test_file_of`` applies to a tests_added id's path
+    half: every segment must match ``_TEST_PATH_SEGMENT`` (alphanumeric,
+    ``.``, ``_``, ``-``, no leading ``-``) and not be exactly ``.`` or
+    ``..``, which rejects traversal and every shell metacharacter (``$``,
+    backticks, parens, quotes, ``;``, whitespace, ``\\``) before the value
+    can reach files_changed and the shell command text commit-and-push
+    builds from it (``check-paths <...>`` and ``git add <...>``). Applied to
+    both a fixer's reported files_changed entries and the path derived from
+    each tests_added id -- files_changed is fixer/LLM-authored text, just
+    like a tests_added id, and check-paths runs after staging is already
+    text-interpolated, so a metacharacter must be refused here, not there.
+    """
+    if not path:
+        return False
+    segments = path.split("/")
+    if any(segment in (".", "..") for segment in segments):
+        return False
+    return all(_TEST_PATH_SEGMENT.fullmatch(segment) for segment in segments)
+
 
 def body_fingerprint(body: str) -> str:
     """Return the sha256 fingerprint of a review comment body.
@@ -201,6 +247,19 @@ def item_owned_paths(data: dict[str, Any], where: str) -> list[str]:
     return owned + extra
 
 
+def _unsafe_extra_path_failures(data: dict[str, Any], where: str) -> list[str]:
+    """Positions of ``extra_paths`` entries that are not shell-safe repo paths.
+
+    Refused at dispatch: aggregation would only drop such a path from the
+    scope, after a fixer had been told to edit it.
+    """
+    return [
+        f"{where}.extra_paths[{j}]: is not a safe repo path"
+        for j, extra in enumerate(data.get("extra_paths") or [])
+        if isinstance(extra, str) and not _is_safe_repo_path(extra)
+    ]
+
+
 def _ownership_failures(index_path: str | Path) -> list[str]:
     """Every file must be owned by at most one item.
 
@@ -217,6 +276,7 @@ def _ownership_failures(index_path: str | Path) -> list[str]:
         data = item.get("data") if isinstance(item, dict) else None
         if not isinstance(data, dict):
             continue  # _index_entries reports the malformed item
+        failures.extend(_unsafe_extra_path_failures(data, where))
         for path in dict.fromkeys(item_owned_paths(data, where)):
             if path in owner:
                 failures.append(f"{where}: owns a file {owner[path]} already owns")

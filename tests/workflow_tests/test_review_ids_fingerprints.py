@@ -285,6 +285,14 @@ class TestCheckFixIndexOwnership(_JsonFiles):
         """PR-level groups have no file; several may exist."""
         self.assertTrue(self.check({"path": None}, {"path": None}).ok)
 
+    def test_unsafe_extra_paths_fail_without_echo(self) -> None:
+        for bad in ("../outside.py", "/etc/passwd", "src/$(id).py", "-rf", "a b.py"):
+            with self.subTest(extra_path=bad):
+                result = self.check({"path": "src/a.py", "extra_paths": ["src/ok.py", bad]})
+                self.assertEqual(
+                    result.failures, ("items[0].data.extra_paths[1]: is not a safe repo path",)
+                )
+
     def test_malformed_extra_paths_raise(self) -> None:
         for bad in ("src/a.py", [1], {"x": 1}):
             with self.subTest(extra_paths=bad), self.assertRaises(ValueError):

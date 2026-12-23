@@ -6,38 +6,19 @@ gate it re-asserts is in :mod:`review_ids`.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from workflow.param_guard import load_params
-from workflow.review_ids import _index_entries, _list_at, check_fix_index, item_owned_paths
-
-#: Allowlist for one ``/``-separated segment of a repo-relative path bound
-#: for ``files_changed`` -- both a fixer's reported files_changed entries and
-#: the path half of a ``tests_added`` id (before ``::``), which fix-aggregate
-#: folds into files_changed in :func:`_test_file_of` below. See
-#: :func:`_is_safe_repo_path`, which applies this to both. files_changed is
-#: staged with commit-and-push's ``git add <file1> <file2> ...`` and
-#: ``./bin/workflow check-paths <file1> <file2> ...`` -- both LLM agent stages
-#: that interpolate the path into shell command text, not a sandboxed argv
-#: array. A fixer/LLM-authored value such as ``tests/$(...)\.py`` or
-#: ``a.py; rm -rf /`` would otherwise reach that text unchanged, ahead of
-#: check-paths, which only runs once this list is already built into that
-#: text. Only plain relative POSIX path characters are accepted per segment
-#: (alphanumeric, ``.``, ``_``, ``-``); no ``\``, quotes, ``$``, backticks,
-#: parens, semicolons, or whitespace. A leading ``.`` is allowed so dotdirs
-#: like ``.claude``/``.github`` still reach files_changed and get refused
-#: downstream by check-paths -- a leading ``-`` is rejected so a segment can
-#: never be read as a flag, and a segment of exactly ``.`` or ``..`` is
-#: rejected separately, below, to block traversal. A rejected value is
-#: dropped, the same outcome as a non-path-shaped tests_added id --
-#: commit-and-push's unlisted-edit check (Step 3b) is what catches a file
-#: that reaches the tree without going through this path.
-_TEST_PATH_SEGMENT = re.compile(r"(?!-)[A-Za-z0-9._-]+")
-
+from workflow.review_ids import (
+    _index_entries,
+    _is_safe_repo_path,
+    _list_at,
+    check_fix_index,
+    item_owned_paths,
+)
 
 _KNOWN_ACTIONS = ("fixed", "rejected", "moot", "deferred")
 _UNPROVEN_TEST_RESULTS = ("fail", "not-run")
@@ -99,29 +80,6 @@ def _union_of(results: tuple[dict[str, Any], ...], field_name: str) -> list[str]
         if isinstance(items, list):
             values.update(item for item in items if isinstance(item, str))
     return sorted(values)
-
-
-def _is_safe_repo_path(path: str) -> bool:
-    """True when every ``/``-separated segment of ``path`` is shell-safe.
-
-    The same contract ``_test_file_of`` applies to a tests_added id's path
-    half: every segment must match ``_TEST_PATH_SEGMENT`` (alphanumeric,
-    ``.``, ``_``, ``-``, no leading ``-``) and not be exactly ``.`` or
-    ``..``, which rejects traversal and every shell metacharacter (``$``,
-    backticks, parens, quotes, ``;``, whitespace, ``\\``) before the value
-    can reach files_changed and the shell command text commit-and-push
-    builds from it (``check-paths <...>`` and ``git add <...>``). Applied to
-    both a fixer's reported files_changed entries and the path derived from
-    each tests_added id -- files_changed is fixer/LLM-authored text, just
-    like a tests_added id, and check-paths runs after staging is already
-    text-interpolated, so a metacharacter must be refused here, not there.
-    """
-    if not path:
-        return False
-    segments = path.split("/")
-    if any(segment in (".", "..") for segment in segments):
-        return False
-    return all(_TEST_PATH_SEGMENT.fullmatch(segment) for segment in segments)
 
 
 def _test_file_of(test_id: str) -> str | None:

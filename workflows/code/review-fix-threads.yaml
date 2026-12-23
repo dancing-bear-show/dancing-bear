@@ -1478,9 +1478,11 @@ stages:
       exactly what check-unlisted refuses to commit. A file may be owned by
       ONE item only, because items fan out to concurrent fixers. When a
       finding's file is already another kept item's "path" or extra path,
-      move this item's kept entries and blocking findings into that item
-      instead, so one fixer owns both. check-fix-index fails on any file
-      owned twice.
+      fold this item into that one: move its kept entries and blocking
+      findings there, and add this item's own "path" and extra paths to
+      that item's "extra_paths", so one fixer owns every file the moved
+      findings name. check-fix-index fails on any file owned twice and on
+      an extra path that is not a plain repo-relative path.
 
       Write {workspace}/outputs/refix-index.json in fix-index.json's shape,
       re-numbering "index" from "0", with the blocking findings for the

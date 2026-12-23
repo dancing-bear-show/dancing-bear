@@ -285,15 +285,14 @@ class TestAggregateFixResults(_Aggregate):
         self.assertEqual(doc["files_changed"], ["src/a.py", "src/b.py", "src/c.py"])
         self.assertEqual(doc["out_of_scope_paths"], [{"id": UNLINKED_B, "path": "src/c.py"}])
 
-    def test_unsafe_extra_path_is_never_authorized(self) -> None:
+    def test_unsafe_extra_path_fails_the_index_gate(self) -> None:
+        """Refused at dispatch, not dropped silently at commit time: the
+        fixer would be told to edit a file it can never get authorized."""
         index = _index(_ids(UNLINKED_A), paths=("src/a.py",))
         index["items"][0]["data"]["extra_paths"] = ["../outside.py"]
         self.index = self.write("fix-index.json", index)
-        self._write_for(
-            UNLINKED_A,
-            _result(UNLINKED_A, None, files_changed=["src/a.py", "../outside.py"], tests_added=[]),
-        )
-        self.assertEqual(self._merged()["files_changed"], ["src/a.py"])
+        with self.assertRaises(ValueError):
+            self._merged()
 
     def test_group_with_no_file_authorizes_only_tests(self) -> None:
         self.index = self.write(
