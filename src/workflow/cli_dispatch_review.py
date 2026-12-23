@@ -67,7 +67,8 @@ def _load_threads_json(path: Path) -> dict:
 
 def _cmd_check_fix_index(args: argparse.Namespace) -> int:
     """Fail unless every fix-index.json entry has a unique ``id`` and a unique,
-    filename-safe ``file_id``. Exit 0 pass, 1 fail. Offending entries are named
+    filename-safe ``file_id``, no file is owned by two items (``path`` or
+    ``extra_paths``), and every extra path is shell-safe. Exit 0 pass, 1 fail. Offending entries are named
     by position only -- a rejected value is untrusted text and is never echoed.
     """
     from workflow.review_ids import check_fix_index

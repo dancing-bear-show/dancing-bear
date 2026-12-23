@@ -160,7 +160,8 @@ def build_agentic_capsule() -> str:
     )
     lines.append(
         "  - check-fix-index requires every fix-index entry's id unique and file_id unique and "
-        "matching [A-Za-z0-9][A-Za-z0-9._-]{0,199}"
+        "matching [A-Za-z0-9][A-Za-z0-9._-]{0,199}; no file owned by two items (path or "
+        "extra_paths); every extra path shell-safe"
     )
     lines.append(
         "  - aggregate-fix-results credits fixes/<file_id>.json only if the stem is an expected "

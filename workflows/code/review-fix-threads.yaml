@@ -1532,10 +1532,10 @@ stages:
       there is no second refix.
 
       Read that file and select the item whose "index" equals {index}. Your
-      group is one file path, the review thread entries whose first fix the
-      regression sweep blocked, and those blocking findings under
-      "data.blocking_findings". Any files under "data.extra_paths" are
-      yours too: a blocking finding sits in each. You own these files for
+      group is its "path" plus any files under "data.extra_paths" (a
+      blocking finding sits in each), the review thread entries whose first
+      fix the regression sweep blocked, and those blocking findings under
+      "data.blocking_findings". You own these files for
       the duration of the stage; no other agent is editing them.
 
       Address every blocking finding without reverting what the original fix
