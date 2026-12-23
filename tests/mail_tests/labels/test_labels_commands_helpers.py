@@ -187,6 +187,23 @@ class TestAnalyzeLabels(unittest.TestCase):
         result = self.analyze(IMAP_STYLE_LABELS)
         self.assertEqual(len(result["imapish"]), 2)
 
+    def test_unset_visibility_reported_only_for_incomplete_labels(self):
+        labels = [
+            {"name": "Full", "labelListVisibility": "labelShow", "messageListVisibility": "show"},
+            {"name": "NoMsgVis", "labelListVisibility": "labelShow"},
+            {"name": "Bare"},
+        ]
+        result = self.analyze(labels)
+        self.assertEqual(result["unset_visibility"], ["NoMsgVis", "Bare"])
+        self.assertEqual(result["vis_label"], {"labelShow": 2, "unset": 1})
+        self.assertEqual(result["vis_message"], {"show": 1, "unset": 2})
+
+    def test_empty_label_list_has_zero_depth(self):
+        result = self.analyze([])
+        self.assertEqual(result["total"], 0)
+        self.assertEqual(result["max_depth"], 0)
+        self.assertEqual(result["duplicates"], [])
+
 
 class TestFixLabelVisibility(unittest.TestCase):
     """Tests for _fix_label_visibility."""
@@ -208,6 +225,25 @@ class TestFixLabelVisibility(unittest.TestCase):
     def test_skips_labels_with_visibility(self):
         client = FakeGmailClient(labels=[make_label_with_visibility("Test", "L1")])
         self.assertEqual(self.fix_visibility(client, client.labels), 0)
+
+    def test_partial_visibility_updates_only_missing_field(self):
+        client = MagicMock()
+        labels = [
+            {
+                "id": "L1",
+                "name": "Half",
+                "type": "user",
+                "labelListVisibility": "labelHide",
+                "messageListVisibility": "",
+            }
+        ]
+        with capture_stdout() as buf:
+            changed = self.fix_visibility(client, labels)
+        self.assertEqual(changed, 1)
+        client.update_label.assert_called_once_with(
+            "L1", {"name": "Half", "messageListVisibility": "show"}
+        )
+        self.assertIn("Updated visibility: Half", buf.getvalue())
 
 
 class TestDeleteImapLabels(unittest.TestCase):
@@ -318,6 +354,19 @@ class TestCollectDomainStats(unittest.TestCase):
         msgs = [make_message("1", ["CATEGORY_PROMOTIONS"])]
         _, hints = self.collect_stats(client, msgs, [])
         self.assertEqual(hints["shop.com"]["promotions"], 1)
+
+    def test_skips_messages_without_resolvable_domain(self):
+        client = make_mock_client_with_headers(
+            [
+                {"from": ""},
+                {},
+                {"from": "user@example.com"},
+            ]
+        )
+        msgs = [make_message("1"), make_message("2"), make_message("3")]
+        counts, hints = self.collect_stats(client, msgs, [])
+        self.assertEqual(dict(counts), {"example.com": 1})
+        self.assertEqual(list(hints), ["example.com"])
 
 
 class TestResolveLabelsIds(unittest.TestCase):
