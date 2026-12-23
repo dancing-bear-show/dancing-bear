@@ -237,5 +237,57 @@ class TestPathsDefault(unittest.TestCase):
         self.assertTrue(desktop)
 
 
+class TestCmdRulesExportEdges(unittest.TestCase):
+    def test_tilde_out_path_expands_to_home(self):
+        from desk.cli import cmd_rules_export
+
+        with tempfile.TemporaryDirectory() as td:
+            args = MagicMock()
+            args.out = "~/sub/rules.yaml"
+            with patch.dict(os.environ, {"HOME": td}):
+                with capture_stdout() as buf:
+                    rc = cmd_rules_export(args)
+
+            expected = os.path.join(td, "sub", "rules.yaml")
+            self.assertEqual(rc, 0)
+            self.assertTrue(os.path.exists(expected))
+            self.assertIn(expected, buf.getvalue())
+            self.assertFalse(os.path.exists(os.path.join(os.getcwd(), "~")))
+
+    def test_bare_filename_writes_to_cwd(self):
+        from desk.cli import cmd_rules_export
+
+        with tempfile.TemporaryDirectory() as td:
+            args = MagicMock()
+            args.out = "rules.yaml"
+            old_cwd = os.getcwd()
+            os.chdir(td)
+            try:
+                with capture_stdout():
+                    rc = cmd_rules_export(args)
+                written = Path(td, "rules.yaml").read_text()
+            finally:
+                os.chdir(old_cwd)
+
+            self.assertEqual(rc, 0)
+            self.assertIn("version: 1", written)
+
+    def test_overwrites_existing_file(self):
+        from desk.cli import cmd_rules_export
+
+        with tempfile.TemporaryDirectory() as td:
+            out_path = os.path.join(td, "rules.yaml")
+            Path(out_path).write_text("stale content")
+            args = MagicMock()
+            args.out = out_path
+            with capture_stdout():
+                rc = cmd_rules_export(args)
+
+            content = Path(out_path).read_text()
+            self.assertEqual(rc, 0)
+            self.assertNotIn("stale content", content)
+            self.assertIn("version: 1", content)
+
+
 if __name__ == "__main__":
     unittest.main()
