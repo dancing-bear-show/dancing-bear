@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from typing import Any, cast
 
 from phone.profile import (
     AppItem,
@@ -464,6 +465,96 @@ class TestBuildMobileconfig(unittest.TestCase):
         }
         profile = build_mobileconfig(plan=plan)
         self.assertEqual(profile["PayloadType"], "Configuration")
+
+
+class TestProfileSadPaths(unittest.TestCase):
+    def test_add_folder_blank_name_and_none_apps_default(self):
+        builder = HomeScreenConfigBuilder()
+        builder.add_folder(1, "", cast(Any, None))
+        builder.add_folder(1, "Work", ["com.slack"])
+        blank, named = builder.pages[1].folders
+        self.assertEqual(blank.name, "Folder")
+        self.assertEqual(blank.apps, [])
+        self.assertEqual(named.name, "Work")
+        self.assertEqual([a.bundle_id for a in named.apps], ["com.slack"])
+
+    def test_build_payload_without_pages_has_no_pages_but_with_pages_has_them(self):
+        empty = HomeScreenConfigBuilder().build_payload(
+            payload_identifier="com.t", display_name="T"
+        )
+        self.assertEqual(empty["Pages"], [])
+        builder = HomeScreenConfigBuilder()
+        builder.add_app(1, "com.app")
+        filled = builder.build_payload(payload_identifier="com.t", display_name="T")
+        self.assertEqual(len(filled["Pages"]), 1)
+
+    def test_normalize_pages_spec_none_entry_and_missing_keys_become_empty(self):
+        result = _normalize_pages_spec({1: None, 2: {"apps": ["com.a"]}})
+        self.assertEqual(
+            result,
+            [{"apps": [], "folders": []}, {"apps": ["com.a"], "folders": []}],
+        )
+
+    def test_normalize_pages_spec_non_numeric_key_sorts_first(self):
+        result = _normalize_pages_spec({2: {"apps": ["com.two"]}, "bad": {"apps": ["com.bad"]}})
+        self.assertEqual([p["apps"] for p in result], [["com.bad"], ["com.two"]])
+
+    def test_build_pages_from_spec_skips_empty_apps_and_unknown_folder_is_empty(self):
+        builder = HomeScreenConfigBuilder()
+        spec = {1: {"apps": ["", "com.keep"], "folders": ["Missing", "Known"]}}
+        _build_pages_from_spec(builder, spec, {"Known": ["com.k"]}, [])
+        page = builder.pages[1]
+        self.assertEqual([a.bundle_id for a in page.apps], ["com.keep"])
+        self.assertEqual([f.name for f in page.folders], ["Missing", "Known"])
+        self.assertEqual(page.folders[0].apps, [])
+        self.assertEqual([a.bundle_id for a in page.folders[1].apps], ["com.k"])
+
+    def test_build_default_pages_skips_empty_pin_and_handles_none_folders(self):
+        builder = HomeScreenConfigBuilder()
+        _build_default_pages(builder, ["", "com.pin"], cast(Any, None), [])
+        self.assertEqual([a.bundle_id for a in builder.pages[1].apps], ["com.pin"])
+        self.assertEqual(builder.pages[1].folders, [])
+
+    def test_collect_assigned_apps_tolerates_none_folder_apps(self):
+        builder = HomeScreenConfigBuilder()
+        assigned = _collect_assigned_apps(
+            builder,
+            dock=[],
+            pins=["com.pin"],
+            folders={"Empty": cast(Any, None), "Full": ["com.f"]},
+        )
+        self.assertEqual(assigned, {"com.pin", "com.f"})
+
+    def test_add_all_apps_folder_bad_page_defaults_and_excludes_assigned(self):
+        layout = {"dock": [], "pages": [{"apps": ["com.a", "com.b"], "folders": []}]}
+        builder = HomeScreenConfigBuilder(layout)
+        builder.add_app(1, "com.existing")
+        _add_all_apps_folder(builder, {"page": "not-a-number"}, [], ["com.a"], {})
+        # page falls back to len(pages)+1 == 2, default name, pinned app excluded
+        folder = builder.pages[2].folders[0]
+        self.assertEqual(folder.name, "All Apps")
+        self.assertEqual([a.bundle_id for a in folder.apps], ["com.b"])
+
+    def test_auto_categorized_folders_bad_page_defaults_and_skips_assigned(self):
+        layout = {
+            "dock": [],
+            "pages": [{"apps": ["com.apple.calculator", "com.keep"], "folders": []}],
+        }
+        builder = HomeScreenConfigBuilder(layout)
+        _add_auto_categorized_folders(
+            builder,
+            AutoCategorizeConfig(
+                auto_categories=["Utilities"],
+                auto_categories_page=cast(Any, "bogus"),
+                layout_export=layout,
+                dock=[],
+                pins=["com.keep"],
+                folders={},
+            ),
+        )
+        folder = builder.pages[2].folders[0]
+        self.assertEqual(folder.name, "Utilities")
+        self.assertEqual([a.bundle_id for a in folder.apps], ["com.apple.calculator"])
 
 
 if __name__ == "__main__":
