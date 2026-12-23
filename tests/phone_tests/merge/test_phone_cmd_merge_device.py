@@ -165,7 +165,7 @@ class TestResolveEcid(unittest.TestCase):
 
         listing = (
             "Type: iPhone18,2\tECID: 0x578D421D8401C\t"
-            "UDID: 00008150-000578D421D8401C Name: Brian Phone\n"
+            "UDID: 00008150-000578D421D8401C Name: Sam Phone\n"
         )
         with patch("phone.device.subprocess.check_output", return_value=listing):
             ecid = map_udid_to_ecid("/usr/bin/cfgutil", "00008150-000578D421D8401C")

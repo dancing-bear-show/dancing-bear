@@ -92,30 +92,30 @@ class TestResolveData(unittest.TestCase):
     def test_explicit_data_path_wins(self):
         """A caller who names a path means it — no config lookup at all."""
         self.assertEqual(
-            _resolve_data(_args(data="/tmp/explicit.json", profile="brian")),  # nosec B108 - test string only, not created or opened
+            _resolve_data(_args(data="/tmp/explicit.json", profile="sam")),  # nosec B108 - test string only, not created or opened
             "/tmp/explicit.json",  # nosec B108 - test string only, not created or opened
         )
 
     def test_explicit_data_wins_even_when_profile_file_exists(self):
         """The override must not be shadowed by a present profile file."""
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp) / "resume" / "brian"
+            base = Path(tmp) / "resume" / "sam"
             base.mkdir(parents=True)
             (base / "data.json").write_text("{}")
             with patch("resume.cli.helpers.config_home", return_value=Path(tmp)):
                 self.assertEqual(
-                    _resolve_data(_args(data="/tmp/wins.json", profile="brian")),  # nosec B108 - test string only, not created or opened
+                    _resolve_data(_args(data="/tmp/wins.json", profile="sam")),  # nosec B108 - test string only, not created or opened
                     "/tmp/wins.json",  # nosec B108 - test string only, not created or opened
                 )
 
     def test_resolves_json_from_profile_dir(self):
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp) / "resume" / "brian"
+            base = Path(tmp) / "resume" / "sam"
             base.mkdir(parents=True)
             target = base / "data.json"
             target.write_text(json.dumps({"name": "Test"}))
             with patch("resume.cli.helpers.config_home", return_value=Path(tmp)):
-                self.assertEqual(_resolve_data(_args(profile="brian")), str(target))
+                self.assertEqual(_resolve_data(_args(profile="sam")), str(target))
 
     def test_resolves_yaml_variants(self):
         """data.yaml and data.yml are accepted, not just JSON."""

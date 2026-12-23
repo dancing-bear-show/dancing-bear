@@ -29,7 +29,7 @@ description: >
   inputs/sad-path-gaps.json before running.
 
 metadata:
-  author: brian
+  author: owner
   created: "2026-08-02"
 
 trigger:

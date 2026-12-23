@@ -528,7 +528,7 @@ class TestGmailClientGetMessageText(_GmailClientTestBase):
             "/* Client-specific Styles */\n"
             "#outlook a{padding:0;}\n"
             ".ReadMsgBody{width:100%;}\n"
-            "Dear Brian,\n\nGrand Total $90.00\n"
+            "Dear Sam,\n\nGrand Total $90.00\n"
         )
         encoded = base64.urlsafe_b64encode(css_body.encode("utf-8")).decode("utf-8")
 
@@ -543,7 +543,7 @@ class TestGmailClientGetMessageText(_GmailClientTestBase):
         result = self.client.get_message_text("m8")
         self.assertNotIn("ReadMsgBody", result)
         self.assertNotIn("/*", result)
-        self.assertIn("Dear Brian,", result)
+        self.assertIn("Dear Sam,", result)
         self.assertIn("Grand Total $90.00", result)
 
 

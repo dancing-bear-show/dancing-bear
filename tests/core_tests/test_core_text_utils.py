@@ -14,7 +14,7 @@ class TestStripCssBoilerplate(unittest.TestCase):
             ".ReadMsgBody{width:100%;}\n"
             ".ExternalClass{width:100%;}\n"
             ".td-txlineitems-right { width: 40%; }\n"
-            "Dear Brian,\n\n"
+            "Dear Sam,\n\n"
             "Thank you for choosing Massage Addict Richmond Hill\n\n"
             "** RECEIPT OF SALE **\n\n"
             "Grand Total $90.00\n"
@@ -30,7 +30,7 @@ class TestStripCssBoilerplate(unittest.TestCase):
         self.assertNotIn("ExternalClass", result)
         self.assertNotIn("td-txlineitems-right", result)
         # Real content survives.
-        self.assertIn("Dear Brian,", result)
+        self.assertIn("Dear Sam,", result)
         self.assertIn("Massage Addict Richmond Hill", result)
         self.assertIn("RECEIPT OF SALE", result)
         self.assertIn("Grand Total $90.00", result)
