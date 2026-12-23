@@ -405,5 +405,80 @@ class TestExportScheduleProcessor(unittest.TestCase):
             self.assertEqual(envelope.payload.rows[1]["subject"], "Later")
 
 
+def _sync_payload(delete_missing: bool = True, delete_unplanned: bool = True) -> SyncRequest:
+    return SyncRequest(
+        plan_path=Path("plan.yaml"),
+        calendar="Work",
+        from_date="2025-01-15",
+        to_date="2025-01-20",
+        match="subject-time",
+        delete_missing=delete_missing,
+        delete_unplanned_series=delete_unplanned,
+        apply=True,
+        auth=OutlookServiceConfig(),
+    )
+
+
+class TestSyncHelpersEdges(unittest.TestCase):
+    def test_dry_run_lists_at_most_ten_series_and_oneoffs(self):
+        series = [{"subject": f"S{i}", "repeat": "weekly"} for i in range(12)]
+        oneoffs = [{"subject": f"O{i}", "start": "a", "end": "b"} for i in range(12)]
+        cfg = DryRunConfig(
+            to_create_series=series,
+            to_create_oneoffs=oneoffs,
+            to_delete_occurrence_ids=[],
+            to_delete_series_master_ids=[],
+            match_mode="subject-time",
+        )
+        lines = _build_dry_run_lines(_sync_payload(False, False), cfg)
+        self.assertIn("Would create series: 12", lines)
+        self.assertIn("Would create one-offs: 12", lines)
+        self.assertTrue(any("S9 " in line for line in lines))
+        self.assertFalse(any("S10 " in line for line in lines))
+        self.assertTrue(any("O9 " in line for line in lines))
+        self.assertFalse(any("O10 " in line for line in lines))
+
+    def test_dry_run_omits_series_line_without_delete_unplanned(self):
+        cfg = DryRunConfig(
+            to_create_series=[],
+            to_create_oneoffs=[],
+            to_delete_occurrence_ids=["o1"],
+            to_delete_series_master_ids=["m1"],
+            match_mode="subject-time",
+        )
+        without = _build_dry_run_lines(_sync_payload(True, False), cfg)
+        with_series = _build_dry_run_lines(_sync_payload(True, True), cfg)
+        self.assertIn("Would delete extraneous occurrences: 1 (match=subject-time)", without)
+        self.assertFalse(any("unplanned" in line for line in without))
+        self.assertIn("Would delete entire unplanned series: 1", with_series)
+
+    def test_execute_creates_does_not_count_failed_event(self):
+        svc = MagicMock()
+        svc.ensure_calendar.return_value = "cal-id"
+        svc.create_event.side_effect = [{"id": "e1"}, RuntimeError("boom")]
+        oneoffs = [
+            {"subject": "Good", "start": "2025-01-15T10:00", "end": "2025-01-15T11:00"},
+            {"subject": "Bad", "start": "2025-01-16T10:00", "end": "2025-01-16T11:00"},
+        ]
+        lines, created = _execute_sync_creates(svc, _sync_payload(), [], oneoffs)
+        self.assertEqual(created, 1)
+        self.assertIn("Failed to create event 'Bad': boom", lines)
+        self.assertIn("Created: Good (id=e1)", lines)
+
+    def test_execute_deletes_skips_series_when_delete_unplanned_off(self):
+        raw_client = MagicMock()
+        deleted = _execute_sync_deletes(
+            raw_client, "cal-id", _sync_payload(True, False), ["occ1"], ["master1"]
+        )
+        self.assertEqual(deleted, 1)
+        raw_client.delete_event.assert_called_once_with("occ1", calendar_id="cal-id")
+        raw_client.reset_mock()
+        deleted = _execute_sync_deletes(
+            raw_client, "cal-id", _sync_payload(True, True), ["occ1"], ["master1"]
+        )
+        self.assertEqual(deleted, 2)
+        raw_client.delete_event.assert_any_call("master1", calendar_id="cal-id")
+
+
 if __name__ == "__main__":
     unittest.main()
