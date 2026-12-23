@@ -451,5 +451,147 @@ class TestKeywordMatcherMatchesSadPath(KeywordMatcherTestMixin, unittest.TestCas
         self.assertFalse(self.matcher.matches("Python developer"))
 
 
+class TestKeywordMatcherSynonymRegistrationEdges(KeywordMatcherTestMixin, unittest.TestCase):
+    """Edge cases for add_synonym / add_synonyms registration."""
+
+    def test_add_synonym_repeated_alias_is_stored_once_and_matches_case_insensitively(self):
+        self.matcher.add_synonym("Python", "py")
+        self.assertEqual(self.matcher.get_aliases("Python"), ["py"])
+        self.matcher.add_synonym("Python", "py")
+        self.assertEqual(self.matcher.get_aliases("Python"), ["py"])
+        self.assertEqual(self.matcher.canonicalize("PY"), "Python")
+
+    def test_add_synonyms_skips_empty_aliases_and_tolerates_none_values(self):
+        self.matcher.add_synonyms({"Python": ["py", "", None], "Go": None})
+        self.assertEqual(self.matcher.get_aliases("Python"), ["py"])
+        self.assertEqual(self.matcher.canonicalize("py"), "Python")
+        self.assertEqual(self.matcher.canonicalize(""), "")
+        self.assertEqual(self.matcher.get_aliases("Go"), [])
+        self.assertEqual(self.matcher.canonicalize("go"), "Go")
+
+    def test_add_synonyms_none_mapping_registers_nothing_and_returns_self(self):
+        result = self.matcher.add_synonyms(None)
+        self.assertIs(result, self.matcher)
+        self.assertEqual(self.matcher.canonicalize("Python"), "Python")
+        self.assertEqual(self.matcher.get_aliases("Python"), [])
+
+    def test_add_synonyms_repeated_alias_is_stored_once(self):
+        self.matcher.add_synonyms({"Python": ["py"]})
+        self.matcher.add_synonyms({"Python": ["py", "python3"]})
+        self.assertEqual(self.matcher.get_aliases("Python"), ["py", "python3"])
+
+
+class TestKeywordMatchEngineRegistrationEdges(KeywordMatcherTestMixin, unittest.TestCase):
+    """Edge cases for add_keywords / add_keywords_from_spec."""
+
+    def test_add_keywords_skips_empty_entries_and_tolerates_none(self):
+        result = self.matcher.add_keywords(["Python", "", None, "Go"])
+        self.assertIs(result, self.matcher)
+        self.assertEqual(self.matcher.keywords, ["Python", "Go"])
+        self.matcher.add_keywords(None)
+        self.assertEqual(self.matcher.keywords, ["Python", "Go"])
+
+    def test_add_keywords_canonicalizes_aliases_into_one_entry(self):
+        self.matcher.add_synonyms({"Python": ["py"]})
+        self.matcher.add_keywords(["py", "Python"], tier="required", weight=4)
+        self.assertEqual(self.matcher.keywords, ["Python"])
+        info = self.matcher.get_keyword_info("py")
+        self.assertIsNotNone(info)
+        self.assertEqual(info.weight, 4)
+
+    def test_add_keywords_from_spec_tolerates_null_sections_and_skips_blank_items(self):
+        spec = {
+            "required": None,
+            "preferred": [{"weight": 5}, "", "Docker"],
+            "nice": [{"name": "Git", "weight": 2}],
+            "categories": {"cloud": None, "tools": ["Make"]},
+        }
+        result = self.matcher.add_keywords_from_spec(spec)
+        self.assertIs(result, self.matcher)
+        self.assertEqual(sorted(self.matcher.keywords), ["Docker", "Git", "Make"])
+        self.assertEqual(self.matcher.get_keyword_info("Git").tier, "nice")
+        self.assertEqual(self.matcher.get_keyword_info("Git").weight, 2)
+        self.assertEqual(self.matcher.get_keyword_info("Make").category, "tools")
+
+    def test_add_keywords_from_spec_null_categories_and_empty_spec_register_nothing(self):
+        self.matcher.add_keywords_from_spec({})
+        self.matcher.add_keywords_from_spec({"categories": None})
+        self.assertEqual(self.matcher.keywords, [])
+
+
+class TestKeywordMatchEngineMatchingEdges(KeywordMatcherTestMixin, unittest.TestCase):
+    """Edge cases for find_matching_keywords / score_texts."""
+
+    def test_find_matching_keywords_skips_empty_and_dedupes_by_canonical(self):
+        self.matcher.add_synonyms({"Python": ["py"]})
+        matched = self.matcher.find_matching_keywords(
+            "py developer", ["Python", "py", "", None, "Java"]
+        )
+        self.assertEqual(matched, ["Python"])
+
+    def test_find_matching_keywords_none_keywords_returns_empty_list(self):
+        self.assertEqual(self.matcher.find_matching_keywords("Python", None), [])
+        self.assertEqual(self.matcher.find_matching_keywords("Python", ["Python"]), ["Python"])
+
+    def test_find_matching_keywords_without_synonym_expansion_misses_alias(self):
+        self.matcher.add_synonyms({"Python": ["py"]})
+        self.assertEqual(
+            self.matcher.find_matching_keywords("py dev", ["Python"], expand_synonyms=False), []
+        )
+        self.assertEqual(self.matcher.find_matching_keywords("py dev", ["Python"]), ["Python"])
+
+    def test_score_texts_none_and_empty_inputs_score_zero(self):
+        self.matcher.add_keyword("Python", weight=3)
+        self.assertEqual(self.matcher.score_texts(None), 0)
+        self.assertEqual(self.matcher.score_texts([]), 0)
+        self.assertEqual(self.matcher.score_texts(["", "Java"]), 0)
+        self.assertEqual(self.matcher.score_texts(["", "Python"]), 3)
+
+    def test_score_texts_without_registered_keywords_scores_zero(self):
+        self.assertEqual(self.matcher.score_texts(["Python developer"]), 0)
+
+    def test_score_texts_counts_synonym_hits_across_texts_once(self):
+        self.matcher.add_synonyms({"Python": ["py"]})
+        self.matcher.add_keyword("Python", weight=3)
+        self.assertEqual(self.matcher.score_texts(["py dev", "Python dev"]), 3)
+        self.assertEqual(
+            self.matcher.score_texts(["py dev"], expand_synonyms=False),
+            0,
+        )
+
+
+class TestExpandKeywordsEdges(unittest.TestCase):
+    """Edge cases for the standalone expand_keywords helper."""
+
+    def test_expand_keywords_skips_empty_inputs_and_empty_aliases(self):
+        expanded = expand_keywords(
+            ["Python", "", None],
+            synonyms={"Python": ["py", ""]},
+        )
+        self.assertEqual(expanded, ["Python", "py"])
+
+    def test_expand_keywords_none_keywords_returns_empty_list(self):
+        self.assertEqual(expand_keywords(None, synonyms={"Python": ["py"]}), [])
+        self.assertEqual(expand_keywords(["Python"], synonyms={"Python": ["py"]}), ["Python", "py"])
+
+
+class TestMatchResultToDictEdges(unittest.TestCase):
+    """Edge cases for MatchResult.to_dict."""
+
+    def test_to_dict_keeps_none_category_and_omits_contexts(self):
+        result = MatchResult(
+            keyword="Go",
+            tier="nice",
+            weight=1,
+            category=None,
+            count=2,
+            contexts=["[summary] Go dev"],
+        )
+        self.assertEqual(
+            result.to_dict(),
+            {"skill": "Go", "tier": "nice", "weight": 1, "category": None, "count": 2},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
