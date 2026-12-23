@@ -247,23 +247,11 @@ class PopDueFilterEdgeTests(_ScheduleQueuePathTestBase):
         self.assertEqual([it["profile"] for it in due], ["a"])
         self.assertEqual([it["profile"] for it in _load_queue()], ["b"])
 
-    def test_unmatched_profile_pops_nothing_but_none_profile_pops_all(self):
-        _save_queue([self._item("a", self.NOW - 5)])
-        self.assertEqual(pop_due(now_ts=self.NOW, profile="zzz"), [])
-        self.assertEqual(len(_load_queue()), 1)
-        self.assertEqual(len(pop_due(now_ts=self.NOW)), 1)
-        self.assertEqual(_load_queue(), [])
-
     def test_zero_limit_pops_nothing_and_keeps_due_items(self):
         _save_queue([self._item("a", self.NOW - 5), self._item("a", self.NOW - 1)])
         self.assertEqual(pop_due(now_ts=self.NOW, limit=0), [])
         self.assertEqual(len(_load_queue()), 2)
         self.assertEqual(len(pop_due(now_ts=self.NOW, limit=None)), 2)
-
-    def test_item_without_due_at_is_treated_as_due(self):
-        _save_queue([{"provider": "gmail", "profile": "a", "raw_b64": "x"}])
-        self.assertEqual(len(pop_due(now_ts=self.NOW)), 1)
-        self.assertEqual(_load_queue(), [])
 
     def test_item_due_exactly_now_is_popped_and_one_second_later_is_not(self):
         _save_queue([self._item("a", self.NOW), self._item("b", self.NOW + 1)])

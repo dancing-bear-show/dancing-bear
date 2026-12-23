@@ -241,7 +241,9 @@ class TestCmdRulesExportEdges(unittest.TestCase):
     def test_tilde_out_path_expands_to_home(self):
         from desk.cli import cmd_rules_export
 
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as cwd:
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(cwd)
             args = MagicMock()
             args.out = "~/sub/rules.yaml"
             with patch.dict(os.environ, {"HOME": td}):
@@ -252,7 +254,7 @@ class TestCmdRulesExportEdges(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertTrue(os.path.exists(expected))
             self.assertIn(expected, buf.getvalue())
-            self.assertFalse(os.path.exists(os.path.join(os.getcwd(), "~")))
+            self.assertNotIn("~", os.listdir(cwd))
 
     def test_bare_filename_writes_to_cwd(self):
         from desk.cli import cmd_rules_export

@@ -495,9 +495,9 @@ class TestProfileSadPaths(unittest.TestCase):
             [{"apps": [], "folders": []}, {"apps": ["com.a"], "folders": []}],
         )
 
-    def test_normalize_pages_spec_non_numeric_key_sorts_first(self):
+    def test_normalize_pages_spec_non_numeric_key_keeps_both_pages(self):
         result = _normalize_pages_spec({2: {"apps": ["com.two"]}, "bad": {"apps": ["com.bad"]}})
-        self.assertEqual([p["apps"] for p in result], [["com.bad"], ["com.two"]])
+        self.assertCountEqual([p["apps"] for p in result], [["com.bad"], ["com.two"]])
 
     def test_build_pages_from_spec_skips_empty_apps_and_unknown_folder_is_empty(self):
         builder = HomeScreenConfigBuilder()

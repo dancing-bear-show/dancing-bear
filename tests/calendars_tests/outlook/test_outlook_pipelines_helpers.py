@@ -134,6 +134,17 @@ class TestDedupHelpers(TestCase):
         )
         self.assertEqual(proc._pick_keep_delete(ctx, payload), ("A", ["B"]))
 
+    def test_pick_keep_delete_standardized_only_falls_through_to_base_keep(self):
+        proc = self._make_processor()
+        from calendars.outlook_pipelines._context import DedupSelectionContext
+        from calendars.outlook_pipelines.dedup import OutlookDedupRequest
+
+        ctx = DedupSelectionContext(
+            sorted_sids=["A", "B"], std=["A"], non=[], newest="B", oldest="A"
+        )
+        payload = OutlookDedupRequest(service=MagicMock(), delete_standardized=True)
+        self.assertEqual(proc._pick_keep_delete(ctx, payload), ("A", ["B"]))
+
 
 # --- schedule_import.py helper tests ---
 
@@ -365,7 +376,7 @@ class TestAddHelpers(TestCase):
         self.assertIn("[dry-run]", logs[0])
         svc.create_recurring_event.assert_not_called()
 
-    def test_create_recurring_rejects_non_string_times_and_reports_service_error(self):
+    def test_create_recurring_skips_missing_end_time_and_logs_service_error(self):
         proc = self._make_processor()
         from calendars.outlook_pipelines._context import EventProcessingContext
         from calendars.outlook_pipelines.add import OutlookAddRequest

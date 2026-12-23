@@ -126,6 +126,31 @@ class TestMainColumnRenderers(unittest.TestCase):
 
         self.assertEqual(len(cell.paragraphs), 1)
 
+    def test_render_main_section_heading_applies_valid_h1_color(self):
+        from resume.docx_sidebar_cells import _render_main_section_heading
+
+        cell = _make_fake_cell()
+        with patch("resume.docx_sidebar_cells.RGBColor") as rgb_color:
+            _render_main_section_heading(cell, "Experience", {"h1_color": "#D4A84B"})
+
+        rgb_color.assert_called_once_with(0xD4, 0xA8, 0x4B)
+        run = cell.paragraphs[0].runs[0]
+        self.assertEqual(run.text, "Experience")
+        self.assertIs(run.font.color.rgb, rgb_color.return_value)
+
+    def test_render_main_section_heading_skips_invalid_h1_color(self):
+        from resume.docx_sidebar_cells import _render_main_section_heading
+
+        cell = _make_fake_cell()
+        with patch("resume.docx_sidebar_cells.RGBColor") as rgb_color:
+            _render_main_section_heading(cell, "Experience", {"h1_color": "not-a-color"})
+
+        rgb_color.assert_not_called()
+        self.assertEqual(len(cell.paragraphs), 1)
+        run = cell.paragraphs[0].runs[0]
+        self.assertEqual(run.text, "Experience")
+        self.assertTrue(run.bold)
+
     def test_render_main_education(self):
         """Test rendering education in main column."""
         from resume.docx_sidebar_main import _render_main_education

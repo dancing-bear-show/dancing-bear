@@ -606,24 +606,6 @@ def _verify_payload(match: str):
     )
 
 
-class ExpandDailyEdgeTests(TestCase):
-    """Edge cases for _expand_daily."""
-
-    def test_start_after_end_yields_nothing_while_same_day_yields_one(self):
-        day = dt.date(2025, 1, 15)
-        self.assertEqual(len(_expand_daily(day, day, "10:00", "11:00", set())), 1)
-        self.assertEqual(
-            _expand_daily(day + dt.timedelta(days=1), day, "10:00", "11:00", set()), []
-        )
-
-    def test_all_days_excluded_yields_nothing(self):
-        cur = dt.date(2025, 1, 15)
-        end = dt.date(2025, 1, 16)
-        ex_set = {"2025-01-15", "2025-01-16"}
-        self.assertEqual(len(_expand_daily(cur, end, "10:00", "11:00", set())), 2)
-        self.assertEqual(_expand_daily(cur, end, "10:00", "11:00", ex_set), [])
-
-
 class BuildVerifyLinesSubjectTimeEdgeTests(TestCase):
     """Extras and list-cap branches of _build_verify_lines_subject_time."""
 

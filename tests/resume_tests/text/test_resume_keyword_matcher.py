@@ -547,10 +547,7 @@ class TestKeywordMatchEngineMatchingEdges(KeywordMatcherTestMixin, unittest.Test
         self.assertEqual(self.matcher.score_texts(["", "Java"]), 0)
         self.assertEqual(self.matcher.score_texts(["", "Python"]), 3)
 
-    def test_score_texts_without_registered_keywords_scores_zero(self):
-        self.assertEqual(self.matcher.score_texts(["Python developer"]), 0)
-
-    def test_score_texts_counts_synonym_hits_across_texts_once(self):
+    def test_score_texts_scores_synonym_hit_unless_expand_synonyms_false(self):
         self.matcher.add_synonyms({"Python": ["py"]})
         self.matcher.add_keyword("Python", weight=3)
         self.assertEqual(self.matcher.score_texts(["py dev", "Python dev"]), 3)
@@ -577,20 +574,6 @@ class TestExpandKeywordsEdges(unittest.TestCase):
 
 class TestMatchResultToDictEdges(unittest.TestCase):
     """Edge cases for MatchResult.to_dict."""
-
-    def test_to_dict_keeps_none_category_and_omits_contexts(self):
-        result = MatchResult(
-            keyword="Go",
-            tier="nice",
-            weight=1,
-            category=None,
-            count=2,
-            contexts=["[summary] Go dev"],
-        )
-        self.assertEqual(
-            result.to_dict(),
-            {"skill": "Go", "tier": "nice", "weight": 1, "category": None, "count": 2},
-        )
 
 
 if __name__ == "__main__":

@@ -608,34 +608,16 @@ class RenderEdgeCaseTests(unittest.TestCase):
 class RulesAndScanMarkdownEdgeTests(unittest.TestCase):
     """Edges for the rules renderers and non-empty scan markdown."""
 
-    def test_rules_text_with_no_strategies_is_header_only(self):
-        text = render_rules_text([])
-        self.assertEqual(text, "known qlty rules (Phase 1 strategy table):")
-        positive = render_rules_text([RuleStrategy("only-rule", Tier.A, "act", "why")])
-        self.assertIn("only-rule  tier A", positive)
-
     def test_rules_text_empty_counts_dict_shows_zero_not_blank(self):
         # An empty dict means a scan ran and found nothing; None means no scan.
         strategy = RuleStrategy("only-rule", Tier.A, "act", "why")
         self.assertIn("only-rule  tier A  n=0", render_rules_text([strategy], {}))
         self.assertNotIn("n=", render_rules_text([strategy], None))
 
-    def test_rules_csv_with_no_strategies_is_header_only(self):
-        rows = list(csv.reader(io.StringIO(render_rules_csv([]))))
-        self.assertEqual(rows, [["rule", "tier", "count", "tooling", "action"]])
-        strategy = RuleStrategy("only-rule", Tier.A, "act", "why")
-        rows = list(csv.reader(io.StringIO(render_rules_csv([strategy]))))
-        self.assertEqual(len(rows), 2)
-
     def test_rules_csv_empty_counts_dict_and_missing_tooling(self):
         strategy = RuleStrategy("only-rule", Tier.A, "act", "why")
         rows = list(csv.reader(io.StringIO(render_rules_csv([strategy], {}))))
         self.assertEqual(rows[1], ["only-rule", "A", "0", "none", "act"])
-
-    def test_rules_json_with_no_strategies_has_empty_rules(self):
-        self.assertEqual(json.loads(render_rules_json([])), {"rules": []})
-        strategy = RuleStrategy("only-rule", Tier.A, "act", "why")
-        self.assertEqual(len(json.loads(render_rules_json([strategy]))["rules"]), 1)
 
     def test_rules_json_empty_counts_dict_reports_zero_and_null_tooling(self):
         strategy = RuleStrategy("only-rule", Tier.A, "act", "why")

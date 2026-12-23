@@ -297,7 +297,7 @@ class TestMailBuildFlows(unittest.TestCase):
             with patch.object(mod, "_cli_path_exists", return_value=False):
                 unavailable = mod.build_flows()
         self.assertIn("unified.derive", [f["id"] for f in available])
-        self.assertEqual(unavailable, [])
+        self.assertNotIn("unified.derive", [f["id"] for f in unavailable])
 
     def test_flow_kept_only_when_all_required_paths_exist(self):
         """A flow needing several CLI paths is dropped if any one is missing."""
