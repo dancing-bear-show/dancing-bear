@@ -348,5 +348,68 @@ class TestCLIAppSadPaths(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 2)
 
 
+class TestCommandRegistrationEdges(unittest.TestCase):
+    """Edge cases in how command() resolves names and consumes pending args."""
+
+    def setUp(self):
+        self.app = CLIApp("test", "Test", add_common_args=False)
+
+    def test_explicit_parent_keeps_dotted_name_unsplit(self):
+        @self.app.command("a.b", parent="grp")
+        def cmd(args):
+            return 0
+
+        self.assertIn("grp.a.b", self.app._commands)
+        self.assertNotIn("a.b", self.app._commands)
+        self.assertEqual(self.app._commands["grp.a.b"].name, "a.b")
+        self.assertEqual(self.app._commands["grp.a.b"].parent, "grp")
+
+    def test_space_separated_name_splits_into_parent_and_name(self):
+        @self.app.command("outlook add")
+        def cmd(args):
+            return 0
+
+        cmd_def = self.app._commands["outlook.add"]
+        self.assertEqual((cmd_def.parent, cmd_def.name), ("outlook", "add"))
+
+    def test_multi_dot_name_splits_only_on_first_dot(self):
+        @self.app.command("a.b.c")
+        def cmd(args):
+            return 0
+
+        cmd_def = self.app._commands["a.b.c"]
+        self.assertEqual((cmd_def.parent, cmd_def.name), ("a", "b.c"))
+
+    def test_pending_arguments_consumed_by_command_not_inherited_by_next(self):
+        @self.app.command("first")
+        @self.app.argument("--x")
+        def first(args):
+            return 0
+
+        @self.app.command("second")
+        def second(args):
+            return 0
+
+        self.assertEqual(len(self.app._commands["first"].arguments), 1)
+        self.assertEqual(self.app._commands["second"].arguments, [])
+        self.assertEqual(self.app._pending_arguments, [])
+
+    def test_group_command_consumes_pending_arguments(self):
+        grp = self.app.group("g")
+
+        @grp.command("one")
+        @grp.argument("--y")
+        def one(args):
+            return 0
+
+        @grp.command("two")
+        def two(args):
+            return 0
+
+        self.assertEqual(len(self.app._commands["g.one"].arguments), 1)
+        self.assertEqual(self.app._commands["g.two"].arguments, [])
+        self.assertEqual(self.app._pending_arguments, [])
+
+
 if __name__ == "__main__":
     unittest.main()
