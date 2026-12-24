@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 from datetime import date
 from decimal import Context, Decimal, InvalidOperation, localcontext
 
@@ -172,30 +173,36 @@ def _format_comb(raw: str, f: FieldSpec) -> str:
     return text.rjust(f.length or 0) if f.align == "right" else text
 
 
+def _format_choice(raw: str, f: FieldSpec) -> str:
+    key = raw.strip()
+    if key not in (f.options or {}):
+        raise FormatError("option")
+    return key
+
+
+def _fmt_date_split(raw: str, f: FieldSpec) -> list[tuple[str | None, str]]:
+    parts = _date_parts(parse_date(raw), f)
+    return [(p, parts[p]) for p in f.parts]
+
+
+# kind -> renderer; checkbox (the remaining kind) is handled by the fallback.
+_FORMATTERS: dict[str, Callable[[str, FieldSpec], list[tuple[str | None, str]]]] = {
+    "text": lambda raw, f: [(None, _check_text(raw, f))],
+    "money": lambda raw, f: _render_money(parse_money(raw, f), f),
+    "integer": lambda raw, f: [(None, str(parse_integer(raw)))],
+    "date": lambda raw, f: [(None, _date_text(parse_date(raw), f))],
+    "date-split": _fmt_date_split,
+    "split": _split_parts,
+    "comb": lambda raw, f: [(None, _format_comb(raw, f))],
+    "choice": lambda raw, f: [(None, _format_choice(raw, f))],
+}
+
+
 def format_value(spec_field: FieldSpec, raw: str) -> list[tuple[str | None, str]]:
     """Parse + render a value as [(part_or_None, text)]. Raises FormatError."""
-    f = spec_field
-    kind = f.kind
-    if kind == "text":
-        return [(None, _check_text(raw, f))]
-    if kind == "money":
-        return _render_money(parse_money(raw, f), f)
-    if kind == "integer":
-        return [(None, str(parse_integer(raw)))]
-    if kind == "date":
-        return [(None, _date_text(parse_date(raw), f))]
-    if kind == "date-split":
-        parts = _date_parts(parse_date(raw), f)
-        return [(p, parts[p]) for p in f.parts]
-    if kind == "split":
-        return _split_parts(raw, f)
-    if kind == "comb":
-        return [(None, _format_comb(raw, f))]
-    if kind == "choice":
-        key = raw.strip()
-        if key not in (f.options or {}):
-            raise FormatError("option")
-        return [(None, key)]
+    formatter = _FORMATTERS.get(spec_field.kind)
+    if formatter is not None:
+        return formatter(raw, spec_field)
     return [(None, "true" if parse_bool(raw) else "false")]
 
 
@@ -205,10 +212,7 @@ def canonical(spec_field: FieldSpec, raw: str) -> str:
     if kind == "checkbox":
         return "true" if parse_bool(raw) else "false"
     if kind == "choice":
-        key = raw.strip()
-        if key not in (spec_field.options or {}):
-            raise FormatError("option")
-        return key
+        return _format_choice(raw, spec_field)
     if kind in ("date", "date-split"):
         return parse_date(raw).isoformat()
     if kind == "money":
@@ -235,6 +239,36 @@ def typed_value(spec_field: FieldSpec, raw: str) -> Decimal | int | date | bool 
 # ------------------------------------------------------------------ worst case
 
 
+def _worst_text(f: FieldSpec) -> list[tuple[str | None, str]]:
+    return [(None, _WIDE * f.max_len)] if f.max_len else []
+
+
+def _worst_date(f: FieldSpec) -> list[tuple[str | None, str]]:
+    return [(None, f.sep.join(_zero_parts(f)[p] for p in _order_parts(f.order)))]
+
+
+def _worst_date_split(f: FieldSpec) -> list[tuple[str | None, str]]:
+    zeros = _zero_parts(f)
+    return [(p, zeros[p]) for p in f.parts]
+
+
+def _worst_split(f: FieldSpec) -> list[tuple[str | None, str]]:
+    fill = "0" if f.charset == "digits" else _WIDE
+    return [(str(k + 1), fill * w) for k, w in enumerate(f.widths or ())]
+
+
+# kind -> worst-case renderer; choice and checkbox have none.
+_WORST_CASE: dict[str, Callable[[FieldSpec], list[tuple[str | None, str]]]] = {
+    "text": _worst_text,
+    "money": lambda f: _worst_money(f),
+    "integer": lambda f: [(None, "0" * f.max_digits)],
+    "date": _worst_date,
+    "date-split": _worst_date_split,
+    "split": _worst_split,
+    "comb": lambda f: [(None, _WIDE * (f.length or 0))],
+}
+
+
 def worst_case(spec_field: FieldSpec) -> list[tuple[str | None, str]]:
     """Worst-case rendered text per part for preflight overflow checks.
 
@@ -242,25 +276,8 @@ def worst_case(spec_field: FieldSpec) -> list[tuple[str | None, str]]:
     returns ``length`` wide glyphs (the caller compares per-cell width);
     choice and checkbox return [].
     """
-    f = spec_field
-    kind = f.kind
-    if kind == "text":
-        return [(None, _WIDE * f.max_len)] if f.max_len else []
-    if kind == "money":
-        return _worst_money(f)
-    if kind == "integer":
-        return [(None, "0" * f.max_digits)]
-    if kind == "date":
-        return [(None, f.sep.join(_zero_parts(f)[p] for p in _order_parts(f.order)))]
-    if kind == "date-split":
-        zeros = _zero_parts(f)
-        return [(p, zeros[p]) for p in f.parts]
-    if kind == "split":
-        fill = "0" if f.charset == "digits" else _WIDE
-        return [(str(k + 1), fill * w) for k, w in enumerate(f.widths or ())]
-    if kind == "comb":
-        return [(None, _WIDE * (f.length or 0))]
-    return []
+    builder = _WORST_CASE.get(spec_field.kind)
+    return builder(spec_field) if builder is not None else []
 
 
 def _zero_parts(f: FieldSpec) -> dict[str, str]:

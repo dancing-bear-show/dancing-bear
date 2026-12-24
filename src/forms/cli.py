@@ -52,7 +52,7 @@ def run_guarded(command: str, body: Callable[[], Report]) -> Report:
     """Run a command body; turn any failure into a Finding (type name / code only)."""
     try:
         return body()
-    except (UsageError, CLIError):
+    except CLIError:
         raise
     except SpecError as exc:
         report = Report(command)
