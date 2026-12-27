@@ -257,10 +257,21 @@ def _worst_split(f: FieldSpec) -> list[tuple[str | None, str]]:
     return [(str(k + 1), fill * w) for k, w in enumerate(f.widths or ())]
 
 
+def _worst_money(f: FieldSpec) -> list[tuple[str | None, str]]:
+    int_part = _group("9" * f.max_digits, f.thousands).replace("9", "0")
+    sign = f.allow_negative
+    if f.split == "dollars_cents":
+        return [("dollars", ("-" if sign else "") + f.symbol + int_part), ("cents", "00")]
+    body = f.symbol + int_part + ("." + "0" * f.decimals if f.decimals > 0 else "")
+    if sign:
+        body = f"({body})" if f.negative == "paren" else f"-{body}"
+    return [(None, body)]
+
+
 # kind -> worst-case renderer; choice and checkbox have none.
 _WORST_CASE: dict[str, Callable[[FieldSpec], list[tuple[str | None, str]]]] = {
     "text": _worst_text,
-    "money": lambda f: _worst_money(f),
+    "money": _worst_money,
     "integer": lambda f: [(None, "0" * f.max_digits)],
     "date": _worst_date,
     "date-split": _worst_date_split,
@@ -282,14 +293,3 @@ def worst_case(spec_field: FieldSpec) -> list[tuple[str | None, str]]:
 
 def _zero_parts(f: FieldSpec) -> dict[str, str]:
     return {"year": "0" * f.year, "month": "00", "day": "00"}
-
-
-def _worst_money(f: FieldSpec) -> list[tuple[str | None, str]]:
-    int_part = _group("9" * f.max_digits, f.thousands).replace("9", "0")
-    sign = f.allow_negative
-    if f.split == "dollars_cents":
-        return [("dollars", ("-" if sign else "") + f.symbol + int_part), ("cents", "00")]
-    body = f.symbol + int_part + ("." + "0" * f.decimals if f.decimals > 0 else "")
-    if sign:
-        body = f"({body})" if f.negative == "paren" else f"-{body}"
-    return [(None, body)]
