@@ -44,7 +44,7 @@ Notes on `blame` / `tips` / `compare`:
 - Repo path decoding is lossy; `.claude/worktrees/<name>` dirs fold into the parent repo.
 - `tool_use` events without a message key are not deduplicated.
 - Stage agents in subagent transcripts land in `(none)` for `--by workflow`.
-- `_billable_events` vs `get_windowed_totals`/`_unbilled_part` may differ when output grows across copies.
+- `transcript_billing.billable_events` vs `get_windowed_totals`/`transcript_billing.unbilled_part` may differ when output grows across copies.
 - `--days` (blame/tips/compare/history) vs `--since` (sessions/agents/cost-breakdown).
 - Top-level `compare` is transcript-based; `otel compare` is session-vs-session.
 
@@ -99,6 +99,7 @@ flowchart TB
 - `cli_formatters.py` — pure formatting helpers; no I/O side effects
 - `_cli_sessions.py`, `_cli_agents.py` — subcommand implementations
 - `providers/transcript.py` — `TranscriptProvider`; parses Claude Code JSONL under `~/.claude/projects`
+- `providers/transcript_billing.py` — billing dedup: `billable_events`, `unbilled_part`, `accumulate_windowed_event`
 - `parser.py`, `_transcript_record_parser.py` — transcript record parsing
 - `parse_transcripts.py` / `parse_transcripts_io.py` / `parse_transcripts_emit.py` — `parse-transcripts` command
 - `pricing.py` — the shared model price table and cost helpers (`compute_cost`, `compute_raw_cost`); OTel `get_model_performance` and prompt metrics still use a legacy formula (deferred)
