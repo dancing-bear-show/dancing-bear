@@ -22,6 +22,7 @@ Lint checks:
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 
 from tests.workflow_tests.helpers.factories import (
     make_stage_spec,
@@ -32,6 +33,8 @@ from tests.workflow_tests.helpers.factories import (
 from workflow.compiler import compile_workflow, resolve_params
 from workflow.linter_types import LintWarning
 from workflow.models import (
+    DomainRule,
+    RuleSeverity,
     StageKind,
     ValidationStrategy,
 )
@@ -171,6 +174,32 @@ class TestValidationCriteriaParamResolution(unittest.TestCase):
         self.assertNotIn("All criteria in {validation_criteria} are checked", criteria)
         # The rendered literal '|' must not appear in any criterion.
         self.assertFalse(any("|" in c for c in criteria))
+
+    def test_only_criteria_change_other_validation_fields_preserved(self) -> None:
+        """Compilation keeps strategy, domain_rules and max_revisions untouched."""
+        rules = (
+            DomainRule(id="r1", description="rule one", severity=RuleSeverity.critical),
+            DomainRule(id="r2", description="rule two", source_cmd="./bin/x"),
+        )
+        spec = make_validation_spec(
+            strategy=ValidationStrategy.cross_unit,
+            criteria=("check {item}",),
+            domain_rules=rules,
+            max_revisions=5,
+        )
+        stage = make_stage_spec(name="vtr-validate", kind=StageKind.validate, validation=spec)
+        wf = make_workflow_definition(
+            trigger=make_trigger_spec(source="manual", params={"item": "a|b"}),
+            stages=(stage,),
+        )
+        resolved = compile_workflow(wf).resolved_stages["vtr-validate"].spec.validation
+        self.assertIsNotNone(resolved)
+        assert resolved is not None  # nosec B101 - type narrowing for static analysis
+        self.assertEqual(resolved.criteria, ("check a", "check b"))
+        self.assertEqual(resolved, replace(spec, criteria=("check a", "check b")))
+        self.assertEqual(resolved.domain_rules, rules)
+        self.assertEqual(resolved.max_revisions, 5)
+        self.assertEqual(resolved.strategy, ValidationStrategy.cross_unit)
 
     def test_criterion_literal_pipe_with_non_pipe_param_stays_whole(self) -> None:
         """A literal '|' in the criterion text with a non-pipe param stays as one criterion."""
