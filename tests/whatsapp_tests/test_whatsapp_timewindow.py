@@ -56,6 +56,17 @@ class TestParseTimeWindowAccepted(unittest.TestCase):
         self.assertEqual(window.start, apple_ts(2023, 12, 11, 12, 0))
         self.assertEqual(window.end, apple_ts(2024, 1, 9, 12, 0))
 
+    def test_fractional_seconds_survive_serialization(self):
+        """Fails if the ISO text drops the fraction: the worker would rebuild a different window."""
+        window = parse_time_window("2024-01-01T12:00:00.500Z", "2024-01-01T12:00:00.900Z", now=NOW)
+        self.assertEqual(window.since_iso, "2024-01-01T12:00:00.500000Z")
+        self.assertEqual(window.until_iso, "2024-01-01T12:00:00.900000Z")
+        self.assertNotEqual(window.since_iso, window.until_iso)
+
+    def test_whole_second_bounds_stay_in_second_form(self):
+        window = parse_time_window("2024-01-01T12:00:00Z", None, now=NOW)
+        self.assertEqual(window.since_iso, "2024-01-01T12:00:00Z")
+
     def test_naive_datetime_treated_as_utc(self):
         naive = parse_time_window("2024-01-01T08:00:00", None, now=NOW)
         explicit = parse_time_window("2024-01-01T08:00:00Z", None, now=NOW)
@@ -92,6 +103,13 @@ class TestParseTimeWindowRejected(unittest.TestCase):
     def test_until_at_max_date_is_usage_error(self):
         err = self.assertUsageError("2024-01-01", "9999-12-31")
         self.assertIn("out of range", str(err))
+
+    def test_offset_at_datetime_minimum_is_usage_error_not_overflow(self):
+        """Fails if OverflowError from UTC conversion escapes as a generic error."""
+        for since in ("0001-01-01T00:00:00+05:00", "9999-12-31T23:59:59-05:00"):
+            with self.subTest(since=since):
+                err = self.assertUsageError(since, None)
+                self.assertIn("out of range", str(err))
 
     def test_bare_integer_rejected(self):
         self.assertUsageError("5", None)
@@ -161,15 +179,29 @@ class TestTimeWindowLabel(unittest.TestCase):
     def test_open_window_label(self):
         self.assertEqual(parse_time_window(None, None, now=NOW).label(), "all_all")
 
-    def test_bounded_label_is_yyyymmdd_pair(self):
+    def test_bounded_label_carries_full_utc_instants(self):
         window = parse_time_window("2024-01-01", "2024-02-01T00:00:00Z", now=NOW)
-        self.assertEqual(window.label(), "20240101_20240201")
+        self.assertEqual(window.label(), "20240101T000000Z_20240201T000000Z")
 
     def test_half_open_label_uses_all(self):
-        self.assertEqual(parse_time_window("2024-01-01", None, now=NOW).label(), "20240101_all")
         self.assertEqual(
-            parse_time_window(None, "2024-02-01T00:00:00Z", now=NOW).label(), "all_20240201"
+            parse_time_window("2024-01-01", None, now=NOW).label(), "20240101T000000Z_all"
         )
+        self.assertEqual(
+            parse_time_window(None, "2024-02-01T00:00:00Z", now=NOW).label(),
+            "all_20240201T000000Z",
+        )
+
+    def test_same_dates_different_times_have_different_labels(self):
+        """Fails if the label drops time of day: two windows would share an export filename."""
+        morning = parse_time_window("2024-01-01T00:00:00Z", "2024-01-02T00:00:00Z", now=NOW)
+        evening = parse_time_window("2024-01-01T12:00:00Z", "2024-01-02T12:00:00Z", now=NOW)
+        self.assertNotEqual(morning.label(), evening.label())
+
+    def test_label_is_filename_safe(self):
+        window = parse_time_window("2024-01-01T00:00:00.5+05:00", None, now=NOW)
+        label = window.label()
+        self.assertRegex(label, r"^[0-9A-Za-z._]+$")
 
 
 class TestAppleEpochConverters(unittest.TestCase):

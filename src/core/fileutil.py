@@ -6,16 +6,18 @@ import contextlib
 import hashlib
 import json
 import os
+import secrets
 import stat
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from core.cli_errors import CLIError, ExitCode
 from core.pathguard import require_path
 
 _HASH_CHUNK = 1 << 16
+_COPY_CHUNK = 1 << 20
 
 __all__ = [
     "atomic_copy",
@@ -29,6 +31,7 @@ __all__ = [
     "iter_rotated_jsonl",
     "load_json_object",
     "load_json_or_exit",
+    "publish_once",
     "safe_basename",
     "safe_load_json",
     "write_once",
@@ -165,6 +168,46 @@ def write_once(path: str | Path, data: str | bytes) -> None:
             view = view[os.write(fd, view) :]
     finally:
         os.close(fd)
+
+
+def _source_chunks(source: str | bytes | BinaryIO) -> Iterator[bytes]:
+    if isinstance(source, str):
+        yield source.encode("utf-8")
+    elif isinstance(source, bytes):
+        yield source
+    else:
+        while chunk := source.read(_COPY_CHUNK):
+            yield chunk
+
+
+def publish_once(
+    path: str | Path, source: str | bytes | BinaryIO, *, dir_fd: int | None = None
+) -> None:
+    """Create ``path`` (0600) holding ``source``, complete or not at all; never replace.
+
+    The content goes to a private temp file beside ``path`` (a stream is read in
+    bounded chunks), which is then hard-linked into place: the link fails with
+    FileExistsError when ``path`` exists, including as a symlink, so another
+    writer's file is never overwritten, and a failure never leaves a partial file
+    at ``path``. Only the temp file this call created is removed on failure. With
+    ``dir_fd``, ``path`` is a bare name inside that already-open directory. Needs
+    hard-link support on the filesystem (OSError otherwise).
+    """
+    target = os.fspath(path)
+    tmp = os.path.join(os.path.dirname(target), f".publish-{secrets.token_hex(8)}.partial")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+    try:
+        try:
+            for chunk in _source_chunks(source):
+                view = memoryview(chunk)
+                while view:
+                    view = view[os.write(fd, view) :]
+        finally:
+            os.close(fd)
+        os.link(tmp, target, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp, dir_fd=dir_fd)
 
 
 def safe_basename(name: str, fallback: str = "attachment") -> str:

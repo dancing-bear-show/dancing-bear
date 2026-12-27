@@ -24,6 +24,7 @@ from core.cli_errors import CLIError, ExitCode, NotFoundError, UsageError
 from core.date_utils import parse_iso_utc, parse_iso_utc_strict
 from core.fileutil import atomic_write_text
 from core.paths import output_dir
+from core.secrets import mask_text
 from core.text_utils import truncate_text
 from whatsapp.common import SENDER_ME, SENDER_THEM, utc_iso
 from whatsapp.search import (
@@ -119,6 +120,7 @@ class ChatSummarizePayload:
     until: str
     model: str
     max_messages: int
+    ollama_endpoint: str
 
     def to_payload(self) -> dict[str, object]:
         """The JSON-ready job payload."""
@@ -129,6 +131,7 @@ class ChatSummarizePayload:
             "until": self.until,
             "model": self.model,
             "max_messages": self.max_messages,
+            "ollama_endpoint": self.ollama_endpoint,
         }
 
     @classmethod
@@ -137,13 +140,20 @@ class ChatSummarizePayload:
         model = _require_str(payload, "model")
         if not model.strip():
             raise ValueError("payload.model must not be empty")
+        db_path = _require_str(payload, "db_path")
+        if not db_path.strip():
+            raise ValueError("payload.db_path must not be empty")
+        endpoint = _require_str(payload, "ollama_endpoint")
+        if not endpoint.strip():
+            raise ValueError("payload.ollama_endpoint must not be empty")
         return cls(
-            db_path=_require_str(payload, "db_path"),
+            db_path=db_path,
             chat_id=_require_int(payload, "chat_id", minimum=0),
             since=_require_instant(payload, "since", allow_empty=False),
             until=_require_instant(payload, "until", allow_empty=True),
             model=model,
             max_messages=_require_int(payload, "max_messages", minimum=1),
+            ollama_endpoint=endpoint,
         )
 
 
@@ -174,9 +184,8 @@ class SummarizeOutcome:
     """Stats plus how (or whether) a summary job was handled."""
 
     mode: str  # "queued" | "stats-only" | "planned"
-    reason: str  # "" | "no-llm" | "ollama-unavailable" | "dry-run"
+    reason: str  # "" | "no-llm" | "no-messages" | "ollama-unavailable" | "dry-run"
     job_id: str = field(default="", kw_only=True)
-    result_path: str = field(default="", kw_only=True)
     stats: ChatStats
     job_payload: dict[str, object] | None = field(default=None, kw_only=True)
 
@@ -251,16 +260,18 @@ def _window_from_payload(payload: ChatSummarizePayload) -> TimeWindow:
 
 
 def _transcript_lines(lines: list[str]) -> tuple[list[str], bool]:
-    """Newest lines that fit PROMPT_CHAR_CAP (chronological) and whether older ones were dropped."""
+    """Newest lines that fit PROMPT_CHAR_CAP (chronological) and whether any was dropped or shortened."""
     kept: list[str] = []
     used = 0
+    shortened = False
     for raw in reversed(lines):
         line = truncate_text(raw, PROMPT_CHAR_CAP)
+        shortened = shortened or line != raw
         if kept and used + len(line) + 1 > PROMPT_CHAR_CAP:
             return list(reversed(kept)), True
         kept.append(line)
         used += len(line) + 1
-    return list(reversed(kept)), False
+    return list(reversed(kept)), shortened
 
 
 def build_prompt(payload: ChatSummarizePayload) -> PromptBundle:
@@ -336,18 +347,23 @@ def _default_model() -> str:
     return DEFAULT_MODEL_TAG
 
 
-def _note_unavailable(model: str) -> None:
-    from worker.qwen.ollama import ollama_host
+def _ollama_endpoint() -> str:
+    """Credential-free identity of the Ollama host the worker must also be using."""
+    from worker.qwen.ollama import endpoint_identity, ollama_host
 
+    return endpoint_identity(ollama_host())
+
+
+def _note_unavailable(endpoint: str, model: str) -> None:
     print(
-        f"note: Ollama unavailable at {ollama_host()} (model {model}); returning stats only",
+        f"note: Ollama unavailable at {mask_text(endpoint)} (model {mask_text(model)}); "
+        "returning stats only",
         file=sys.stderr,
     )
 
 
 def _enqueue_outcome(payload: ChatSummarizePayload, stats: ChatStats) -> SummarizeOutcome:
     job_id = enqueue_summary_job(payload)
-    result_path = str(summary_path(job_id))
     print(
         f"queued {job_id}; run ./bin/worker run-once (or daemon), then ./bin/worker show {job_id} "
         "for the summary path; the job stays pending until a worker runs",
@@ -358,7 +374,6 @@ def _enqueue_outcome(payload: ChatSummarizePayload, stats: ChatStats) -> Summari
         reason="",
         stats=stats,
         job_id=job_id,
-        result_path=result_path,
         job_payload=payload.to_payload(),
     )
 
@@ -375,7 +390,10 @@ def run_summarize(request: SummarizeRequest) -> SummarizeOutcome:
         stats = compute_stats(conn, chat, request.window)
     if request.no_llm:
         return SummarizeOutcome(mode="stats-only", reason="no-llm", stats=stats)
+    if stats.messages == 0:
+        return SummarizeOutcome(mode="stats-only", reason="no-messages", stats=stats)
     model = request.model or _default_model()
+    endpoint = _ollama_endpoint()
     payload = ChatSummarizePayload(
         db_path=os.path.abspath(db_path),
         chat_id=chat.chat_id,
@@ -383,12 +401,13 @@ def run_summarize(request: SummarizeRequest) -> SummarizeOutcome:
         until=request.window.until_iso,
         model=model,
         max_messages=request.max_messages,
+        ollama_endpoint=endpoint,
     )
     if request.dry_run:
         return SummarizeOutcome(
             mode="planned", reason="dry-run", stats=stats, job_payload=payload.to_payload()
         )
     if not ollama_is_up(model):
-        _note_unavailable(model)
+        _note_unavailable(endpoint, model)
         return SummarizeOutcome(mode="stats-only", reason="ollama-unavailable", stats=stats)
     return _enqueue_outcome(payload, stats)

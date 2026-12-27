@@ -225,7 +225,11 @@ def cmd_export(args: argparse.Namespace) -> int:
 @app.command("attachments", help="List chat media; plan or apply a copy-only extraction")
 @app.argument("--db", help="Path to ChatStorage.sqlite (defaults to macOS group container)")
 @app.argument("--chat", required=True, help="Chat id or name (substring, case-insensitive)")
-@app.argument("--since", help="UTC start (required): ISO date/datetime or relative 7d/12h/2w")
+@app.argument(
+    "--since",
+    required=True,
+    help="UTC start (required): ISO date/datetime or relative 7d/12h/2w",
+)
 @app.argument("--until", help="UTC end (exclusive): ISO date/datetime or relative")
 @app.argument(
     "--media-root", dest="media_root", help="WhatsApp media root (default: Message/ beside the DB)"
@@ -263,7 +267,11 @@ def cmd_attachments(args: argparse.Namespace) -> int:
 @app.command("summarize", help="Chat stats; queue an Ollama summary job unless --no-llm")
 @app.argument("--db", help="Path to ChatStorage.sqlite (defaults to macOS group container)")
 @app.argument("--chat", required=True, help="Chat id or name (substring, case-insensitive)")
-@app.argument("--since", help="UTC start (required): ISO date/datetime or relative 7d/12h/2w")
+@app.argument(
+    "--since",
+    required=True,
+    help="UTC start (required): ISO date/datetime or relative 7d/12h/2w",
+)
 @app.argument("--until", help="UTC end (exclusive): ISO date/datetime or relative")
 @app.argument("--model", help="Ollama model tag (default: worker default)")
 @app.argument("--no-llm", dest="no_llm", action="store_true", help="Stats only; skip the LLM")

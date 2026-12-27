@@ -1,7 +1,9 @@
 """Export one WhatsApp chat to md/json/csv under ``output_dir("whatsapp")/exports``.
 
 Read-only on the database. Files are created with mode 0600 and, without
-``overwrite``, never replace an existing file.
+``overwrite``, never replace an existing file; a failed write leaves no partial
+file at the destination. CSV cells that start with ``= + - @`` are prefixed
+with ``'`` so a spreadsheet does not evaluate message text.
 """
 
 from __future__ import annotations
@@ -15,8 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from core.cli_errors import UsageError
-from core.cli_output import normalize_for_output
-from core.fileutil import SymlinkDestinationError, atomic_write_text, write_once
+from core.cli_output import csv_safe_rows, normalize_for_output
+from core.fileutil import SymlinkDestinationError, atomic_write_text, publish_once
 from core.paths import output_dir
 from core.text_utils import slugify
 from whatsapp.search import open_readonly, resolve_db_path
@@ -86,11 +88,15 @@ def render_markdown(chat: ChatRef, rows: Sequence[TranscriptRow], window: TimeWi
 
 
 def render_csv(rows: Sequence[TranscriptRow]) -> str:
-    """CSV with a header row (valid and header-only for an empty chat)."""
+    """CSV with a header row (valid and header-only for an empty chat).
+
+    Message text and sender names are untrusted: cells starting with ``= + - @``
+    get a leading ``'`` so a spreadsheet does not evaluate them.
+    """
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=_CSV_FIELDS, lineterminator="\n")
     writer.writeheader()
-    writer.writerows(normalize_for_output(list(rows)))
+    writer.writerows(csv_safe_rows(normalize_for_output(list(rows))))
     return buf.getvalue()
 
 
@@ -108,7 +114,7 @@ def _render(fmt: str, chat: ChatRef, rows: Sequence[TranscriptRow], window: Time
 
 
 def _write_export(dest: Path, text: str, *, overwrite: bool) -> None:
-    """Create ``dest`` (0600); only ``overwrite`` may replace an existing file."""
+    """Create ``dest`` (0600), complete or not at all; only ``overwrite`` may replace a file."""
     if overwrite:
         try:
             atomic_write_text(
@@ -119,7 +125,7 @@ def _write_export(dest: Path, text: str, *, overwrite: bool) -> None:
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
-        write_once(dest, text)
+        publish_once(dest, text)
     except FileExistsError as exc:
         raise UsageError(f"export exists: {dest} (use --overwrite)") from exc
 

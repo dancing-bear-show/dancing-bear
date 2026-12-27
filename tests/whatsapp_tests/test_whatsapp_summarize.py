@@ -8,6 +8,7 @@ time. No network and no real queue: the queue root is isolated per test.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sqlite3
@@ -62,7 +63,16 @@ NOW = datetime(2024, 1, 20, 12, 0, 0, tzinfo=UTC)
 OPEN_WINDOW = parse_time_window(None, None, now=NOW)
 ALICE = ChatRef(chat_id=SAMPLE_ALICE_ID, name=SAMPLE_ALICE_NAME)
 MESSAGE_TEXTS = ("hello from alice", "reply from me", "see you, bye")
-PAYLOAD_KEYS = {"db_path", "chat_id", "since", "until", "model", "max_messages"}
+PAYLOAD_KEYS = {
+    "db_path",
+    "chat_id",
+    "since",
+    "until",
+    "model",
+    "max_messages",
+    "ollama_endpoint",
+}
+ENDPOINT = "http://localhost:11434"
 OLLAMA_PATH = "worker.qwen.ollama.ollama_available"
 ENQUEUE_PATH = "worker.queue_ops.enqueue"
 
@@ -75,6 +85,7 @@ def make_payload(db: str, **overrides) -> ChatSummarizePayload:
         "until": "",
         "model": "qwen-test:1b",
         "max_messages": DEFAULT_MAX_MESSAGES,
+        "ollama_endpoint": ENDPOINT,
     }
     return ChatSummarizePayload(**{**fields, **overrides})
 
@@ -252,6 +263,7 @@ class TestChatSummarizePayload(SummarizeCase):
             "until": None,
             "model": ["x"],
             "max_messages": "10",
+            "ollama_endpoint": 5,
         }
         for key, value in bad.items():
             with self.subTest(key=key):
@@ -259,6 +271,21 @@ class TestChatSummarizePayload(SummarizeCase):
                 data[key] = value
                 with self.assertRaises(ValueError):
                     ChatSummarizePayload.from_payload(data)
+
+    def test_blank_db_path_rejected(self):
+        """Fails if an empty db_path is accepted: resolve_db_path('') opens the default chat DB."""
+        for blank in ("", "   "):
+            with self.subTest(db_path=blank):
+                data = make_payload(self.db).to_payload()
+                data["db_path"] = blank
+                with self.assertRaises(ValueError):
+                    ChatSummarizePayload.from_payload(data)
+
+    def test_blank_endpoint_rejected(self):
+        data = make_payload(self.db).to_payload()
+        data["ollama_endpoint"] = " "
+        with self.assertRaises(ValueError):
+            ChatSummarizePayload.from_payload(data)
 
     def test_relative_since_rejected(self):
         data = make_payload(self.db, since="7d").to_payload()
@@ -321,6 +348,21 @@ class TestBuildPrompt(SummarizeCase):
         self.assertLess(len(bundle.prompt), 100 * 1000)
         self.assertIn("099-", bundle.prompt)
         self.assertNotIn("000-", bundle.prompt)
+
+    def test_single_oversized_message_flags_truncation(self):
+        """Fails if a shortened message leaves truncated False (worker would report a full prompt)."""
+        db = os.path.join(self.tmpdir, "huge.sqlite")
+        create_chat_db(db)
+        conn = sqlite3.connect(db)
+        try:
+            insert_session(conn, 1, SAMPLE_ALICE_NAME)
+            insert_message(conn, 1, 1, "y" * (PROMPT_CHAR_CAP + 500), 0, apple_ts(2024, 1, 1, 0, 0))
+            conn.commit()
+        finally:
+            conn.close()
+        bundle = build_prompt(make_payload(db))
+        self.assertEqual(bundle.messages, 1)
+        self.assertTrue(bundle.truncated)
 
     def test_window_respected(self):
         bundle = build_prompt(
@@ -494,17 +536,17 @@ class TestRunSummarize(QueueRootIsolationMixin, SummarizeCase):
         self.assertEqual(outcome.job_payload, payload)
 
     def test_payload_since_until_are_resolved_instants_frozen_at_enqueue(self):
-        window = parse_time_window("7d", "1d", now=NOW)
+        window = parse_time_window("10d", "1d", now=datetime(2024, 1, 10, 12, 0, 0, tzinfo=UTC))
         self.run_with_probes(available=True, window=window)
         payload = queue_ops.list_pending()[0][1]["payload"]
         self.assertEqual(payload["since"], window.since_iso)
         self.assertEqual(payload["until"], window.until_iso)
         for key in ("since", "until"):
-            self.assertNotEqual(payload[key], "7d")
+            self.assertNotEqual(payload[key], "10d")
             self.assertNotEqual(payload[key], "1d")
         # a resolved instant, so the worker accepts it
         ChatSummarizePayload.from_payload(payload)
-        self.assertTrue(payload["since"].startswith("2024-01-13T12:00:00"))
+        self.assertTrue(payload["since"].startswith("2023-12-31T12:00:00"))
 
     def test_open_until_is_empty_in_payload(self):
         self.run_with_probes(available=True)
@@ -520,13 +562,35 @@ class TestRunSummarize(QueueRootIsolationMixin, SummarizeCase):
         self.assertEqual(payload["max_messages"], 7)
         self.assertEqual(outcome.job_payload["model"], "qwen-test:1b")
 
-    def test_result_path_is_expected_summary_path(self):
+    def test_outcome_does_not_predict_a_result_path(self):
+        """The worker owns the output location; the CLI must not guess it from its own env."""
         outcome, _, _ = self.run_with_probes(available=True)
-        self.assertEqual(outcome.result_path, str(summary_path(outcome.job_id)))
-        self.assertTrue(outcome.result_path.startswith(self.data_home))
-        self.assertFalse(
-            os.path.exists(outcome.result_path), "summary is written by the worker, not the CLI"
-        )
+        self.assertFalse(hasattr(outcome, "result_path"))
+        self.assertEqual(os.listdir(self.tmpdir).count("data-home"), 0)
+
+    def test_payload_binds_the_probed_endpoint_without_credentials(self):
+        env = {"QWEN_OLLAMA_HOST": "http://user:s3cret@Ollama.Example:8080/"}
+        with patch.dict(os.environ, env):
+            self.run_with_probes(available=True)
+        payload = queue_ops.list_pending()[0][1]["payload"]
+        self.assertEqual(payload["ollama_endpoint"], "http://ollama.example:8080")
+        self.assertNotIn("s3cret", json.dumps(payload))
+
+    def test_unavailable_note_never_prints_credentials(self):
+        env = {"QWEN_OLLAMA_HOST": "http://user:s3cret@ollama.example:8080"}
+        with patch.dict(os.environ, env), patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.run_with_probes(available=False)
+        self.assertIn("ollama.example:8080", err.getvalue())
+        self.assertNotIn("s3cret", err.getvalue())
+
+    def test_empty_window_is_stats_only_without_probe_or_enqueue(self):
+        """Fails if an empty window still queues a job whose result file is never written."""
+        window = parse_time_window("2030-01-01", None, now=NOW)
+        outcome, probe, enqueue = self.run_with_probes(available=True, window=window)
+        self.assertEqual((outcome.mode, outcome.reason), ("stats-only", "no-messages"))
+        self.assertEqual(outcome.stats.messages, 0)
+        self.assertEqual((probe.call_count, enqueue.call_count), (0, 0))
+        self.assertEqual(queue_ops.list_pending(), [])
 
     def test_dry_run_plans_without_probe_or_enqueue(self):
         outcome, probe, enqueue = self.run_with_probes(available=True, dry_run=True)

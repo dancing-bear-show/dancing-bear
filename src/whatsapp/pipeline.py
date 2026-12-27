@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from dataclasses import dataclass
 from typing import Any
 
@@ -130,6 +129,8 @@ class ListThreadsProducer(BaseProducer):
             headers=THREAD_HEADERS,
             empty_msg="No chats.",
             structured_empty=True,
+            writer=self._writer,
+            csv_safe=True,
         )
 
 
@@ -148,7 +149,7 @@ class ExportChatProducer(BaseProducer):
             self._writer.print_warning(
                 f"export truncated at {payload.messages} messages; raise --limit"
             )
-        emit_one(payload, "json")
+        emit_one(payload, "json", writer=self._writer)
 
 
 @dataclass(frozen=True)
@@ -188,6 +189,10 @@ class ListAttachmentsProducer(BaseProducer):
     ) -> None:
         fmt = _format_name(payload.output_format)
         outcome = payload.outcome
+        if outcome.truncated:
+            self._writer.print_warning(
+                f"attachments truncated at {len(outcome.rows)} rows; raise --limit"
+            )
         if all_media_refused(outcome.rows):
             self._writer.print(ALL_REFUSED_NOTE, file=self._writer.config.error_stream)
         rows = list(outcome.rows)
@@ -203,6 +208,7 @@ class ListAttachmentsProducer(BaseProducer):
                     "extraction": normalize_for_output(extraction),
                 },
                 fmt,
+                writer=self._writer,
             )
             return
         if fmt != "csv":
@@ -211,9 +217,9 @@ class ListAttachmentsProducer(BaseProducer):
 
     def _note_empty(self, rows: list[Any], extraction: list[Any]) -> None:
         if not rows:
-            print("No attachments.", file=sys.stderr)
+            self._writer.print("No attachments.", file=self._writer.config.error_stream)
         if not extraction:
-            print("Nothing to extract.", file=sys.stderr)
+            self._writer.print("Nothing to extract.", file=self._writer.config.error_stream)
 
     def _emit_attachments(self, rows: list[Any], fmt: str) -> None:
         emit_rows(
@@ -222,6 +228,8 @@ class ListAttachmentsProducer(BaseProducer):
             headers=ATTACHMENT_HEADERS,
             empty_msg="No attachments.",
             structured_empty=True,
+            writer=self._writer,
+            csv_safe=True,
         )
 
     def _emit_extraction(self, extraction: list[Any], fmt: str) -> None:
@@ -231,6 +239,8 @@ class ListAttachmentsProducer(BaseProducer):
             headers=EXTRACT_HEADERS,
             empty_msg="Nothing to extract.",
             structured_empty=True,
+            writer=self._writer,
+            csv_safe=True,
         )
 
 
@@ -264,4 +274,4 @@ class SummarizeChatProducer(BaseProducer):
     def _produce_success(
         self, payload: SummarizeChatResult, diagnostics: dict[str, Any] | None
     ) -> None:
-        emit_one(payload.outcome, _format_name(payload.output_format))
+        emit_one(payload.outcome, _format_name(payload.output_format), writer=self._writer)

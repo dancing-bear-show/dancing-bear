@@ -45,9 +45,9 @@ class TestAttachmentsCommand(CliCase):
 
     def test_since_is_required(self):
         self.add_media()
-        code, out, _ = self.invoke("attachments", "--db", self.db, "--chat", "alice")
-        self.assertEqual(code, int(ExitCode.USAGE))
-        self.assertEqual(out, "")
+        with self.assertRaises(SystemExit) as ctx:
+            self.invoke("attachments", "--db", self.db, "--chat", "alice")
+        self.assertEqual(ctx.exception.code, int(ExitCode.USAGE))
 
     def test_empty_listing_is_valid_json_and_csv_header(self):
         code, out, _ = self.attachments()
@@ -125,7 +125,7 @@ class TestAttachmentsCommand(CliCase):
     def test_failed_copy_exits_one(self):
         self.add_media()
         dest = Path(self.tmpdir) / "extracted"
-        with patch.object(attachments_mod, "write_once", side_effect=PermissionError("denied")):
+        with patch.object(attachments_mod, "publish_once", side_effect=PermissionError("denied")):
             code, out, _ = self.attachments("--extract-to", str(dest), "--apply")
         self.assertEqual(code, 1)
         self.assertIn("failed", out)
@@ -184,9 +184,9 @@ class TestSummarizeCommand(QueueRootIsolationMixin, CliCase):
         self.assertEqual(queue_ops.list_pending(), [])
 
     def test_since_is_required(self):
-        code, out, _ = self.invoke("summarize", "--db", self.db, "--chat", "alice", "--no-llm")
-        self.assertEqual(code, int(ExitCode.USAGE))
-        self.assertEqual(out, "")
+        with self.assertRaises(SystemExit) as ctx:
+            self.invoke("summarize", "--db", self.db, "--chat", "alice", "--no-llm")
+        self.assertEqual(ctx.exception.code, int(ExitCode.USAGE))
 
     def test_ollama_unavailable_falls_back_with_exit_zero_and_stderr_note(self):
         with patch(OLLAMA_PATH, autospec=True, return_value=False):

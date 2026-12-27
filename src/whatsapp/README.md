@@ -35,15 +35,15 @@ flowchart LR
 - Search messages: `./bin/whatsapp search --contains "keyword" --limit 50`
 - JSON output: `./bin/whatsapp search --contains "keyword" --json`
 - List chats: `./bin/whatsapp threads --limit 20 [--format json|table|csv|yaml]`
-- Export a chat: `./bin/whatsapp export --chat NAME --since 7d [--format md|json|csv] [--dry-run] [--overwrite]`
+- Export a chat: `./bin/whatsapp export --chat NAME --since 7d [--format md|json|csv] [--dry-run] [--overwrite]` (file name carries the full UTC window, e.g. `alice_1_20240101T000000Z_all.md`; csv cells starting with `= + - @` get a leading `'` so spreadsheets do not evaluate message text)
 - Attachments: `./bin/whatsapp attachments --chat NAME --since 7d [--extract-to DIR [--apply]]` (plan unless `--apply`; copy-only, never moves or deletes). With `--extract-to`, json/yaml emit one mapping `{attachments: [...], extraction: [...]}` and csv emits the extraction rows only (they carry `message_id`); without it, one list of attachment rows
 - Summarize: `./bin/whatsapp summarize --chat NAME --since 7d [--no-llm] [--dry-run]`
 
-`--since`/`--until` are UTC: ISO date/datetime or relative `h`/`d`/`w`; `--until` is exclusive. All output timestamps are UTC (`search` rows stay local time). Chat matching is 1:1 chats only; group participants are not resolved.
+`--since` is required for `attachments` and `summarize`. `--since`/`--until` are UTC: ISO date/datetime or relative `h`/`d`/`w`; `--until` is exclusive. All output timestamps are UTC (`search` rows stay local time). Chat matching is 1:1 chats only; group participants are not resolved.
 
-`summarize` enqueues a `chat_summarize` worker job (payload is a reference: db path, chat id, resolved window, model; no message text). If Ollama is unreachable or `--no-llm` is set it prints deterministic stats instead (exit 0). Read the result path with `./bin/worker show <job_id>`. The job posts the transcript to the Ollama host in `$QWEN_OLLAMA_HOST`; it is local by default, and nothing checks that it is, so point it only at a host you trust.
+`summarize` enqueues a `chat_summarize` worker job (payload is a reference: db path, chat id, resolved window, model; no message text). If Ollama is unreachable, the window has no messages (`reason: no-messages`) or `--no-llm` is set it prints deterministic stats instead (exit 0). Read the result path with `./bin/worker show <job_id>`; the CLI does not predict it. The job carries the Ollama endpoint it was planned against (no credentials); a worker running with a different `$QWEN_OLLAMA_HOST` rejects it with `terminal-ollama-endpoint-mismatch` instead of sending the transcript. The job posts the transcript to the Ollama host in `$QWEN_OLLAMA_HOST`; it is local by default, and nothing checks that it is, so point it only at a host you trust.
 
-`attachments` assumes the media table `ZWAMEDIAITEM` (`ZMESSAGE`, `ZMEDIALOCALPATH`, optional `ZFILESIZE`); this schema is unverified and is detected at runtime. Media paths resolve against `--media-root` (default: the `Message/` directory beside the database, as WhatsApp stores them). A missing table or column exits 2.
+`attachments` assumes the media table `ZWAMEDIAITEM` (`ZMESSAGE`, `ZMEDIALOCALPATH`, optional `ZFILESIZE`); this schema is unverified and is detected at runtime. Media paths resolve against `--media-root` (default: the `Message/` directory beside the database, as WhatsApp stores them). A missing table or column exits 2. Extraction pins the media root and destination, refuses symlinks in any source component (`refused-escape`), streams in bounded chunks and publishes a finished temp file create-only; a listing cut off by `--limit` prints a warning on stderr.
 
 `summaries/` and `exports/` under `output_dir('whatsapp')` are never pruned automatically (outside the worker purge scope); remove them by hand.
 

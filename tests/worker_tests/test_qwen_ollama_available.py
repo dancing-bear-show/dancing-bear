@@ -181,5 +181,80 @@ class TestRealTransport(unittest.TestCase):
             self.assertIs(self.probe(), False)
 
 
+class TestUntaggedModelNames(unittest.TestCase):
+    """Ollama resolves an untagged name to ':latest'; an explicit tag stays exact."""
+
+    def probe(self, installed: str, wanted: str) -> bool:
+        with mock.patch.object(ollama, "_ollama_tags", return_value=tags(installed)):
+            return ollama_available(model=wanted)
+
+    def test_untagged_request_matches_latest(self):
+        self.assertIs(self.probe("llama3:latest", "llama3"), True)
+
+    def test_untagged_request_does_not_match_other_tag(self):
+        self.assertIs(self.probe("llama3:8b", "llama3"), False)
+
+    def test_explicit_tag_stays_exact(self):
+        self.assertIs(self.probe("llama3:latest", "llama3:8b"), False)
+        self.assertIs(self.probe("llama3:8b", "llama3:8b"), True)
+
+    def test_registry_port_is_not_mistaken_for_a_tag(self):
+        self.assertIs(
+            self.probe("localhost:5000/team/llama3:latest", "localhost:5000/team/llama3"), True
+        )
+
+    def test_non_string_listed_name_is_ignored(self):
+        with mock.patch.object(ollama, "_ollama_tags", return_value={"models": [{"name": 5}]}):
+            self.assertIs(ollama_available(model="llama3"), False)
+
+
+class TestEndpointIdentity(unittest.TestCase):
+    def test_strips_credentials_query_and_fragment(self):
+        self.assertEqual(
+            ollama.endpoint_identity("http://user:pw@Host.Example:8080/p/?k=v#f"),
+            "http://host.example:8080/p",
+        )
+
+    def test_default_ports_are_explicit(self):
+        self.assertEqual(ollama.endpoint_identity("http://h"), "http://h:80")
+        self.assertEqual(ollama.endpoint_identity("https://h/"), "https://h:443")
+
+    def test_equivalent_spellings_agree(self):
+        self.assertEqual(
+            ollama.endpoint_identity("http://localhost:11434/"),
+            ollama.endpoint_identity("http://LOCALHOST:11434"),
+        )
+
+    def test_unparseable_or_non_http_is_empty(self):
+        for bad in ("", "ollama-host", "ftp://h", "http://", "http://h:notaport"):
+            with self.subTest(host=bad):
+                self.assertEqual(ollama.endpoint_identity(bad), "")
+
+
+class TestModelResidentEstimate(unittest.TestCase):
+    GIB = 1024**3
+
+    def estimate(self, result) -> float | None:
+        with mock.patch.object(ollama, "_ollama_tags", return_value=result):
+            return ollama._model_resident_gb("http://h", MODEL)
+
+    def test_size_plus_kv_overhead(self):
+        entry = {"name": MODEL, "size": 3 * self.GIB}
+        self.assertEqual(self.estimate({"models": [entry]}), 3 + ollama._KV_CACHE_OVERHEAD_GB)
+
+    def test_unknown_when_size_missing_or_invalid(self):
+        for bad in ({"name": MODEL}, {"name": MODEL, "size": 0}, {"name": MODEL, "size": True}):
+            with self.subTest(entry=bad):
+                self.assertIsNone(self.estimate({"models": [bad]}))
+
+    def test_unknown_when_model_not_listed_or_body_malformed(self):
+        self.assertIsNone(self.estimate({"models": [{"name": OTHER, "size": self.GIB}]}))
+        self.assertIsNone(self.estimate({"models": "x"}))
+
+    def test_unreachable_host_is_unknown_not_an_error(self):
+        with mock.patch.object(ollama, "_ollama_tags", side_effect=ConnectionError("refused")):
+            self.assertIsNone(ollama._model_resident_gb("http://h", MODEL))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

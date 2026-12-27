@@ -75,7 +75,7 @@ class TestParserRegistration(unittest.TestCase):
             (args.media_root, args.extract_to, args.limit, args.format), ("m", "d", 4, "table")
         )
         self.assertTrue(args.apply)
-        defaults = self.parse("attachments", "--chat", "a")
+        defaults = self.parse("attachments", "--chat", "a", "--since", "7d")
         self.assertEqual((defaults.limit, defaults.format, defaults.apply), (500, "json", False))
 
     def test_summarize_flags_and_defaults(self):
@@ -85,8 +85,16 @@ class TestParserRegistration(unittest.TestCase):
         )  # fmt: skip
         self.assertEqual((args.model, args.max_messages, args.format), ("m:1", 5, "yaml"))
         self.assertTrue(args.no_llm and args.dry_run)
-        defaults = self.parse("summarize", "--chat", "a")
+        defaults = self.parse("summarize", "--chat", "a", "--since", "7d")
         self.assertEqual((defaults.max_messages, defaults.format), (2000, "json"))
+
+    def test_since_is_required_for_attachments_and_summarize(self):
+        """Fails if --since is optional in the parser: --agentic would advertise it as optional."""
+        for command in ("attachments", "summarize"):
+            with self.subTest(command=command):
+                with capture_stderr(), self.assertRaises(SystemExit) as ctx:
+                    self.parse(command, "--chat", "a")
+                self.assertEqual(ctx.exception.code, 2)
 
     def test_chat_is_required_for_chat_commands(self):
         for command in ("export", "attachments", "summarize"):

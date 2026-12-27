@@ -14,6 +14,7 @@ from core.cli_output import (
     OutputConfig,
     OutputFormat,
     OutputWriter,
+    csv_safe_cell,
     emit_one,
     emit_rows,
     normalize_for_output,
@@ -669,6 +670,75 @@ class TestEmitNormalizesDataclasses(unittest.TestCase):
     def test_emit_rows_dict_rows_unchanged_in_csv_cells(self):
         _, out = self._capture(emit_rows, [{"k": (1, 2)}], "csv")
         self.assertIn("(1, 2)", out)
+
+
+class TestEmittersRouteThroughWriter(unittest.TestCase):
+    """emit_one/emit_rows honor an injected OutputWriter instead of the process streams."""
+
+    def _run(self, fn, *args, quiet=False, **kwargs):
+        out, err = StringIO(), StringIO()
+        writer = OutputWriter(OutputConfig(quiet=quiet))
+        writer.config.file = out
+        with unittest.mock.patch("sys.stdout", new=StringIO()) as real_out:
+            with unittest.mock.patch("sys.stderr", new=err):
+                fn(*args, writer=writer, **kwargs)
+        return out.getvalue(), err.getvalue(), real_out.getvalue()
+
+    def test_emit_rows_json_lands_in_writer_buffer_not_stdout(self):
+        out, _, real = self._run(emit_rows, [{"a": 1}], "json")
+        self.assertEqual(json.loads(out), [{"a": 1}])
+        self.assertEqual(real, "")
+
+    def test_emit_rows_csv_and_yaml_honor_writer(self):
+        for fmt in ("csv", "yaml"):
+            with self.subTest(fmt=fmt):
+                out, _, real = self._run(emit_rows, [{"a": 1}], fmt)
+                self.assertIn("a", out)
+                self.assertEqual(real, "")
+
+    def test_emit_one_honors_writer(self):
+        out, _, real = self._run(emit_one, {"k": "v"}, "json")
+        self.assertEqual(json.loads(out), {"k": "v"})
+        self.assertEqual(real, "")
+
+    def test_quiet_writer_suppresses_stdout_output(self):
+        out, _, real = self._run(emit_rows, [{"a": 1}], "json", quiet=True)
+        self.assertEqual((out, real), ("", ""))
+
+    def test_empty_message_goes_to_writer_error_stream(self):
+        out, _, real = self._run(emit_rows, [], "json", empty_msg="nothing", structured_empty=True)
+        self.assertEqual(out.splitlines(), ["nothing", "[]"])
+        self.assertEqual(real, "")
+
+    def test_without_writer_output_still_goes_to_stdout(self):
+        with unittest.mock.patch("sys.stdout", new=StringIO()) as real:
+            emit_rows([{"a": 1}], "json")
+        self.assertIn('"a"', real.getvalue())
+
+
+class TestCsvSafe(unittest.TestCase):
+    def test_formula_prefixes_are_neutralized(self):
+        for text in ("=1+1", "+1", "-1", "@SUM(A1)", "\tx", "\rx"):
+            with self.subTest(text=text):
+                self.assertEqual(csv_safe_cell(text), "'" + text)
+
+    def test_safe_values_pass_through(self):
+        for value in ("plain", "a=b", "", 5, None, 1.5):
+            with self.subTest(value=value):
+                self.assertEqual(csv_safe_cell(value), value)
+
+    def test_emit_rows_csv_safe_flag(self):
+        buf = StringIO()
+        with unittest.mock.patch("sys.stdout", new=buf):
+            emit_rows([{"name": "=cmd()", "n": 1}], "csv", csv_safe=True)
+        self.assertEqual(buf.getvalue().splitlines(), ["name,n", "'=cmd(),1"])
+
+    def test_emit_rows_csv_default_is_verbatim(self):
+        buf = StringIO()
+        with unittest.mock.patch("sys.stdout", new=buf):
+            emit_rows([{"name": "=cmd()"}], "csv")
+        self.assertIn("=cmd()", buf.getvalue())
+        self.assertNotIn("'=cmd()", buf.getvalue())
 
 
 if __name__ == "__main__":

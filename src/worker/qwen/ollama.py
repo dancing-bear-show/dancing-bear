@@ -10,6 +10,7 @@ import http.client
 import json
 import os
 import re
+from urllib.parse import urlsplit
 
 from worker.qwen.contract import (
     DEFAULT_OLLAMA_HOST,
@@ -76,6 +77,34 @@ def ollama_host() -> str:
     return os.environ.get(OLLAMA_HOST_ENV, DEFAULT_OLLAMA_HOST)
 
 
+def endpoint_identity(host: str) -> str:
+    """``scheme://hostname:port[/path]`` of ``host`` without credentials, query or fragment.
+
+    Lets a job name the endpoint it was planned against so a worker started
+    with a different ``$QWEN_OLLAMA_HOST`` can refuse it. Empty when ``host``
+    cannot be parsed as an http(s) URL.
+    """
+    try:
+        parts = urlsplit(host.strip())
+        port = parts.port
+    except ValueError:
+        return ""
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return ""
+    port = port or (443 if parts.scheme == "https" else 80)
+    return f"{parts.scheme}://{parts.hostname.lower()}:{port}{parts.path.rstrip('/')}"
+
+
+def _names_match(listed: object, wanted: str) -> bool:
+    """Ollama resolves an untagged name to ``:latest``; an explicit tag stays exact."""
+    if not isinstance(listed, str):
+        return False
+    if listed == wanted:
+        return True
+    untagged = ":" not in wanted.rsplit("/", 1)[-1]
+    return untagged and listed == f"{wanted}:latest"
+
+
 def _ollama_tags(host: str, timeout: float) -> dict[str, object]:
     """GET {host}/api/tags (installed models). Its own tiny seam so tests can
     patch it independently of the generate call."""
@@ -101,7 +130,7 @@ def ollama_available(
         return False
     if model is None:
         return True
-    return any(entry.get("name") == model for entry in models)
+    return any(_names_match(entry.get("name"), model) for entry in models)
 
 
 def _ollama_ps(host: str, timeout: float) -> dict[str, object]:
@@ -132,6 +161,30 @@ def _model_digest(host: str, model: str) -> str | None:
         if isinstance(entry, dict) and entry.get("name") == model:
             digest = entry.get("digest")
             return str(digest) if isinstance(digest, str) else None
+    return None
+
+
+_GIB = 1024**3
+_KV_CACHE_OVERHEAD_GB = 1.0  # measured: ~9 GB on disk -> ~10 GB resident at num_ctx 16384
+
+
+def _model_resident_gb(host: str, model: str) -> float | None:
+    """Estimated resident GiB for ``model``: its /api/tags size plus KV-cache overhead.
+
+    None when the size cannot be read; callers then keep the default estimate.
+    """
+    try:
+        result = _ollama_tags(host, timeout=10)
+    except Exception:  # nosec B110 - an unreadable size keeps the default memory estimate
+        return None
+    models = result.get("models")
+    if not isinstance(models, list):
+        return None
+    for entry in models:
+        if isinstance(entry, dict) and _names_match(entry.get("name"), model):
+            size = entry.get("size")
+            if isinstance(size, (int, float)) and not isinstance(size, bool) and size > 0:
+                return size / _GIB + _KV_CACHE_OVERHEAD_GB
     return None
 
 

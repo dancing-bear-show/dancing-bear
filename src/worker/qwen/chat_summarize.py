@@ -6,7 +6,8 @@ the process-wide model lock and writes the summary to
 ``output_dir("whatsapp")/summaries/<job_id>.md`` (mode 0600). The result and every
 failure string are content-free: a path and counts, or a masked outcome string.
 
-Guard order: job id, payload, chat read, lock, memory re-check, model call.
+Guard order: job id, payload, endpoint match (the worker's Ollama host must equal the
+one the job was planned against), chat read, lock, memory re-check, model call.
 Every ``deferred-*`` outcome goes through ``deferral._deferral_outcome`` so the
 deferral bound applies, and the deferral state is cleared on success and on every
 ``terminal-*`` exit. ``whatsapp.summarize`` is imported lazily to keep worker
@@ -31,6 +32,7 @@ from worker.qwen.contract import (
 )
 
 CHAT_SUMMARIZE_JOB_TYPE: str = "chat_summarize"
+ENDPOINT_MISMATCH_OUTCOME = "terminal-ollama-endpoint-mismatch"
 
 _TEMPERATURE = 0.2
 _NUM_PREDICT = 1024
@@ -86,13 +88,18 @@ def _request_body(model: str, prompt: str) -> dict[str, object]:
 
 
 def _call_model(job_id: str, model: str, prompt: str) -> dict[str, object] | str:
-    """Lock, re-check memory, call the model; the response dict or an outcome string."""
+    """Lock, re-check memory, call the model; the response dict or an outcome string.
+
+    The memory requirement is derived from the selected model's installed size.
+    """
     holder = modellock._acquire_model_lock(job_id)
     if not holder:
         return deferral._deferral_outcome(job_id, "qwen-busy", "deferred-qwen-busy")
     try:
         host = ollama.ollama_host()
-        memory_verdict = guards._check_memory_guard(host, model)
+        memory_verdict = guards._check_memory_guard(
+            host, model, ollama._model_resident_gb(host, model)
+        )
         if memory_verdict is not None:
             return deferral._deferral_outcome(job_id, "low-memory", memory_verdict)
         return ollama._call_ollama_generate(
@@ -117,6 +124,8 @@ def _summarize(job_id: str, job: dict[str, object]) -> tuple[bool, object]:
         payload = ChatSummarizePayload.from_payload(raw if isinstance(raw, dict) else {})
     except ValueError:
         return (False, "terminal-invalid-payload")
+    if ollama.endpoint_identity(ollama.ollama_host()) != payload.ollama_endpoint:
+        return (False, ENDPOINT_MISMATCH_OUTCOME)
     try:
         bundle = build_prompt(payload)
     except (CLIError, sqlite3.Error) as exc:

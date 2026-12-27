@@ -8,6 +8,7 @@ directory, and no real media or database is touched.
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
 import stat
 import unittest
@@ -101,7 +102,7 @@ class AttachmentsCase(TempDirMixin, unittest.TestCase):
         self.outside_dir.mkdir()
         (self.outside_dir / "secret.txt").write_bytes(SECRET)
         os.symlink(self.outside_dir, self.media / "link")
-        self.extract = Path(self.tmpdir) / "extract"
+        self.extract = Path(self.tmpdir).resolve() / "extract"
         self._build_db()
 
     def _build_db(self) -> None:
@@ -566,7 +567,7 @@ class TestPlanExtraction(AttachmentsCase):
         os.symlink(victim, self.extract / f"{PRESENT_ID}_photo.jpg")
         plan = self.plan([_row(PRESENT_ID, "Media/a/photo.jpg")])
         self.assertIn(plan[0].status, {"refused-escape", "exists"})
-        done = extract_attachments(plan, self.extract)
+        done = extract_attachments(plan, self.extract, self.message)
         self.assertNotEqual(done[0].status, "copied")
         self.assertEqual(victim.read_bytes(), b"precious")
 
@@ -580,7 +581,7 @@ class TestExtractAttachments(AttachmentsCase):
         source = self.media / "a" / "photo.jpg"
         digest = file_sha256(source)
         done = extract_attachments(
-            self.planned(_row(PRESENT_ID, "Media/a/photo.jpg")), self.extract
+            self.planned(_row(PRESENT_ID, "Media/a/photo.jpg")), self.extract, self.message
         )
         self.assertEqual([d.status for d in done], ["copied"])
         dest = Path(done[0].dest)
@@ -593,7 +594,7 @@ class TestExtractAttachments(AttachmentsCase):
         old = os.umask(0o022)
         try:
             done = extract_attachments(
-                self.planned(_row(PRESENT_ID, "Media/a/photo.jpg")), self.extract
+                self.planned(_row(PRESENT_ID, "Media/a/photo.jpg")), self.extract, self.message
             )
         finally:
             os.umask(old)
@@ -602,7 +603,7 @@ class TestExtractAttachments(AttachmentsCase):
     def test_existing_destination_not_overwritten(self):
         plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"))
         Path(plan[0].dest).write_bytes(b"already here")
-        done = extract_attachments(plan, self.extract)
+        done = extract_attachments(plan, self.extract, self.message)
         self.assertEqual(done[0].status, "exists")
         self.assertEqual(Path(plan[0].dest).read_bytes(), b"already here")
 
@@ -610,7 +611,7 @@ class TestExtractAttachments(AttachmentsCase):
         plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"))
         self.assertEqual(plan[0].status, "planned")
         Path(plan[0].dest).write_bytes(b"raced in")
-        done = extract_attachments(plan, self.extract)
+        done = extract_attachments(plan, self.extract, self.message)
         self.assertEqual(done[0].status, "exists")
         self.assertEqual(Path(plan[0].dest).read_bytes(), b"raced in")
 
@@ -619,38 +620,127 @@ class TestExtractAttachments(AttachmentsCase):
             _row(MISSING_ID, "Media/a/gone.jpg", "missing"),
             _row(TRAVERSAL_ID, "../../outside.txt", "outside-root"),
         )
-        done = extract_attachments(plan, self.extract)
+        done = extract_attachments(plan, self.extract, self.message)
         self.assertEqual([d.status for d in done], ["skipped-missing", "skipped-outside-root"])
         self.assertEqual(os.listdir(self.extract), [])
 
     def test_per_file_failure_marks_failed_and_continues(self):
         plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"), _row(DOC_ID, "Media/b/doc.pdf"))
-        real = attachments.write_once
+        real = attachments.publish_once
         calls: list[str] = []
 
-        def flaky(path, data):
-            calls.append(str(path))
-            if str(path).endswith("photo.jpg"):
+        def flaky(name, source, **kwargs):
+            calls.append(name)
+            if name.endswith("photo.jpg"):
                 raise PermissionError("denied")
-            real(path, data)
+            real(name, source, **kwargs)
 
-        with patch.object(attachments, "write_once", side_effect=flaky):
-            done = extract_attachments(plan, self.extract)
+        with patch.object(attachments, "publish_once", side_effect=flaky):
+            done = extract_attachments(plan, self.extract, self.message)
         self.assertEqual(len(calls), 2)
         statuses = {d.message_id: d.status for d in done}
         self.assertEqual(statuses, {PRESENT_ID: "failed", DOC_ID: "copied"})
         self.assertEqual(Path(plan[1].dest).read_bytes(), DOC)
 
-    def test_copy_goes_through_write_once_create_only(self):
+    def test_copy_goes_through_publish_once_create_only(self):
         plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"))
-        with patch.object(attachments, "write_once", wraps=attachments.write_once) as spy:
-            extract_attachments(plan, self.extract)
+        with patch.object(attachments, "publish_once", wraps=attachments.publish_once) as spy:
+            extract_attachments(plan, self.extract, self.message)
         self.assertEqual(spy.call_count, 1)
 
     def test_media_tree_unchanged_after_extraction(self):
         before = self.tree_snapshot(self.media)
-        extract_attachments(self.planned(_row(DOC_ID, "Media/b/doc.pdf")), self.extract)
+        extract_attachments(
+            self.planned(_row(DOC_ID, "Media/b/doc.pdf")), self.extract, self.message
+        )
         self.assertEqual(self.tree_snapshot(self.media), before)
+
+
+class TestExtractionRaces(AttachmentsCase):
+    """A path swapped between plan and apply is refused, never followed."""
+
+    def planned(self, *rows: AttachmentRow) -> list[ExtractRow]:
+        self.extract.mkdir(exist_ok=True)
+        return plan_extraction(list(rows), self.message, self.extract)
+
+    def test_source_directory_swapped_for_escaping_symlink_is_refused(self):
+        plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"))
+        (self.outside_dir / "photo.jpg").write_bytes(SECRET)
+        shutil.rmtree(self.media / "a")
+        os.symlink(self.outside_dir, self.media / "a")
+        done = extract_attachments(plan, self.extract, self.message)
+        self.assertEqual(done[0].status, "refused-escape")
+        self.assertEqual(os.listdir(self.extract), [])
+
+    def test_source_file_swapped_for_escaping_symlink_is_refused(self):
+        plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"))
+        (self.media / "a" / "photo.jpg").unlink()
+        os.symlink(self.outside_file, self.media / "a" / "photo.jpg")
+        done = extract_attachments(plan, self.extract, self.message)
+        self.assertEqual(done[0].status, "refused-escape")
+        self.assertEqual(os.listdir(self.extract), [])
+        self.assertEqual(self.outside_file.read_bytes(), OUTSIDE)
+
+    def test_destination_dir_swapped_for_symlink_into_media_root_is_refused(self):
+        """Fails if extraction follows the swapped directory and writes into the media tree."""
+        plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"))
+        shutil.rmtree(self.extract)
+        os.symlink(self.media, self.extract)
+        before = self.tree_snapshot(self.media)
+        done = extract_attachments(plan, self.extract, self.message)
+        self.assertEqual(done[0].status, "refused-escape")
+        self.assertEqual(self.tree_snapshot(self.media), before)
+
+    def test_failed_write_leaves_no_partial_and_keeps_foreign_file(self):
+        """Fails if cleanup removes a destination by name instead of only its own temp file."""
+        plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"))
+        dest = Path(plan[0].dest)
+
+        def fail_after_foreign_file(*args, **kwargs):
+            dest.write_bytes(b"someone else")
+            raise OSError(28, "no space")
+
+        with patch("core.fileutil.os.link", side_effect=fail_after_foreign_file):
+            done = extract_attachments(plan, self.extract, self.message)
+        self.assertEqual(done[0].status, "failed")
+        self.assertEqual(os.listdir(self.extract), [dest.name])
+        self.assertEqual(dest.read_bytes(), b"someone else")
+
+    def test_non_regular_source_is_not_copied(self):
+        plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"))
+        (self.media / "a" / "photo.jpg").unlink()
+        os.mkfifo(self.media / "a" / "photo.jpg")
+        done = extract_attachments(plan, self.extract, self.message)
+        self.assertEqual(done[0].status, "refused-escape")
+
+    def test_large_source_streams_in_bounded_chunks(self):
+        big = b"z" * 5000
+        (self.media / "a" / "photo.jpg").write_bytes(big)
+        plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"))
+        with patch("core.fileutil._COPY_CHUNK", 1024):
+            done = extract_attachments(plan, self.extract, self.message)
+        self.assertEqual(done[0].status, "copied")
+        self.assertEqual(Path(done[0].dest).read_bytes(), big)
+
+
+class TestAttachmentsTruncation(AttachmentsCase):
+    def test_limit_below_match_count_flags_truncation(self):
+        outcome = run_attachments(self.request(limit=2))
+        self.assertTrue(outcome.truncated)
+        self.assertEqual(len(outcome.rows), 2)
+
+    def test_limit_at_or_above_match_count_is_complete(self):
+        total = len(run_attachments(self.request(limit=500)).rows)
+        for limit in (total, total + 1):
+            with self.subTest(limit=limit):
+                outcome = run_attachments(self.request(limit=limit))
+                self.assertFalse(outcome.truncated)
+                self.assertEqual(len(outcome.rows), total)
+
+    def test_truncated_extraction_plan_covers_only_listed_rows(self):
+        outcome = run_attachments(self.request(limit=1, extract_to=str(self.extract)))
+        self.assertTrue(outcome.truncated)
+        self.assertLessEqual(len(outcome.extraction), 1)
 
 
 class TestRunAttachmentsExtraction(AttachmentsCase):
@@ -714,10 +804,10 @@ class TestRunAttachmentsExtraction(AttachmentsCase):
             self.assertNotEqual((self.extract / name).read_bytes(), SECRET)
 
     def test_per_file_failure_surfaces_in_outcome(self):
-        def deny(path, data):
+        def deny(name, source, **kwargs):
             raise PermissionError("denied")
 
-        with patch.object(attachments, "write_once", side_effect=deny):
+        with patch.object(attachments, "publish_once", side_effect=deny):
             outcome = run_attachments(self.request(extract_to=str(self.extract), apply=True))
         statuses = {e.status for e in outcome.extraction if e.message_id in {PRESENT_ID, DOC_ID}}
         self.assertEqual(statuses, {"failed"})

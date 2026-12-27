@@ -23,13 +23,20 @@ from tests.whatsapp_tests.fixtures import (
     build_sample_db,
 )
 from tests.worker_tests.helpers import QueueRootIsolationMixin
-from tests.worker_tests.qwen_fixtures import MODEL, QwenHandlerCase, http_error, model_says
+from tests.worker_tests.qwen_fixtures import (
+    GIB,
+    MODEL,
+    QwenHandlerCase,
+    http_error,
+    model_says,
+)
 from whatsapp.summarize import ChatSummarizePayload, enqueue_summary_job
 from worker import queue_ops
 from worker.handlers import REGISTRY
 from worker.qwen import chat_summarize
 from worker.qwen import contract as qwen_contract
 from worker.qwen import deferral as qwen_deferral
+from worker.qwen import guards as qwen_guards
 from worker.qwen import modellock as qwen_modellock
 
 JOB_ID = "chat-summary-job"
@@ -66,6 +73,7 @@ class SummarizeHandlerCase(QwenHandlerCase):
             "until": "",
             "model": MODEL,
             "max_messages": 2000,
+            "ollama_endpoint": "http://localhost:11434",
         }
         values.update(overrides)
         return values
@@ -139,6 +147,7 @@ class TestJobTypeMatchesCli(QueueRootIsolationMixin, unittest.TestCase):
             until="",
             model=MODEL,
             max_messages=10,
+            ollama_endpoint="http://localhost:11434",
         )
         job_id = enqueue_summary_job(payload)
         data = queue_ops.list_pending()[0][1]
@@ -382,18 +391,70 @@ class TestFailureOutcomes(SummarizeHandlerCase):
         self.assertEqual(self.run_summarize(), (False, "terminal-model-not-found"))
         self.assertEqual(self.summary_files(), [])
 
+    def test_memory_requirement_follows_the_selected_models_size(self):
+        """Fails if every model is held to the default 14B estimate (10 GiB + 4 GiB margin)."""
+        small = {"name": MODEL, "digest": "d", "size": 1 * GIB}
+        self.tags_response = {"models": [small]}
+        qwen_guards._available_memory_bytes.return_value = 7 * GIB  # 1 + 1 KV + 4 margin = 6
+        ok, _ = self.run_summarize()
+        self.assertTrue(ok)
+
+    def test_large_model_is_deferred_even_when_default_estimate_would_pass(self):
+        big = {"name": MODEL, "digest": "d", "size": 20 * GIB}
+        self.tags_response = {"models": [big]}
+        qwen_guards._available_memory_bytes.return_value = 16 * GIB  # needs 20 + 1 + 4
+        self.assertEqual(self.run_summarize(), (False, "deferred-low-memory"))
+        self.assertNoCall()
+
+    def test_unknown_model_size_keeps_the_default_requirement(self):
+        self.tags_response = {"models": [{"name": MODEL, "digest": "d"}]}
+        qwen_guards._available_memory_bytes.return_value = 12 * GIB  # default needs 14
+        self.assertEqual(self.run_summarize(), (False, "deferred-low-memory"))
+
     def test_empty_model_response_is_terminal_and_writes_nothing(self):
         self.generate_response = model_says("   \n")
         self.assertEqual(self.run_summarize(), (False, "terminal-empty-response"))
         self.assertEqual(self.summary_files(), [])
 
     def test_missing_payload_keys_are_invalid_payload(self):
-        for key in ("db_path", "chat_id", "since", "until", "model", "max_messages"):
+        for key in (
+            "db_path",
+            "chat_id",
+            "since",
+            "until",
+            "model",
+            "max_messages",
+            "ollama_endpoint",
+        ):
             with self.subTest(missing=key):
                 payload = self.payload()
                 del payload[key]
                 self.assertEqual(self.run_summarize(payload), (False, "terminal-invalid-payload"))
         self.assertNoCall()
+
+    def test_blank_db_path_is_invalid_payload_and_never_opens_a_database(self):
+        """Fails if '' falls through to resolve_db_path and opens the default ChatStorage."""
+        with mock.patch("whatsapp.summarize.resolve_db_path") as resolve:
+            self.assertEqual(
+                self.run_summarize(self.payload(db_path="")), (False, "terminal-invalid-payload")
+            )
+        resolve.assert_not_called()
+        self.assertNoCall()
+
+    def test_endpoint_mismatch_is_terminal_before_chat_is_read_or_sent(self):
+        """Fails if a worker with a different QWEN_OLLAMA_HOST still posts the transcript."""
+        os.environ["QWEN_OLLAMA_HOST"] = "http://other-host:11434"
+        with mock.patch("whatsapp.summarize.build_prompt") as build:
+            result = self.run_summarize()
+        self.assertEqual(result, (False, "terminal-ollama-endpoint-mismatch"))
+        build.assert_not_called()
+        self.assertNoCall()
+        self.assertEqual(self.summary_files(), [])
+
+    def test_matching_endpoint_ignores_credentials_and_case_in_worker_host(self):
+        os.environ["QWEN_OLLAMA_HOST"] = "http://user:pw@LOCALHOST:11434/"
+        ok, _ = self.run_summarize()
+        self.assertTrue(ok)
 
     def test_non_dict_payload_is_invalid_payload(self):
         for bad in ("a string", ["list"], 7, None):

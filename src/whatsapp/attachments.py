@@ -7,21 +7,25 @@ the ``Message/`` directory beside ChatStorage.sqlite). The schema is detected at
 and a mismatch is a usage error, never a crash. Names are the constants below.
 
 The database is opened read-only and media files are only read; the single
-writing function is ``extract_attachments`` (create-only, mode 0600).
+writing function is ``extract_attachments`` (create-only, mode 0600). It pins the
+media root and destination as directory descriptors, opens every source
+component without following symlinks, streams in bounded chunks and publishes a
+completed temp file, so a path swapped after planning is refused, never followed.
 """
 
 from __future__ import annotations
 
-import contextlib
+import errno
 import os
 import sqlite3
+import stat
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from core.cli_errors import UsageError
-from core.fileutil import safe_basename, write_once
+from core.fileutil import publish_once, safe_basename
 from whatsapp.common import SENDER_ME, SENDER_THEM, utc_iso
 from whatsapp.search import default_media_root, open_readonly, resolve_db_path
 from whatsapp.threads import ChatRef, resolve_chat
@@ -91,11 +95,15 @@ class AttachmentsRequest:
 
 @dataclass(frozen=True)
 class AttachmentsOutcome:
-    """Listing plus the extraction plan/result (None when no ``--extract-to``)."""
+    """Listing plus the extraction plan/result (None when no ``--extract-to``).
+
+    ``truncated`` is True when more media rows matched than ``limit`` returned.
+    """
 
     rows: tuple[AttachmentRow, ...]
     extraction: tuple[ExtractRow, ...] | None
     applied: bool
+    truncated: bool = False
 
 
 _SKIP_STATUS = {
@@ -208,31 +216,115 @@ def plan_extraction(
     return [entry for entry in plan if entry is not None]
 
 
-def _copy_one(entry: ExtractRow, dest_dir: Path) -> ExtractRow:
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK  # NONBLOCK: a FIFO must not hang open
+_REFUSED_ERRNOS = frozenset({errno.ELOOP, errno.ENOTDIR})
+
+
+def _open_dir_nofollow(path: Path) -> int:
+    """Descriptor for the directory ``path``, refusing a symlink in any component.
+
+    ``path`` must already be resolved; each component is opened relative to its
+    parent's descriptor with ``O_NOFOLLOW``, so a component swapped for a symlink
+    after validation raises OSError(ELOOP) instead of redirecting the walk.
+    """
+    fd = os.open(path.anchor or os.sep, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in path.parts[1:]:
+            child = os.open(part, _DIR_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = child
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _open_source(root_fd: int, rel: Path) -> int:
+    """Open the regular file ``rel`` under the pinned ``root_fd``; symlinks and ``..`` are refused."""
+    parts = rel.parts
+    if not parts or ".." in parts:
+        raise OSError(errno.ELOOP, "unsafe media path")
+    cur = os.dup(root_fd)
+    try:
+        for part in parts[:-1]:
+            child = os.open(part, _DIR_FLAGS, dir_fd=cur)
+            os.close(cur)
+            cur = child
+        fd = os.open(parts[-1], _FILE_FLAGS, dir_fd=cur)
+    finally:
+        os.close(cur)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError(errno.ELOOP, "media path is not a regular file")
+    return fd
+
+
+def _copy_one(
+    entry: ExtractRow, root: Path, root_fd: int, dest_dir: Path, dest_fd: int
+) -> ExtractRow:
     """Copy ``entry.source`` to ``entry.dest`` create-only; never raises on per-file errors."""
     dest = Path(entry.dest)
-    if dest.resolve().parent != dest_dir.resolve():
+    if dest.parent != dest_dir:
         return ExtractRow(entry.message_id, entry.source, "", "refused-escape")
     try:
-        data = Path(entry.source).read_bytes()
-    except OSError:
-        return ExtractRow(entry.message_id, entry.source, entry.dest, "failed")
+        src_fd = _open_source(root_fd, Path(entry.source).relative_to(root))
+    except ValueError:  # source is not under the media root
+        return ExtractRow(entry.message_id, entry.source, "", "refused-escape")
+    except OSError as exc:
+        status = "refused-escape" if exc.errno in _REFUSED_ERRNOS else "failed"
+        return ExtractRow(
+            entry.message_id, entry.source, "" if status != "failed" else entry.dest, status
+        )
     try:
-        write_once(dest, data)
+        with os.fdopen(src_fd, "rb") as source:
+            publish_once(dest.name, source, dir_fd=dest_fd)
     except FileExistsError:
         return ExtractRow(entry.message_id, entry.source, entry.dest, "exists")
     except OSError:
-        with contextlib.suppress(OSError):
-            dest.unlink()  # remove the partial copy this call created
         return ExtractRow(entry.message_id, entry.source, entry.dest, "failed")
     return ExtractRow(entry.message_id, entry.source, entry.dest, "copied")
 
 
-def extract_attachments(plan: Sequence[ExtractRow], dest_dir: Path) -> list[ExtractRow]:
-    """Perform the planned copies (the only writer). Non-planned rows pass through."""
-    if any(entry.status == "planned" for entry in plan):
-        dest_dir.mkdir(parents=True, exist_ok=True)
-    return [_copy_one(entry, dest_dir) if entry.status == "planned" else entry for entry in plan]
+def _fail_planned(plan: Sequence[ExtractRow], status: str) -> list[ExtractRow]:
+    return [
+        ExtractRow(e.message_id, e.source, "", status) if e.status == "planned" else e for e in plan
+    ]
+
+
+def extract_attachments(
+    plan: Sequence[ExtractRow], dest_dir: Path, media_root: Path
+) -> list[ExtractRow]:
+    """Perform the planned copies (the only writer). Non-planned rows pass through.
+
+    ``dest_dir`` is the validated, resolved directory from ``resolve_extract_dir``.
+    If it or the media root is no longer a plain directory path (a component was
+    replaced by a symlink), every planned row is refused.
+    """
+    if not any(entry.status == "planned" for entry in plan):
+        return list(plan)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    root = media_root.resolve()
+    try:
+        dest_fd = _open_dir_nofollow(dest_dir)
+    except OSError:
+        return _fail_planned(plan, "refused-escape")
+    try:
+        try:
+            root_fd = _open_dir_nofollow(root)
+        except OSError:
+            return _fail_planned(plan, "failed")
+        try:
+            return [
+                _copy_one(entry, root, root_fd, dest_dir, dest_fd)
+                if entry.status == "planned"
+                else entry
+                for entry in plan
+            ]
+        finally:
+            os.close(root_fd)
+    finally:
+        os.close(dest_fd)
 
 
 def _query_rows(
@@ -249,7 +341,8 @@ def _query_rows(
         f"FROM ZWAMESSAGE m JOIN {MEDIA_TABLE} a ON a.{MEDIA_MESSAGE_COL} = m.Z_PK "
         f"WHERE {where} ORDER BY m.ZMESSAGEDATE ASC, m.Z_PK ASC LIMIT ?"
     )
-    return conn.execute(sql, [chat.chat_id, *params, int(limit)]).fetchall()
+    # one extra row tells the caller whether the limit cut the listing short
+    return conn.execute(sql, [chat.chat_id, *params, int(limit) + 1]).fetchall()
 
 
 def _attachment_row(raw: tuple[Any, ...], chat: ChatRef, media_root: Path) -> AttachmentRow:
@@ -291,11 +384,13 @@ def run_attachments(request: AttachmentsRequest) -> AttachmentsOutcome:
         chat = resolve_chat(conn, request.chat)
         schema = detect_media_schema(conn)
         raw_rows = _query_rows(conn, chat, request.window, schema, request.limit)
-    rows = tuple(_attachment_row(raw, chat, media_root) for raw in raw_rows)
+    truncated = len(raw_rows) > request.limit
+    rows = tuple(_attachment_row(raw, chat, media_root) for raw in raw_rows[: request.limit])
     if request.extract_to is None:
-        return AttachmentsOutcome(rows=rows, extraction=None, applied=False)
+        return AttachmentsOutcome(rows=rows, extraction=None, applied=False, truncated=truncated)
     dest_dir = resolve_extract_dir(request.extract_to, media_root)
     plan = plan_extraction(rows, media_root, dest_dir)
     if request.apply:
-        return AttachmentsOutcome(rows, tuple(extract_attachments(plan, dest_dir)), True)
-    return AttachmentsOutcome(rows=rows, extraction=tuple(plan), applied=False)
+        done = tuple(extract_attachments(plan, dest_dir, media_root))
+        return AttachmentsOutcome(rows, done, True, truncated)
+    return AttachmentsOutcome(rows=rows, extraction=tuple(plan), applied=False, truncated=truncated)

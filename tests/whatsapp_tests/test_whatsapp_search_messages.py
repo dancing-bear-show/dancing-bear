@@ -116,10 +116,14 @@ class TestOpenReadonly(TempDirMixin, unittest.TestCase):
     def test_connection_closed_when_block_raises(self):
         db = self._db()
         holder: list[sqlite3.Connection] = []
-        with self.assertRaises(RuntimeError):
+
+        def use_then_fail() -> None:
             with search.open_readonly(db) as conn:
                 holder.append(conn)
                 raise RuntimeError("boom")
+
+        with self.assertRaises(RuntimeError):
+            use_then_fail()
         with self.assertRaises(sqlite3.ProgrammingError):
             holder[0].execute("SELECT 1")
 

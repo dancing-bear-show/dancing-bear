@@ -18,7 +18,7 @@ from typing import Any
 from unittest.mock import patch
 
 from core.cli_errors import ExitCode, NotFoundError, UsageError
-from core.fileutil import atomic_write_text, file_sha256, write_once
+from core.fileutil import atomic_write_text, file_sha256, publish_once
 from tests.fixtures import TempDirMixin
 from tests.whatsapp_tests.fixtures import (
     SAMPLE_ALICE_ID,
@@ -81,6 +81,21 @@ class TestRenderers(unittest.TestCase):
         self.assertEqual(parsed[1]["text"], 'say "hi", ok\nnext line')
         self.assertEqual(parsed[0]["ts"], "2024-01-01T10:00:00Z")
 
+    def test_csv_neutralizes_formula_cells(self):
+        """Fails if sender-controlled text beginning with = + - @ is exported verbatim."""
+        rows = [
+            TranscriptRow(1, "2024-01-01T10:00:00Z", "=SUM(A1)", '=HYPERLINK("http://x")'),
+            TranscriptRow(2, "2024-01-01T10:00:01Z", "+bob", "-2+3"),
+            TranscriptRow(3, "2024-01-01T10:00:02Z", "@cmd", "\tTAB"),
+            TranscriptRow(4, "2024-01-01T10:00:03Z", "ok", "plain = text"),
+        ]
+        parsed = list(csv.DictReader(io.StringIO(render_csv(rows))))
+        self.assertEqual(parsed[0]["sender"], "'=SUM(A1)")
+        self.assertEqual(parsed[0]["text"], '\'=HYPERLINK("http://x")')
+        self.assertEqual((parsed[1]["sender"], parsed[1]["text"]), ("'+bob", "'-2+3"))
+        self.assertEqual((parsed[2]["sender"], parsed[2]["text"]), ("'@cmd", "'\tTAB"))
+        self.assertEqual((parsed[3]["sender"], parsed[3]["text"]), ("ok", "plain = text"))
+
     def test_csv_empty_is_header_only(self):
         reader = csv.DictReader(io.StringIO(render_csv([])))
         self.assertEqual(reader.fieldnames, ["message_id", "ts", "sender", "text"])
@@ -117,7 +132,8 @@ class TestExportFilename(unittest.TestCase):
     def test_slug_id_and_window(self):
         window = parse_time_window("2024-01-01", "2024-02-01T00:00:00Z", now=NOW)
         self.assertEqual(
-            export_filename(ALICE, window, "md"), "alice_example_1_20240101_20240201.md"
+            export_filename(ALICE, window, "md"),
+            "alice_example_1_20240101T000000Z_20240201T000000Z.md",
         )
 
     def test_open_window(self):
@@ -315,17 +331,27 @@ class TestRunExportRace(ExportCase):
     def test_destination_created_after_precheck_is_not_replaced(self):
         planted: list[str] = []
 
-        def racing_write_once(path, data):
+        def racing_publish_once(path, data):
             Path(path).parent.mkdir(parents=True, exist_ok=True)
             Path(path).write_text("created by someone else", encoding="utf-8")
             planted.append(str(path))
-            write_once(path, data)  # real create-only write now sees the existing file
+            publish_once(path, data)  # real create-only publish now sees the existing file
 
-        with patch.object(export, "write_once", side_effect=racing_write_once) as mocked:
+        with patch.object(export, "publish_once", side_effect=racing_publish_once) as mocked:
             with self.assertRaises(UsageError):
                 run_export(self.request())
         self.assertEqual(mocked.call_count, 1)
         self.assertEqual(Path(planted[0]).read_text(encoding="utf-8"), "created by someone else")
+
+    def test_failed_write_leaves_no_partial_file_and_retry_succeeds(self):
+        """Fails if a write error leaves a partial transcript at the final path."""
+        with patch("core.fileutil.os.write", side_effect=OSError(28, "no space")):
+            with self.assertRaises(OSError):
+                run_export(self.request())
+        leftovers = [p for p in Path(self.out).rglob("*") if p.is_file()]
+        self.assertEqual(leftovers, [])
+        result = run_export(self.request())
+        self.assertTrue(Path(result.path).is_file())
 
     def test_dangling_symlink_destination_is_refused(self):
         first = run_export(self.request())

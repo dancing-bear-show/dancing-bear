@@ -14,12 +14,12 @@ from datetime import UTC, datetime, timedelta
 
 from core.cli_errors import UsageError
 from core.date_utils import now_utc, parse_iso_utc_strict, parse_window
-from whatsapp.search import apple_from_datetime, datetime_from_apple
+from whatsapp.search import apple_from_datetime
 
 _RELATIVE_RE = re.compile(r"\d+[hdw]")
 _DATE_ONLY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 ISO_FMT = "%Y-%m-%dT%H:%M:%SZ"
-_LABEL_FMT = "%Y%m%d"
+_ISO_FRACTION_FMT = "%Y-%m-%dT%H:%M:%S.%fZ"
 _OPEN_LABEL = "all"
 
 
@@ -45,14 +45,13 @@ class TimeWindow:
         return conds, params
 
     def label(self) -> str:
-        """Filename-safe label such as '20240101_20240201' or 'all_all'."""
-        return f"{_bound_label(self.start)}_{_bound_label(self.end)}"
+        """Filename-safe label of the full UTC instants, e.g. '20240101T000000Z_all'."""
+        return f"{_bound_label(self.since_iso)}_{_bound_label(self.until_iso)}"
 
 
-def _bound_label(apple_ts: float | None) -> str:
-    if apple_ts is None:
-        return _OPEN_LABEL
-    return datetime_from_apple(apple_ts).strftime(_LABEL_FMT)
+def _bound_label(iso: str) -> str:
+    """The instant without ``-``/``:`` separators; ``all`` for an open bound."""
+    return iso.replace("-", "").replace(":", "") or _OPEN_LABEL
 
 
 def _parse_relative(value: str, now: datetime) -> datetime:
@@ -70,6 +69,8 @@ def _parse_absolute(value: str, *, is_until: bool) -> datetime:
         raise UsageError(
             f"invalid time value {value!r}: use ISO date/datetime or <n>h|d|w"
         ) from exc
+    except OverflowError as exc:  # offset conversion past the datetime range
+        raise UsageError(f"time value {value!r} is out of range") from exc
     if is_until and _DATE_ONLY_RE.fullmatch(value):
         try:
             parsed += timedelta(days=1)
@@ -94,7 +95,11 @@ def _parse_bound(value: str | None, now: datetime, *, is_until: bool) -> datetim
 
 
 def _format_iso(dt: datetime | None) -> str:
-    return dt.strftime(ISO_FMT) if dt is not None else ""
+    """UTC instant text; fractional seconds are kept so bounds round-trip exactly."""
+    if dt is None:
+        return ""
+    utc = dt.astimezone(UTC)
+    return utc.strftime(_ISO_FRACTION_FMT if utc.microsecond else ISO_FMT)
 
 
 def parse_time_window(
