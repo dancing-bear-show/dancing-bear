@@ -11,21 +11,11 @@ from __future__ import annotations
 
 import re
 import unittest
-from pathlib import Path
 
+from core.paths import repo_root
 from workflow.concern_select import all_concern_guides, select_guides
 
-
-def _find_repo_root() -> Path:
-    """Nearest ancestor holding pyproject.toml, so moving this file is safe."""
-    here = Path(__file__).resolve()
-    for parent in here.parents:
-        if (parent / "pyproject.toml").is_file():
-            return parent
-    raise RuntimeError(f"no pyproject.toml above {here}")
-
-
-_REPO_ROOT = _find_repo_root()
+_REPO_ROOT = repo_root()
 _DIR = _REPO_ROOT / ".github" / "instructions"
 
 # Copilot code review reads only the first 4000 characters of an instruction file.
