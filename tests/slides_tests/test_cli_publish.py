@@ -115,7 +115,8 @@ class TestPublishCreate(SlidesPublishTestCase):
     def test_profile_is_forwarded_to_open_client(self) -> None:
         self.fake.responses["files.create"] = [drive_file("N1", "deck")]
 
-        rc, _, _ = self.run_cli("--publish", "google", "--profile", "test-profile")
+        with mock.patch("drive.publish._require_profile"):
+            rc, _, _ = self.run_cli("--publish", "google", "--profile", "test-profile")
 
         self.assertEqual(rc, 0)
         self.open_client.assert_called_once_with("test-profile")
