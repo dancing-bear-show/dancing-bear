@@ -1222,9 +1222,10 @@ stages:
       pushes a fix without its tests. Deriving it here also puts every test
       file through check-paths.
 
-      A fixed result may only authorize its own group's file (the fix-index
-      item's "path") and the test files under tests/ that its own tests_added
-      ids name — not any other file under tests/. Any other path it claims is
+      A fixed result may only authorize its own group's files (the fix-index
+      item's "path", plus any "extra_paths" refix-dispatch gave it) and the
+      test files under tests/ that its own tests_added ids name — not any
+      other file under tests/. Any other path it claims is
       left off "files_changed" and listed in "out_of_scope_paths" instead. It
       is never committed: if the edit is really in the tree, check-unlisted
       reports it and commit-and-push fails closed. `./bin/workflow
@@ -1482,7 +1483,9 @@ stages:
       findings there, and add this item's own "path" and extra paths to
       that item's "extra_paths", so one fixer owns every file the moved
       findings name. check-fix-index fails on any file owned twice and on
-      an extra path that is not a plain repo-relative path.
+      an extra path that is not a plain repo-relative path or that is
+      protected (.git, .github/, .claude/, .envrc). Such a finding stays
+      blocking: report it rather than routing it to a fixer.
 
       Write {workspace}/outputs/refix-index.json in fix-index.json's shape,
       re-numbering "index" from "0", with the blocking findings for the

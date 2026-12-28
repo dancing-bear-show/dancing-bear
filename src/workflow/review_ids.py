@@ -13,7 +13,9 @@ subcommand; this one holds the shared readers, fingerprints and the fix-index ga
 * :func:`check_fix_index` -- every fixer writes ``fixes/<file_id>.json`` and
   aggregation matches it back by ``id``, so an id or file_id that is missing,
   repeated, or (for file_id) not filename-safe loses or misplaces a result.
-  It also refuses a file owned by two items (``path`` or ``extra_paths``).
+  It also refuses a file owned by two items (``path`` or ``extra_paths``)
+  and an extra path that is not shell-safe or is protected; a non-list
+  ``extra_paths`` raises ``ValueError``, and ``null`` means none.
 * :func:`check_thread_ids` -- the id-coherence gate: triage has been observed
   shifting thread ids by one position and fabricating one, and a shifted id
   resolves the wrong thread successfully rather than erroring.

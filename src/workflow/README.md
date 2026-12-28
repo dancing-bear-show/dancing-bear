@@ -44,7 +44,8 @@ and name an entry, never its rejected value.
 - `check-fix-index` checks that every fix-index entry has a unique string
   `id` and a unique `file_id` matching `[A-Za-z0-9][A-Za-z0-9._-]{0,199}`,
   that no file is owned by two items (`path` or `extra_paths`), and that
-  every extra path is a shell-safe repo path.
+  every extra path is a shell-safe repo path outside the protected set
+  (`.git`, `.github/`, `.claude/`, `.envrc`). A `null` `extra_paths` means none.
 - `check-paths` exits 1 and prints `REFUSED <reason>: <path>` for any path that
   escapes the repo or is protected (`.git`, `.github/`, `.claude/`, `.envrc`).
 - `parse-overview` parses Copilot overview review bodies from a threads.json
