@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import unittest
+
 from tests.workflow_tests.helpers.shell_lint import (
     OLLAMA_PARAMS,
     OLLAMA_RULE,
@@ -717,3 +719,7 @@ class TestGuardRefused(_RuleCase):
 
     def test_has_teeth(self) -> None:
         self.assert_has_teeth(_workflow(_stage(_LOOP)))
+
+
+if __name__ == "__main__":
+    unittest.main()

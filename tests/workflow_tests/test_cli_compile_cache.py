@@ -160,3 +160,7 @@ class TestWriteOnce(unittest.TestCase):
             _write_once(target, b"first")
             _write_once(target, b"second")
             self.assertEqual(target.read_bytes(), b"first")
+
+
+if __name__ == "__main__":
+    unittest.main()

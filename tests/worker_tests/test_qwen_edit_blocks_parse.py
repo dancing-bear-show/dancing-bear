@@ -354,3 +354,7 @@ class ParseEditBlocksTests(unittest.TestCase):
                 self.assertEqual(
                     _outcome(qwen_edits.parse_edit_blocks, text), qwen_edits.EDIT_MALFORMED_OUTCOME
                 )
+
+
+if __name__ == "__main__":
+    unittest.main()

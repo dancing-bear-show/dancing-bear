@@ -369,3 +369,7 @@ class TestWhenPatternRejection(unittest.TestCase):
         self.assertEqual(
             {r["stage"] for r in payload["resolutions"]}, {"always", "fast-path", "slow-path"}
         )
+
+
+if __name__ == "__main__":
+    unittest.main()

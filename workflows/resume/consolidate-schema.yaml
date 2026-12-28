@@ -879,7 +879,7 @@ stages:
           leaving a re-export facade, so a model.py still present after the
           merge means the migration is half-landed, not that it succeeded.
         - tests/resume_tests/model/ exists and is non-empty
-        - tests/resume_tests/test_e2e_schema_roundtrip.py exists
+        - tests/resume_tests/test_e2e_schema_roundtrip_*.py modules exist
         - git status is clean (no unmerged paths)
         - git log --oneline shows one merge commit per isolated stage
 

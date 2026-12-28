@@ -161,6 +161,12 @@ class TestParseAirport(unittest.TestCase):
         self.assertEqual(info.channel, "6,1")
         self.assertEqual(info.source, "airport")
 
+    def test_lines_without_separator_are_skipped(self):
+        text = "garbage line\nSSID: Net\nanother one"
+        info = _parse_airport(text)
+        self.assertEqual(info.ssid, "Net")
+        self.assertIsNone(info.bssid)
+
 
 class TestParseNmcli(unittest.TestCase):
     def test_parses_active_connection(self):

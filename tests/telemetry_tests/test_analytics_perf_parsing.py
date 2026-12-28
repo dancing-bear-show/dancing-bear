@@ -299,3 +299,7 @@ class TestProcessToolResult(unittest.TestCase):
         self.assertEqual(acc["tool_usage"]["Read"], 2)
         self.assertEqual(acc["tool_usage"]["Bash"], 1)
         self.assertEqual(acc["tool_calls"], 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

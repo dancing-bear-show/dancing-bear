@@ -747,5 +747,65 @@ class TestRetryAfterInSleepForRetry(unittest.TestCase):
         self.assertLessEqual(slept, 10.0 * 1.35)  # allow for jitter ceiling
 
 
+class TestBuildUrlJoining(unittest.TestCase):
+    """_build_url joins a relative path onto a base_url that carries its own path."""
+
+    def _client(self, base_url: str):
+        import core.http as http_mod
+
+        return http_mod.HttpClient(base_url, session=MagicMock())
+
+    def test_base_path_and_leading_slash_joined_without_double_slash(self):
+        client = self._client("https://h.example.com/api/v1/")
+        self.assertEqual(client._build_url("/items"), "https://h.example.com/api/v1/items")
+
+    def test_path_without_leading_slash_joins_same_as_with(self):
+        client = self._client("https://h.example.com/api/v1")
+        self.assertEqual(client._build_url("items"), client._build_url("/items"))
+
+    def test_empty_path_returns_base_path_only(self):
+        client = self._client("https://h.example.com/api/v1/")
+        self.assertEqual(client._build_url(""), "https://h.example.com/api/v1")
+
+    def test_list_param_values_expanded(self):
+        client = self._client("https://h.example.com")
+        url = client._build_url("/items", params={"id": ["1", "2"]})
+        self.assertEqual(url, "https://h.example.com/items?id=1&id=2")
+
+
+class TestDebugLogMasking(unittest.TestCase):
+    """_log_request/_log_response never emit secrets."""
+
+    SECRET = "s3cr3t-value-123"  # nosec B105 - fake test value
+
+    def _client(self):
+        import core.http as http_mod
+
+        return http_mod.HttpClient("https://h.example.com", retries=1, session=MagicMock())
+
+    def test_log_request_masks_url_token_and_authorization_header(self):
+        client = self._client()
+        url = f"https://h.example.com/items?token={self.SECRET}&page=2"
+        hdrs = {"Authorization": f"Bearer {self.SECRET}", "Accept": "application/json"}
+        with self.assertLogs(client.logger, level="DEBUG") as cm:
+            client._log_request("GET", url, hdrs, 0)
+        out = "\n".join(cm.output)
+        self.assertNotIn(self.SECRET, out)
+        # positive control: non-secret parts are still logged
+        self.assertIn("https://h.example.com/items", out)
+        self.assertIn("page=2", out)
+        self.assertIn("application/json", out)
+
+    def test_log_response_masks_url_token(self):
+        client = self._client()
+        url = f"https://h.example.com/items?token={self.SECRET}&page=2"
+        with self.assertLogs(client.logger, level="DEBUG") as cm:
+            client._log_response("GET", url, 200, 5)
+        out = "\n".join(cm.output)
+        self.assertNotIn(self.SECRET, out)
+        self.assertIn("page=2", out)
+        self.assertIn("200", out)
+
+
 if __name__ == "__main__":
     unittest.main()

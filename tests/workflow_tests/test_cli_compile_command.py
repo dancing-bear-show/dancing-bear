@@ -345,3 +345,7 @@ class TestCmdCompile(unittest.TestCase):
             ):
                 rc = _cmd_compile(args)
             self.assertEqual(rc, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -20,8 +20,12 @@ from core.paths import claude_projects_dir
 from telemetry._menubar_budget import _to_int
 from telemetry._transcript_record_parser import _process_one_record
 from telemetry.parse_transcripts_emit import ParseResult
+from telemetry.redaction import agent_type_for_transcript
 
 DEFAULT_INDEX_DIR = Path.home() / ".config" / "dancing-bear" / "work" / "prompt-index"
+# A subagent transcript with no .meta.json is held back this long (by mtime) in
+# case the meta file is written late; older files are legacy and index as-is.
+META_GRACE_SECONDS = 3600
 STATE_FILE = ".state.json"
 LOCK_FILE = ".lock"
 
@@ -152,6 +156,7 @@ def _process_one_line(
     session_index: dict[str, object],
     prompt_index_base: int,
     prompts_added_so_far: int,
+    agent_type: str = "",
 ) -> tuple[int, int] | None:
     """Parse and apply one raw JSONL line to session_index.
 
@@ -168,13 +173,16 @@ def _process_one_line(
         return None
     if not isinstance(record, dict):
         return None
-    return _process_one_record(record, session_index, prompt_index_base, prompts_added_so_far)
+    return _process_one_record(
+        record, session_index, prompt_index_base, prompts_added_so_far, agent_type
+    )
 
 
 def _stream_jsonl_lines(
     f: BinaryIO,
     effective_offset: int,
     session_index: dict[str, object],
+    agent_type: str = "",
 ) -> tuple[int, int, int, int]:
     """Iterate complete lines from an open binary file handle, applying each.
 
@@ -195,12 +203,38 @@ def _stream_jsonl_lines(
             break
         new_offset += len(raw_line)
         bytes_processed += len(raw_line)
-        deltas = _process_one_line(raw_line, session_index, prompt_index_base, prompts_added)
+        deltas = _process_one_line(
+            raw_line, session_index, prompt_index_base, prompts_added, agent_type
+        )
         if deltas is not None:
             prompts_added += deltas[0]
             bash_added += deltas[1]
 
     return prompts_added, bash_added, bytes_processed, new_offset
+
+
+def _awaiting_subagent_meta(path: Path) -> bool:
+    """True when a subagents/*.jsonl has no usable agent type and was written recently.
+
+    "Usable" means agent_type_for_transcript finds an agentType, so a missing,
+    empty, malformed or typeless meta file is held back like an absent one.
+    Indexing now would store lines unredacted and advance the offset past them,
+    so a late meta file could never redact them. A future mtime (clock skew)
+    counts as recent. Files untouched for META_GRACE_SECONDS are treated as
+    legacy and indexed as-is.
+
+    Residual gap: a meta file that appears after META_GRACE_SECONDS cannot
+    redact lines already indexed.
+    """
+    if path.parent.name != "subagents":
+        return False
+    if agent_type_for_transcript(path):
+        return False
+    mtime = _safe_mtime(path)
+    if mtime <= 0.0:
+        return False
+    age = datetime.now(UTC).timestamp() - mtime
+    return age < META_GRACE_SECONDS  # negative age (future mtime) is recent
 
 
 def _process_jsonl_file(
@@ -213,6 +247,9 @@ def _process_jsonl_file(
 
     Returns (prompts_added, bash_added, bytes_processed, new_offset).
     """
+    if _awaiting_subagent_meta(path):
+        return 0, 0, 0, start_offset  # fail closed: re-read once the meta file exists
+    agent_type = agent_type_for_transcript(path)
     try:
         with open(path, "rb") as f:
             file_size = f.seek(0, 2)
@@ -220,7 +257,7 @@ def _process_jsonl_file(
             effective_offset = start_offset if start_offset <= file_size else 0
             f.seek(effective_offset)
             prompts_added, bash_added, bytes_processed, new_offset = _stream_jsonl_lines(
-                f, effective_offset, session_index
+                f, effective_offset, session_index, agent_type
             )
     except OSError:
         return 0, 0, 0, start_offset

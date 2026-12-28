@@ -246,3 +246,7 @@ class ApplyEditBlocksTests(unittest.TestCase):
         )
 
         self.assertEqual(files, self.FILES)
+
+
+if __name__ == "__main__":
+    unittest.main()

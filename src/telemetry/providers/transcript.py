@@ -173,12 +173,18 @@ class TranscriptProvider:
         record: dict,
         agent_tool_inputs: dict[str, dict],
         sequence: int,
+        agent_type: str = "",
     ) -> tuple[list[SessionEvent], int]:
         """Parse one assistant JSONL record into SessionEvent objects.
 
+        ``agent_type`` is the transcript's subagent type ("" for the main
+        session); every fill-drafter tool input is redacted to its path fields.
+
         Returns (new_events, updated_sequence).
         """
-        return parse_assistant_record(record, agent_tool_inputs, sequence, self._compute_token_cost)
+        return parse_assistant_record(
+            record, agent_tool_inputs, sequence, self._compute_token_cost, agent_type
+        )
 
     def _parse_user_record(
         self,

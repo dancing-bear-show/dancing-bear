@@ -613,6 +613,29 @@ class BackupTests(TempDirMixin, TestCase):
         self.assertTrue(os.path.exists(os.path.join(out_dir, "labels.yaml")))
         self.assertTrue(os.path.exists(os.path.join(out_dir, "filters.yaml")))
 
+    def test_backup_processor_reuses_existing_out_dir_and_creates_missing_parents(self):
+        """BackupProcessor tolerates a pre-existing out_dir and creates missing parents."""
+        from tests.fakes.gmail import FakeGmailClient
+
+        existing = Path(self.tmpdir) / "existing"
+        existing.mkdir()
+        (existing / "keep.txt").write_text("keep")
+        nested = Path(self.tmpdir) / "a" / "b" / "c"
+
+        for out_dir in (existing, nested):
+            with patch(
+                "mail.utils.cli_helpers.gmail_provider_from_args",
+                return_value=FakeGmailClient(labels=[], filters=[]),
+            ):
+                result = BackupProcessor().process(BackupRequest(out_dir=str(out_dir)))
+            self.assertTrue(result.ok())
+            self.assertEqual(result.payload.out_path, str(out_dir))
+            self.assertEqual(result.payload.labels_count, 0)
+            self.assertEqual(result.payload.filters_count, 0)
+            self.assertTrue((out_dir / "labels.yaml").exists())
+            self.assertTrue((out_dir / "filters.yaml").exists())
+        self.assertEqual((existing / "keep.txt").read_text(), "keep")
+
     def test_backup_producer_prints_path(self):
         """BackupProducer prints the backup path."""
         result = ResultEnvelope(
