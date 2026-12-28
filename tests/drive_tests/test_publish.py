@@ -9,7 +9,7 @@ import unittest.mock as mock
 from pathlib import Path
 from typing import Any
 
-from core.cli_errors import AuthError, ExitCode, NotFoundError
+from core.cli_errors import AuthError, ConfigError, ExitCode, NotFoundError
 from core.cli_framework import CLIApp
 from core.publish_args import (
     PUBLISH_TARGET,
@@ -19,7 +19,13 @@ from core.publish_args import (
     publish_options,
 )
 from drive.client import DriveClient, DriveError
-from drive.publish import _transport_errors, open_client, publish_file, publish_generated
+from drive.publish import (
+    _require_profile,
+    _transport_errors,
+    open_client,
+    publish_file,
+    publish_generated,
+)
 from tests.fakes.drive import FakeDriveService, drive_file
 from tests.fixtures import TempDirMixin, capture_stderr, capture_stdout
 
@@ -201,11 +207,27 @@ class TestTransportErrors(unittest.TestCase):
             import httplib2
         except ImportError:
             self.skipTest("httplib2 not installed")
-        self.assertEqual(_transport_errors(), (OSError, httplib2.HttpLib2Error))
+        self.assertIn(httplib2.HttpLib2Error, _transport_errors())
+        self.assertEqual(_transport_errors()[0], OSError)
 
-    def test_falls_back_to_oserror_when_httplib2_missing(self) -> None:
-        with mock.patch.dict(sys.modules, {"httplib2": None}):
+    def test_falls_back_to_oserror_when_optional_libs_missing(self) -> None:
+        with mock.patch.dict(sys.modules, {"httplib2": None, "google.auth.exceptions": None}):
             self.assertEqual(_transport_errors(), (OSError,))
+
+    def test_includes_google_auth_transport_error_when_available(self) -> None:
+        try:
+            from google.auth.exceptions import TransportError
+        except ImportError:
+            self.skipTest("google-auth not installed")
+        self.assertIn(TransportError, _transport_errors())
+
+    def test_google_auth_missing_keeps_httplib2(self) -> None:
+        try:
+            import httplib2
+        except ImportError:
+            self.skipTest("httplib2 not installed")
+        with mock.patch.dict(sys.modules, {"google.auth.exceptions": None}):
+            self.assertEqual(_transport_errors(), (OSError, httplib2.HttpLib2Error))
 
 
 class TestOpenClient(unittest.TestCase):
@@ -260,6 +282,32 @@ class TestOpenClient(unittest.TestCase):
             _open_client(argparse.Namespace(profile=None))
 
 
+class TestRequireProfile(unittest.TestCase):
+    def test_known_profile_passes(self) -> None:
+        ini = {"drive.test-profile": {"credentials": "c.json", "token": "t.json"}}
+        with mock.patch("core.constants.read_credential_ini_merged", return_value=ini):
+            _require_profile("test-profile")
+
+    def test_missing_section_raises_config_error_with_hint(self) -> None:
+        with (
+            mock.patch("core.constants.read_credential_ini_merged", return_value={}),
+            self.assertRaises(ConfigError) as ctx,
+        ):
+            _require_profile("typo")
+
+        self.assertIn("[drive.typo]", str(ctx.exception))
+        self.assertTrue(ctx.exception.hint)
+
+    def test_empty_section_raises_config_error(self) -> None:
+        with (
+            mock.patch(
+                "core.constants.read_credential_ini_merged", return_value={"drive.typo": {}}
+            ),
+            self.assertRaises(ConfigError),
+        ):
+            _require_profile("typo")
+
+
 class PublishTestCase(TempDirMixin, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
@@ -299,11 +347,39 @@ class TestPublishFile(PublishTestCase):
         path = self.make_file("deck.pptx")
         fake_client = mock.Mock(spec=DriveClient)
 
-        with mock.patch("drive.publish.open_client", return_value=fake_client) as opener:
+        with (
+            mock.patch("drive.publish._require_profile") as require,
+            mock.patch("drive.publish.open_client", return_value=fake_client) as opener,
+        ):
             publish_file(path, None, PublishOptions(publish="google", profile="test-profile"))
+
+        require.assert_called_once_with("test-profile")
 
         opener.assert_called_once_with("test-profile")
         fake_client.upload.assert_called_once()
+
+    def test_unknown_profile_is_rejected_before_authenticating(self) -> None:
+        path = self.make_file("deck.pptx")
+
+        with (
+            mock.patch("core.constants.read_credential_ini_merged", return_value={}),
+            mock.patch("drive.publish.open_client") as opener,
+            self.assertRaises(ConfigError),
+        ):
+            publish_file(path, None, PublishOptions(publish="google", profile="typo"))
+
+        opener.assert_not_called()
+
+    def test_no_profile_skips_profile_check(self) -> None:
+        path = self.make_file("deck.pptx")
+
+        with (
+            mock.patch("core.constants.read_credential_ini_merged") as reader,
+            mock.patch("drive.publish.open_client", return_value=mock.Mock(spec=DriveClient)),
+        ):
+            publish_file(path, None, PublishOptions(publish="google"))
+
+        reader.assert_not_called()
 
 
 class TestPublishGeneratedDryRun(PublishTestCase):
@@ -347,8 +423,23 @@ class TestPublishGeneratedDryRun(PublishTestCase):
         with capture_stdout() as out:
             publish_generated(path, "slides", self._dry(update_file_id="ID1"), self.client)
 
-        self.assertTrue(out.getvalue().strip().endswith(" update=ID1"))
+        line = out.getvalue().strip()
+        self.assertTrue(line.startswith("would-update "))
+        self.assertTrue(line.endswith(" update=ID1"))
+        self.assertIn("folder=(unchanged)", line)
+        self.assertNotIn("overwrite=", line)
+        self.assertNotIn("folder=(root)", line)
         self.assertEqual(self.fake.calls, [])
+
+    def test_plan_rejects_mismatched_suffix(self) -> None:
+        path = self.make_file("deck.pdf")
+
+        with capture_stdout() as out, capture_stderr() as err:
+            rc = publish_generated(path, "slides", self._dry(), self.client)
+
+        self.assertEqual(rc, int(ExitCode.USAGE))
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn(".pptx", err.getvalue())
 
 
 class TestPublishGeneratedUpload(PublishTestCase):
@@ -401,6 +492,58 @@ class TestPublishGeneratedUpload(PublishTestCase):
                 self.assertEqual(rc, code)
                 self.assertEqual(err.getvalue().strip(), f"Error publishing: {exc}")
                 self.assertEqual(out.getvalue(), "")
+
+    def test_mismatched_suffix_is_rejected_before_upload(self) -> None:
+        cases = [("deck.pdf", "slides", ".pptx"), ("book.csv", "sheets", ".xlsx")]
+        for name, convert, expected in cases:
+            with self.subTest(name=name):
+                path = self.make_file(name)
+                args = _ns(publish="google", update_file_id="PDF_ID")
+                with capture_stdout() as out, capture_stderr() as err:
+                    rc = publish_generated(path, convert, args, self.client)
+                self.assertEqual(rc, int(ExitCode.USAGE))
+                self.assertIn(f"needs a {expected} file", err.getvalue())
+                self.assertEqual(out.getvalue(), "")
+                self.assertEqual(self.fake.calls, [])
+
+    def test_matching_suffix_is_case_insensitive_and_uploads(self) -> None:
+        path = self.make_file("DECK.PPTX")
+        self.fake.responses["files.create"] = [drive_file("N1", "DECK")]
+
+        with capture_stdout():
+            rc = publish_generated(path, "slides", _ns(publish="google"), self.client)
+
+        self.assertEqual(rc, 0)
+
+    def test_hint_is_printed_to_stderr(self) -> None:
+        path = self.make_file("x.png")
+        client = mock.Mock(spec=DriveClient)
+        client.upload.side_effect = AuthError("no token", hint="re-run consent")
+
+        with capture_stderr() as err:
+            rc = publish_generated(path, None, _ns(publish="google"), client)
+
+        self.assertEqual(rc, 4)
+        self.assertEqual(
+            err.getvalue().splitlines(), ["Error publishing: no token", "Hint: re-run consent"]
+        )
+
+    def test_google_transport_error_from_open_client_returns_network_error(self) -> None:
+        try:
+            from google.auth.exceptions import TransportError
+        except ImportError:
+            self.skipTest("google-auth not installed")
+        path = self.make_file("x.png")
+
+        with (
+            mock.patch("drive.auth.resolve_paths", return_value="PATHS"),
+            mock.patch("drive.auth.build_service", side_effect=TransportError("refresh failed")),
+            capture_stderr() as err,
+        ):
+            rc = publish_generated(path, None, _ns(publish="google"))
+
+        self.assertEqual(rc, int(ExitCode.NETWORK_ERROR))
+        self.assertIn("Error publishing: refresh failed", err.getvalue())
 
     def test_generic_drive_error_maps_to_network_error(self) -> None:
         path = self.make_file("x.png")
