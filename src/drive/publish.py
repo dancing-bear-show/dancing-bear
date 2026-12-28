@@ -79,12 +79,14 @@ def _transport_errors() -> tuple[type[BaseException], ...]:
 
         errors += (httplib2.HttpLib2Error,)
     except ImportError:
+        # Optional dependency: without httplib2 its errors cannot occur.
         pass
     try:
         from google.auth.exceptions import TransportError
 
         errors += (TransportError,)
     except ImportError:
+        # Optional dependency: without google-auth its errors cannot occur.
         pass
     return errors
 
