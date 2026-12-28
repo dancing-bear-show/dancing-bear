@@ -247,6 +247,18 @@ class TestResolveMediaPath(TempDirMixin, unittest.TestCase):
         self.assertEqual(status, "outside-root")
         self.assertIsNone(path)
 
+    def test_dangling_symlink_out_of_root_is_outside_root(self):
+        os.symlink(self.outside.parent / "nonexistent-target", self.root / "dangling")
+        path, status = resolve_media_path(self.root, "dangling")
+        self.assertEqual(status, "outside-root")
+        self.assertIsNone(path)
+
+    def test_dangling_symlink_inside_root_is_missing(self):
+        os.symlink(self.root / "nonexistent-target", self.root / "dangling-in")
+        path, status = resolve_media_path(self.root, "dangling-in")
+        self.assertEqual(status, "missing")
+        self.assertIsNone(path)
+
     def test_absolute_path_is_classified_before_any_file_access(self):
         path, status = resolve_media_path(self.root, str(self.outside))
         self.assertEqual(status, "absolute-path")
@@ -690,6 +702,32 @@ class TestExtractionRaces(AttachmentsCase):
         done = extract_attachments(plan, self.extract, self.message)
         self.assertEqual(done[0].status, "refused-escape")
         self.assertEqual(self.tree_snapshot(self.media), before)
+
+    def test_missing_nested_destination_directories_are_created(self):
+        deep = self.extract / "one" / "two"
+        plan = plan_extraction([_row(PRESENT_ID, "Media/a/photo.jpg")], self.message, deep)
+        done = extract_attachments(plan, deep, self.message)
+        self.assertEqual([d.status for d in done], ["copied"])
+        self.assertEqual(Path(done[0].dest).read_bytes(), PHOTO)
+
+    def test_symlinked_destination_ancestor_creates_nothing_in_the_media_root(self):
+        """Fails if missing directories are made with a path-based mkdir that follows the link."""
+        hop = Path(self.tmpdir).resolve() / "hop"
+        os.symlink(self.media, hop)
+        dest_dir = hop / "created"
+        plan = plan_extraction([_row(PRESENT_ID, "Media/a/photo.jpg")], self.message, dest_dir)
+        before = self.tree_snapshot(self.media)
+        done = extract_attachments(plan, dest_dir, self.message)
+        self.assertEqual(done[0].status, "refused-escape")
+        self.assertEqual(self.tree_snapshot(self.media), before)
+        self.assertFalse((self.media / "created").exists())
+
+    def test_unopenable_media_root_leaves_no_destination_directory(self):
+        plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"))
+        shutil.rmtree(self.extract)
+        done = extract_attachments(plan, self.extract, Path(self.tmpdir) / "no-such-root")
+        self.assertEqual(done[0].status, "failed")
+        self.assertFalse(self.extract.exists())
 
     def test_failed_write_leaves_no_partial_and_keeps_foreign_file(self):
         """Fails if cleanup removes a destination by name instead of only its own temp file."""

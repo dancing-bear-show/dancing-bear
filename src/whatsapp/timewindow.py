@@ -18,6 +18,7 @@ from whatsapp.search import apple_from_datetime
 
 _RELATIVE_RE = re.compile(r"\d+[hdw]")
 _DATE_ONLY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_FRACTION_RE = re.compile(r"\.\d+Z$")
 ISO_FMT = "%Y-%m-%dT%H:%M:%SZ"
 _ISO_FRACTION_FMT = "%Y-%m-%dT%H:%M:%S.%fZ"
 _OPEN_LABEL = "all"
@@ -31,6 +32,8 @@ class TimeWindow:
     end: float | None
     since_iso: str
     until_iso: str
+    since_relative: bool = False
+    until_relative: bool = False
 
     def sql_conditions(self, column: str) -> tuple[list[str], list[float]]:
         """WHERE fragments and params bounding ``column``; ``column`` is a code constant."""
@@ -45,12 +48,21 @@ class TimeWindow:
         return conds, params
 
     def label(self) -> str:
-        """Filename-safe label of the full UTC instants, e.g. '20240101T000000Z_all'."""
-        return f"{_bound_label(self.since_iso)}_{_bound_label(self.until_iso)}"
+        """Filename-safe label of the UTC instants, e.g. '20240101T000000Z_all'.
+
+        A relative bound (``7d`` = now minus 7 days) is labelled to whole seconds,
+        so repeating the command does not name a new file per microsecond; the SQL
+        bound and the payload keep the exact instant.
+        """
+        since = _bound_label(self.since_iso, whole_seconds=self.since_relative)
+        until = _bound_label(self.until_iso, whole_seconds=self.until_relative)
+        return f"{since}_{until}"
 
 
-def _bound_label(iso: str) -> str:
+def _bound_label(iso: str, *, whole_seconds: bool = False) -> str:
     """The instant without ``-``/``:`` separators; ``all`` for an open bound."""
+    if whole_seconds:
+        iso = _FRACTION_RE.sub("Z", iso)
     return iso.replace("-", "").replace(":", "") or _OPEN_LABEL
 
 
@@ -94,6 +106,10 @@ def _parse_bound(value: str | None, now: datetime, *, is_until: bool) -> datetim
     return _parse_absolute(text, is_until=is_until)
 
 
+def _is_relative(value: str | None) -> bool:
+    return bool(_RELATIVE_RE.fullmatch((value or "").strip().lower()))
+
+
 def _format_iso(dt: datetime | None) -> str:
     """UTC instant text; fractional seconds are kept so bounds round-trip exactly."""
     if dt is None:
@@ -128,4 +144,6 @@ def parse_time_window(
         end=apple_from_datetime(end) if end is not None else None,
         since_iso=_format_iso(start),
         until_iso=_format_iso(end),
+        since_relative=_is_relative(since),
+        until_relative=_is_relative(until),
     )

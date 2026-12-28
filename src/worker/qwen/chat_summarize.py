@@ -33,6 +33,10 @@ from worker.qwen.contract import (
 
 CHAT_SUMMARIZE_JOB_TYPE: str = "chat_summarize"
 ENDPOINT_MISMATCH_OUTCOME = "terminal-ollama-endpoint-mismatch"
+# Not terminal-/deferred-: the queue retries it (consuming an attempt), which
+# suits WhatsApp holding the database lock only while it writes.
+DB_BUSY_OUTCOME = "chat-db-busy"
+_BUSY_MARKERS = ("locked", "busy")
 
 _TEMPERATURE = 0.2
 _NUM_PREDICT = 1024
@@ -113,6 +117,15 @@ def _call_model(job_id: str, model: str, prompt: str) -> dict[str, object] | str
         modellock._release_model_lock(job_id, holder)
 
 
+def _unreadable_outcome(exc: Exception) -> str:
+    """Retryable outcome for a database that is momentarily locked, else terminal."""
+    if isinstance(exc, sqlite3.OperationalError) and any(
+        marker in str(exc).lower() for marker in _BUSY_MARKERS
+    ):
+        return f"{DB_BUSY_OUTCOME}: {type(exc).__name__}"
+    return f"terminal-chat-unreadable: {type(exc).__name__}"
+
+
 def _summarize(job_id: str, job: dict[str, object]) -> tuple[bool, object]:
     """Guards through the written summary; the caller's boundary handles masking and cleanup."""
     from whatsapp.summarize import ChatSummarizePayload, build_prompt, write_summary
@@ -129,7 +142,7 @@ def _summarize(job_id: str, job: dict[str, object]) -> tuple[bool, object]:
     try:
         bundle = build_prompt(payload)
     except (CLIError, sqlite3.Error) as exc:
-        return (False, f"terminal-chat-unreadable: {type(exc).__name__}")
+        return (False, _unreadable_outcome(exc))
     if bundle.messages == 0:
         empty = _result(summary_path="", messages=0, prompt_truncated=False, model=payload.model)
         return (True, json.dumps(empty))

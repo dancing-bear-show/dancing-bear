@@ -279,13 +279,23 @@ class TestRunExportDryRun(ExportCase):
         self.assertFalse(os.path.exists(result.path))
         self.assertFalse(os.path.exists(self.out))
 
-    def test_dry_run_with_existing_file_does_not_touch_it(self):
+    def test_dry_run_with_existing_file_reports_exists_and_does_not_touch_it(self):
         real = run_export(self.request())
         before = Path(real.path).read_bytes()
-        with self.assertRaises(UsageError) as ctx:
-            run_export(self.request(dry_run=True))
-        self.assertEqual(ctx.exception.code, ExitCode.USAGE)
+        result = run_export(self.request(dry_run=True))
+        self.assertTrue(result.exists)
+        self.assertFalse(result.written)
+        self.assertEqual(result.path, real.path)
         self.assertEqual(Path(real.path).read_bytes(), before)
+
+    def test_dry_run_without_existing_file_reports_not_exists(self):
+        self.assertFalse(run_export(self.request(dry_run=True)).exists)
+
+    def test_real_run_on_existing_file_is_still_refused(self):
+        run_export(self.request())
+        with self.assertRaises(UsageError) as ctx:
+            run_export(self.request())
+        self.assertEqual(ctx.exception.code, ExitCode.USAGE)
 
 
 class TestRunExportOverwrite(ExportCase):

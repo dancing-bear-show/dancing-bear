@@ -111,6 +111,9 @@ def _ollama_tags(host: str, timeout: float) -> dict[str, object]:
     return _ollama_get(f"{host}/api/tags", timeout)
 
 
+_OLLAMA_READ_ERRORS = (OSError, ValueError, QwenTransientError, http.client.HTTPException)
+
+
 def ollama_available(
     host: str | None = None, model: str | None = None, timeout: float = 3.0
 ) -> bool:
@@ -122,7 +125,7 @@ def ollama_available(
     """
     try:
         result = _ollama_tags(host or ollama_host(), timeout)
-    except (OSError, ValueError, QwenTransientError, http.client.HTTPException):
+    except _OLLAMA_READ_ERRORS:
         # ValueError: urllib rejects a bare host such as "ollama-host" (no scheme).
         return False
     models = result.get("models")
@@ -175,7 +178,7 @@ def _model_resident_gb(host: str, model: str) -> float | None:
     """
     try:
         result = _ollama_tags(host, timeout=10)
-    except Exception:  # nosec B110 - an unreadable size keeps the default memory estimate
+    except _OLLAMA_READ_ERRORS:  # an unreadable size keeps the default memory estimate
         return None
     models = result.get("models")
     if not isinstance(models, list):

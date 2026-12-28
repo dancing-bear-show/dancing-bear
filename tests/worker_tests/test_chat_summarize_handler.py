@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import sqlite3
 import unittest
 import unittest.mock as mock
 from pathlib import Path
@@ -526,6 +527,27 @@ class TestFailureOutcomes(SummarizeHandlerCase):
         self.assertTrue(str(out).startswith("terminal-chat-unreadable: "))
         self.assertNotIn("not a sqlite", str(out))
         self.assertNoCall()
+
+    def test_locked_database_is_retryable_not_terminal(self):
+        """Fails if a momentary 'database is locked' is reported as terminal-chat-unreadable."""
+        for message in ("database is locked", "database table is locked", "database is busy"):
+            with self.subTest(message=message):
+                with mock.patch(
+                    "whatsapp.summarize.build_prompt", side_effect=sqlite3.OperationalError(message)
+                ):
+                    ok, out = self.run_summarize(self.payload())
+                self.assertFalse(ok)
+                self.assertEqual(out, f"{chat_summarize.DB_BUSY_OUTCOME}: OperationalError")
+                self.assertFalse(str(out).startswith(("terminal-", "deferred-")))
+        self.assertNoCall()
+
+    def test_other_operational_errors_stay_terminal(self):
+        with mock.patch(
+            "whatsapp.summarize.build_prompt",
+            side_effect=sqlite3.OperationalError("no such table: ZWAMESSAGE"),
+        ):
+            ok, out = self.run_summarize(self.payload())
+        self.assertEqual((ok, out), (False, "terminal-chat-unreadable: OperationalError"))
 
     def test_unknown_chat_id_is_unreadable_not_a_crash(self):
         ok, out = self.run_summarize(self.payload(chat_id=999))

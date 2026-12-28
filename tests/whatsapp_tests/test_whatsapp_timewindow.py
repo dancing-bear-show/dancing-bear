@@ -198,6 +198,25 @@ class TestTimeWindowLabel(unittest.TestCase):
         evening = parse_time_window("2024-01-01T12:00:00Z", "2024-01-02T12:00:00Z", now=NOW)
         self.assertNotEqual(morning.label(), evening.label())
 
+    def test_relative_bound_label_is_whole_seconds_but_the_bound_is_exact(self):
+        """Fails if a relative --since names a new file per microsecond."""
+        now = datetime(2024, 3, 5, 14, 30, 15, 123456, tzinfo=UTC)
+        window = parse_time_window("7d", None, now=now)
+        self.assertEqual(window.label(), "20240227T143015Z_all")
+        self.assertEqual(window.since_iso, "2024-02-27T14:30:15.123456Z")
+        self.assertEqual(window.start, apple_from_datetime(now - timedelta(days=7)))
+
+    def test_relative_until_label_is_whole_seconds(self):
+        now = datetime(2024, 3, 5, 14, 30, 15, 123456, tzinfo=UTC)
+        self.assertEqual(
+            parse_time_window("2024-01-01", "1h", now=now).label(),
+            "20240101T000000Z_20240305T133015Z",
+        )
+
+    def test_absolute_fractional_bound_label_keeps_its_fraction(self):
+        window = parse_time_window("2024-01-01T00:00:00.5Z", None, now=NOW)
+        self.assertEqual(window.label(), "20240101T000000.500000Z_all")
+
     def test_label_is_filename_safe(self):
         window = parse_time_window("2024-01-01T00:00:00.5+05:00", None, now=NOW)
         label = window.label()

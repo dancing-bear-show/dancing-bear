@@ -145,6 +145,14 @@ class TestExportCommand(CliCase):
         self.assertFalse(json.loads(out)["written"])
         self.assertFalse(os.path.exists(self.out))
 
+    def test_dry_run_on_existing_file_reports_exists_and_exits_zero(self):
+        self.assertEqual(self.export()[0], 0)
+        code, out, _ = self.export("--dry-run")
+        self.assertEqual(code, 0)
+        result = json.loads(out)
+        self.assertTrue(result["exists"])
+        self.assertFalse(result["written"])
+
     def test_second_export_without_overwrite_is_usage_error(self):
         self.assertEqual(self.export()[0], 0)
         code, out, err = self.export()

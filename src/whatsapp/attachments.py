@@ -15,6 +15,7 @@ completed temp file, so a path swapped after planning is refused, never followed
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import sqlite3
@@ -140,7 +141,16 @@ def resolve_media_path(media_root: Path, local_path: str) -> tuple[Path | None, 
         return None, STATUS_OUTSIDE_ROOT
     try:
         root = media_root.resolve()
-        candidate = (media_root / local_path).resolve()
+        joined = media_root / local_path
+        try:
+            # strict: Python >= 3.13 no longer raises for ENAMETOOLONG or a
+            # symlink loop in a non-strict resolve, so only strict reports them.
+            candidate = joined.resolve(strict=True)
+        except (FileNotFoundError, NotADirectoryError):
+            # Absent target: still outside-root if a symlink leads out of the root.
+            if not joined.resolve().is_relative_to(root):
+                return None, STATUS_OUTSIDE_ROOT
+            return None, STATUS_MISSING
         if not candidate.is_relative_to(root):
             return None, STATUS_OUTSIDE_ROOT
         if not candidate.is_file():
@@ -221,16 +231,21 @@ _FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK  # NONBLOCK: a FIFO mu
 _REFUSED_ERRNOS = frozenset({errno.ELOOP, errno.ENOTDIR})
 
 
-def _open_dir_nofollow(path: Path) -> int:
+def _open_dir_nofollow(path: Path, *, create: bool = False) -> int:
     """Descriptor for the directory ``path``, refusing a symlink in any component.
 
     ``path`` must already be resolved; each component is opened relative to its
     parent's descriptor with ``O_NOFOLLOW``, so a component swapped for a symlink
-    after validation raises OSError(ELOOP) instead of redirecting the walk.
+    after validation raises OSError(ELOOP) instead of redirecting the walk. With
+    ``create``, a missing component is made with ``mkdir`` relative to that same
+    descriptor, so nothing is ever created through a symlink.
     """
     fd = os.open(path.anchor or os.sep, os.O_RDONLY | os.O_DIRECTORY)
     try:
         for part in path.parts[1:]:
+            if create:
+                with contextlib.suppress(FileExistsError):
+                    os.mkdir(part, dir_fd=fd)
             child = os.open(part, _DIR_FLAGS, dir_fd=fd)
             os.close(fd)
             fd = child
@@ -303,17 +318,16 @@ def extract_attachments(
     """
     if not any(entry.status == "planned" for entry in plan):
         return list(plan)
-    dest_dir.mkdir(parents=True, exist_ok=True)
     root = media_root.resolve()
     try:
-        dest_fd = _open_dir_nofollow(dest_dir)
+        root_fd = _open_dir_nofollow(root)  # first: a failure here creates nothing
     except OSError:
-        return _fail_planned(plan, "refused-escape")
+        return _fail_planned(plan, "failed")
     try:
         try:
-            root_fd = _open_dir_nofollow(root)
+            dest_fd = _open_dir_nofollow(dest_dir, create=True)
         except OSError:
-            return _fail_planned(plan, "failed")
+            return _fail_planned(plan, "refused-escape")
         try:
             return [
                 _copy_one(entry, root, root_fd, dest_dir, dest_fd)
@@ -322,9 +336,9 @@ def extract_attachments(
                 for entry in plan
             ]
         finally:
-            os.close(root_fd)
+            os.close(dest_fd)
     finally:
-        os.close(dest_fd)
+        os.close(root_fd)
 
 
 def _query_rows(

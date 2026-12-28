@@ -51,7 +51,11 @@ class ExportRequest:
 
 @dataclass(frozen=True)
 class ExportResult:
-    """Outcome of an export; ``written`` is False for a dry run."""
+    """Outcome of an export; ``written`` is False for a dry run.
+
+    ``exists`` is True when the destination was already there, so a dry run can
+    report that a real run would need ``--overwrite``.
+    """
 
     path: str
     chat_id: int
@@ -61,6 +65,7 @@ class ExportResult:
     truncated: bool
     written: bool
     bytes: int
+    exists: bool = False
 
 
 def export_filename(chat: ChatRef, window: TimeWindow, fmt: str) -> str:
@@ -145,7 +150,8 @@ def run_export(request: ExportRequest) -> ExportResult:
         / _EXPORT_SUBDIR
         / export_filename(chat, request.window, request.fmt)
     )
-    if os.path.lexists(dest) and not request.overwrite:
+    exists = os.path.lexists(dest)
+    if exists and not request.overwrite and not request.dry_run:
         raise UsageError(f"export exists: {dest} (use --overwrite)")
     if not request.dry_run:
         _write_export(dest, text, overwrite=request.overwrite)
@@ -158,4 +164,5 @@ def run_export(request: ExportRequest) -> ExportResult:
         truncated=truncated,
         written=not request.dry_run,
         bytes=len(text.encode("utf-8")),
+        exists=exists,
     )

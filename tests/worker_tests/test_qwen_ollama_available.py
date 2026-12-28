@@ -255,6 +255,22 @@ class TestModelResidentEstimate(unittest.TestCase):
         with mock.patch.object(ollama, "_ollama_tags", side_effect=ConnectionError("refused")):
             self.assertIsNone(ollama._model_resident_gb("http://h", MODEL))
 
+    def test_each_expected_read_failure_is_unknown(self):
+        for exc in (
+            ValueError("bad url"),
+            QwenTransientError("5xx"),
+            http.client.BadStatusLine("x"),
+        ):
+            with self.subTest(exc=type(exc).__name__):
+                with mock.patch.object(ollama, "_ollama_tags", side_effect=exc):
+                    self.assertIsNone(ollama._model_resident_gb("http://h", MODEL))
+
+    def test_programming_error_is_not_swallowed(self):
+        """Fails if the handler is broad enough to hide a bug as an unknown size."""
+        with mock.patch.object(ollama, "_ollama_tags", side_effect=AttributeError("bug")):
+            with self.assertRaises(AttributeError):
+                ollama._model_resident_gb("http://h", MODEL)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
