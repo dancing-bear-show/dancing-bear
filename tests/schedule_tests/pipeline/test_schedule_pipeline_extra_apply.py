@@ -465,6 +465,32 @@ class TestSyncHelpersEdges(unittest.TestCase):
         self.assertIn("Failed to create event 'Bad': boom", lines)
         self.assertIn("Created: Good (id=e1)", lines)
 
+    def test_execute_creates_does_not_count_skipped_events(self):
+        svc = MagicMock()
+        svc.ensure_calendar.return_value = "cal-id"
+        svc.create_event.side_effect = [{"id": "e1"}, RuntimeError("boom")]
+        oneoffs = [
+            {"subject": "Good", "start": "2025-01-15T10:00", "end": "2025-01-15T11:00"},
+            {"subject": "NoTimes"},
+            {"start": "2025-01-16T10:00", "end": "2025-01-16T11:00"},
+            {"subject": "Bad", "start": "2025-01-17T10:00", "end": "2025-01-17T11:00"},
+        ]
+        lines, created = _execute_sync_creates(svc, _sync_payload(), [], oneoffs)
+        self.assertEqual(created, 1)
+        self.assertIn("Skipping event (insufficient fields): NoTimes", lines)
+        self.assertIn("Skipping event without subject", lines)
+        self.assertIn("Failed to create event 'Bad': boom", lines)
+        self.assertEqual(svc.create_event.call_count, 2)
+
+    def test_execute_creates_counts_zero_when_all_skipped(self):
+        svc = MagicMock()
+        svc.ensure_calendar.return_value = "cal-id"
+        oneoffs = [{"subject": "NoTimes"}, {"start": "x", "end": "y"}]
+        lines, created = _execute_sync_creates(svc, _sync_payload(), [], oneoffs)
+        self.assertEqual(created, 0)
+        svc.create_event.assert_not_called()
+        self.assertIn("Skipping event (insufficient fields): NoTimes", lines)
+
     def test_execute_deletes_skips_series_when_delete_unplanned_off(self):
         raw_client = MagicMock()
         deleted = _execute_sync_deletes(

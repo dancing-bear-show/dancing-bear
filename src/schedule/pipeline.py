@@ -22,6 +22,7 @@ from schedule.pipeline_expand import (  # noqa: F401
     RecurrenceExpansionConfig,
     SyncMatchContext,
     _apply_outlook_events,
+    _apply_outlook_events_counted,
     _calculate_expansion_window,
     _create_recurring_or_single,
     _ensure_calendar_id,
@@ -287,10 +288,11 @@ def _execute_sync_creates(
     lines: list[str] = []
     created = 0
     for e in [*to_create_series, *to_create_oneoffs]:
-        rc, logs = _apply_outlook_events([e], calendar_name=payload.calendar, service=svc)
+        _rc, logs, n = _apply_outlook_events_counted(
+            [e], calendar_name=payload.calendar, service=svc
+        )
         lines.extend(logs)
-        if rc == 0:
-            created += 1
+        created += n
     return lines, created
 
 
