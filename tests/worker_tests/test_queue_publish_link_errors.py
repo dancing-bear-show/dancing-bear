@@ -13,7 +13,6 @@ from __future__ import annotations
 import errno
 import os
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from tests.worker_tests.helpers import QueueRootIsolationMixin
@@ -27,7 +26,7 @@ _OTHER = (errno.EIO, errno.EACCES, errno.ENOSPC, errno.EMLINK)
 
 
 def _link_error(code: int):
-    return patch("worker.queue_publish.os.link", side_effect=OSError(code, os.strerror(code)))
+    return patch("core.fileutil.os.link", side_effect=OSError(code, os.strerror(code)))
 
 
 class _Base(unittest.TestCase, QueueRootIsolationMixin):
@@ -96,7 +95,7 @@ class TestOtherErrnoReraises(_Base):
         """A failure inside the fallback's replace also cleans up the temp."""
         with (
             _link_error(errno.EPERM),
-            patch.object(Path, "replace", side_effect=OSError(errno.EIO, "replace failed")),
+            patch("core.fileutil.os.replace", side_effect=OSError(errno.EIO, "replace failed")),
             self.assertRaises(OSError),
         ):
             qp._copy_exclusive(self.staged, self.dest)

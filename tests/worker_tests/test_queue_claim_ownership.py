@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from core import fileutil
 from tests.worker_tests.helpers import QueueRootIsolationMixin
 from tests.worker_tests.test_daemon_nonblocking import _make_runner, _patch_queue_root
 from worker import queue_maintenance as qm
@@ -38,7 +39,7 @@ from worker import queue_transitions as qt
 from worker.queue_ops import Job, enqueue
 
 _REAL_START = threading.Thread.start
-_REAL_REPLACE = Path.replace
+_REAL_REPLACE = os.replace
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -559,16 +560,16 @@ class TestCopyExclusiveNoEmptyPlaceholder(unittest.TestCase, QueueRootIsolationM
         empty_visible_during_replace: list[bool] = []
         real_replace = _REAL_REPLACE
 
-        def _spy_replace(self_path: Path, target: Path) -> None:
+        def _spy_replace(src: str, dst: str, **kwargs: Any) -> None:
             # Inspect dest right before the rename completes.
-            if target == self.dest:
+            if Path(dst) == self.dest:
                 if self.dest.exists() and self.dest.stat().st_size == 0:
                     empty_visible_during_replace.append(True)
                 else:
                     empty_visible_during_replace.append(False)
-            real_replace(self_path, target)
+            real_replace(src, dst, **kwargs)
 
-        with patch.object(Path, "replace", _spy_replace):
+        with patch.object(fileutil.os, "replace", _spy_replace):
             qp._copy_exclusive(self.staged, self.dest)
 
         # If any True appears, an empty placeholder was visible at replace time.

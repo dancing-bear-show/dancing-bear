@@ -23,11 +23,13 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import unittest
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from core import fileutil
 from tests.worker_tests.helpers import QueueRootIsolationMixin
 from tests.worker_tests.test_daemon_nonblocking import _make_runner, _patch_queue_root
 from worker import queue_ops as q
@@ -159,14 +161,15 @@ class TestCopyExclusiveDetectsLostRace(unittest.TestCase, QueueRootIsolationMixi
 
     def test_sad_path_rival_claims_dest_between_check_and_replace(self) -> None:
         """A rival that writes dest in the gap between dest.exists() and
-        tmp.replace(dest) is detected: _NoClobberRaceLost is raised instead of
+        tmp.replace(dest) is detected: NoClobberRaceLost is raised instead of
         _copy_exclusive silently overwriting the rival's record and returning
         success.
         """
         rival_payload = json.dumps({"id": "race1", "payload": {"theirs": True}}).encode()
-        real_replace = Path.replace
+        real_replace = os.replace
 
-        def _rival_writes_dest_then_replace(self_path: Path, target: Path):
+        def _rival_writes_dest_then_replace(src: str, dst: str, **kwargs):
+            target = Path(dst)
             # Simulate a rival (e.g. a lock-free enqueue() of the same id)
             # landing between our exists() check and our replace(): by the
             # time replace() runs, dest already has different content on
@@ -175,12 +178,12 @@ class TestCopyExclusiveDetectsLostRace(unittest.TestCase, QueueRootIsolationMixi
             # (replace always wins) -- so simulate the rival landing AFTER
             # our replace instead, which is the case the content re-read
             # actually catches.
-            real_replace(self_path, target)
+            real_replace(src, dst, **kwargs)
             if target == self.dest:
                 target.write_bytes(rival_payload)
 
-        with patch.object(Path, "replace", _rival_writes_dest_then_replace):
-            with self.assertRaises(qp._NoClobberRaceLost):
+        with patch.object(fileutil.os, "replace", _rival_writes_dest_then_replace):
+            with self.assertRaises(fileutil.NoClobberRaceLost):
                 qp._copy_exclusive(self.staged, self.dest)
 
         # The rival's bytes are what is actually on disk; we must not have
@@ -191,15 +194,15 @@ class TestCopyExclusiveDetectsLostRace(unittest.TestCase, QueueRootIsolationMixi
         """_publish_no_clobber returns False and keeps staged when
         _copy_exclusive reports a lost race, instead of unlinking staged as
         if the publish had succeeded."""
-        real_replace = Path.replace
+        real_replace = os.replace
         rival_payload = json.dumps({"id": "race1", "payload": {"theirs": True}}).encode()
 
-        def _rival_after_replace(self_path: Path, target: Path):
-            real_replace(self_path, target)
-            if target == self.dest:
-                target.write_bytes(rival_payload)
+        def _rival_after_replace(src: str, dst: str, **kwargs):
+            real_replace(src, dst, **kwargs)
+            if Path(dst) == self.dest:
+                Path(dst).write_bytes(rival_payload)
 
-        with patch.object(Path, "replace", _rival_after_replace):
+        with patch.object(fileutil.os, "replace", _rival_after_replace):
             published = qp._publish_no_clobber(self.staged, self.dest)
 
         self.assertFalse(published, "must not report success on a lost race")

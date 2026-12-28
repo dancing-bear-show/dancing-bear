@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ from pathlib import Path
 
 from core.cli_errors import CLIError
 from core.fileutil import (
+    NoClobberRaceLost,
     SymlinkDestinationError,
     atomic_copy,
     atomic_write_bytes,
@@ -276,6 +278,82 @@ class TestPublishOnce(unittest.TestCase):
             os.close(fd)
         self.assertEqual((self.dir / "pinned").read_text(), "data")
         self.assertEqual(self.names(), ["pinned"])
+
+
+class TestPublishOnceWithoutHardLinks(unittest.TestCase):
+    """publish_once on a filesystem whose link(2) fails (exFAT/FAT, some SMB mounts)."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name).resolve()
+
+    def names(self) -> list[str]:
+        return sorted(q.name for q in self.dir.iterdir())
+
+    def _no_links(self, code: int = errno.EPERM):
+        return unittest.mock.patch("core.fileutil.os.link", side_effect=OSError(code, "no links"))
+
+    def test_creates_file_via_rename_for_each_unsupported_errno(self) -> None:
+        for code in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS, errno.EXDEV):
+            with self.subTest(errno=errno.errorcode[code]):
+                target = self.dir / f"f{code}"
+                with self._no_links(code):
+                    publish_once(target, "data")
+                self.assertEqual(target.read_text(), "data")
+                self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        self.assertFalse([n for n in self.names() if n.startswith(".publish-")])
+
+    def test_dir_fd_and_stream_work_without_links(self) -> None:
+        src = self.dir / "src"
+        src.write_bytes(b"z" * 2500)
+        fd = os.open(self.dir, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            with self._no_links(), unittest.mock.patch("core.fileutil._COPY_CHUNK", 1000):
+                with open(src, "rb") as handle:
+                    publish_once("pinned", handle, dir_fd=fd)
+        finally:
+            os.close(fd)
+        self.assertEqual((self.dir / "pinned").read_bytes(), b"z" * 2500)
+
+    def test_existing_file_is_refused_not_replaced(self) -> None:
+        (self.dir / "f").write_text("first")
+        with self._no_links(), self.assertRaises(FileExistsError):
+            publish_once(self.dir / "f", "second")
+        self.assertEqual((self.dir / "f").read_text(), "first")
+        self.assertEqual(self.names(), ["f"])
+
+    def test_existing_symlink_is_refused_even_when_dangling(self) -> None:
+        os.symlink(self.dir / "nowhere", self.dir / "link")
+        with self._no_links(), self.assertRaises(FileExistsError):
+            publish_once(self.dir / "link", "x")
+        self.assertFalse((self.dir / "nowhere").exists())
+        self.assertEqual(self.names(), ["link"])
+
+    def test_other_link_errors_still_raise_and_leave_nothing(self) -> None:
+        for code in (errno.EIO, errno.EACCES, errno.ENOSPC):
+            with self.subTest(errno=errno.errorcode[code]):
+                with self._no_links(code), self.assertRaises(OSError) as ctx:
+                    publish_once(self.dir / "f", "data")
+                self.assertEqual(ctx.exception.errno, code)
+        self.assertEqual(self.names(), [])
+
+    def test_rival_landing_after_the_rename_is_reported(self) -> None:
+        real_replace = os.replace
+
+        def rival_after(
+            src: str, dst: str, *, src_dir_fd: int | None, dst_dir_fd: int | None
+        ) -> None:
+            real_replace(src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+            Path(dst).write_text("rival")
+
+        with (
+            self._no_links(),
+            unittest.mock.patch("core.fileutil.os.replace", rival_after),
+            self.assertRaises(NoClobberRaceLost),
+        ):
+            publish_once(self.dir / "f", "mine")
+        self.assertEqual(self.names(), ["f"])
 
 
 class TestSafeBasename(unittest.TestCase):
