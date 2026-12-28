@@ -159,13 +159,13 @@ Set `human_gate: true` on any stage to pause execution for human review after th
 - `persistence.py` — `write_stage_result`; workspace file layout
 - `include.py` — workflow fragment inclusion and merging
 - `models.py` — `StageKind`, `ResolvedStage`, `WorkflowManifest`, `WorkflowRun` dataclasses
-- `linter.py` — structural lint checks
+- `linter.py` — structural lint checks; `linter_cli_commands.py` (`./bin/<cli> <sub>` probes) and `linter_placeholders.py` (undeclared `{var}` refs, `{{` braces) hold two of them
 - `dag.py` — `bfs_levels`: level-by-level topological walk shared by the compiler and linter
 - `linter_shell.py` / `linter_shell_stage.py` / `linter_shell_params.py` / `linter_shell_checks.py` — warnings (with `rule` ids) on shell embedded in stage prose: `shell-unvalidated-param`, `shell-unquoted-fan-out-key`, `shell-unbound-variable`, `python-not-isolated`, `validate-stage-writes-output`, `shell-guard-refused`
 - `shell_text.py` / `shell_classify.py` — find the shell inside stage prose and resolve its quoting
 - `shell_parse.py` / `shell_model.py` / `shell_wrappers.py` — parse shell text into `SimpleCommand`/`ShellScript` values, seeing through wrappers
 - `shell_lex.py` — the shell lexer `shell_parse` reads: tokens, heredoc bodies and delimiters, and the nesting bounds (`MAX_DEPTH`, `MAX_EXPANSION_NEST`)
-- `shell_guard.py` — Bash guard parity for `shell-guard-refused`: shell option parsing, stdin shells, `sh -c`/`eval` checks, `find -exec` bodies, and which commands write
+- `shell_guard.py` — Bash guard parity for `shell-guard-refused`: `sh -c`/`eval` checks and the ordered refusal rules; built on `shell_guard_args.py` (shell option parsing, stdin shells, dynamic-expansion scan) and `shell_guard_writes.py` (`find -exec` bodies, which commands write)
 - `output_checks.py` — post-stage output validation
 - `json_read.py` — `read_json`: raises `JsonReadError` with a `kind` (missing/unreadable/invalid) so each caller words its own error
 - `param_guard.py` — `check-params`: validate params read as JSON data

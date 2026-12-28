@@ -411,7 +411,12 @@ def _resolve_criteria(validation: ValidationSpec, params: dict[str, str]) -> Val
         # substitute as-is (no expansion) so the criterion is never silently dropped.
         resolved.append(resolve_params(raw, params))
 
-    return replace(validation, criteria=tuple(resolved))
+    return ValidationSpec(
+        strategy=validation.strategy,
+        criteria=tuple(resolved),
+        domain_rules=validation.domain_rules,
+        max_revisions=validation.max_revisions,
+    )
 
 
 def _stage_params(spec: StageSpec, params: dict[str, str]) -> dict[str, str]:

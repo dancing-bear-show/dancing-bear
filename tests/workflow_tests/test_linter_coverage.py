@@ -31,15 +31,19 @@ from tests.workflow_tests.helpers.factories import (
 from workflow.linter import (
     LintResult,
     LintWarning,
-    _build_known_vars,
-    _check_cli_commands,
     _check_include_files,
-    _cmd_warning,
-    _fragment_stage_names,
-    _looks_like_invalid_subcommand,
-    _stage_undeclared_refs,
-    _validate_cli_command,
     lint_workflow,
+)
+from workflow.linter_cli_commands import (
+    _check_cli_commands,
+    _cmd_warning,
+    _looks_like_invalid_subcommand,
+    _validate_cli_command,
+)
+from workflow.linter_placeholders import (
+    _build_known_vars,
+    _fragment_stage_names,
+    _stage_undeclared_refs,
 )
 from workflow.models import (
     FanOutSpec,
