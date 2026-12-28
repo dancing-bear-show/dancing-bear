@@ -232,32 +232,56 @@ def check_fix_index(index_path: str | Path) -> FixIndexResult:
 def item_owned_paths(data: dict[str, Any], where: str) -> list[str]:
     """The files one fix-index item's fixer owns: ``path`` plus ``extra_paths``.
 
-    ``extra_paths`` is optional. refix-dispatch adds it when a blocking sweep
-    finding sits in a file other than the item's own, so the retry can fix it
-    instead of the orchestrator editing that file by hand -- an edit no fixer
-    reported, which check-unlisted then (correctly) refuses to commit.
+    ``extra_paths`` is optional; absent and ``null`` both mean none.
+    refix-dispatch adds it when a blocking sweep finding sits in a file other
+    than the item's own, so the retry can fix it instead of the orchestrator
+    editing that file by hand -- an edit no fixer reported, which
+    check-unlisted then (correctly) refuses to commit.
 
     Raises:
-        ValueError: if ``extra_paths`` is present and not a list of strings.
+        ValueError: if ``extra_paths`` is neither null nor a list of strings.
     """
     owned = [data["path"]] if isinstance(data.get("path"), str) else []
-    extra = data.get("extra_paths", [])
+    extra = _extra_paths(data)
     if not isinstance(extra, list) or not all(isinstance(p, str) for p in extra):
         raise ValueError(f"{where}.extra_paths is not a JSON list of strings")
     return owned + extra
 
 
-def _unsafe_extra_path_failures(data: dict[str, Any], where: str) -> list[str]:
-    """Positions of ``extra_paths`` entries that are not shell-safe repo paths.
+def _extra_paths(data: dict[str, Any]) -> object:
+    """``data.extra_paths`` with absent and ``null`` both read as no paths."""
+    extra = data.get("extra_paths")
+    return [] if extra is None else extra
 
-    Refused at dispatch: aggregation would only drop such a path from the
-    scope, after a fixer had been told to edit it.
+
+def _extra_path_failure(extra: str) -> str | None:
+    """Why one extra path may not be handed to a fixer, or None if it may."""
+    from core.overview_paths import classify_repo_path
+
+    if not _is_safe_repo_path(extra):
+        return "is not a safe repo path"
+    if classify_repo_path(extra)[1] is not None:
+        return "is a protected path"
+    return None
+
+
+def _unsafe_extra_path_failures(data: dict[str, Any], where: str) -> list[str]:
+    """Positions of ``extra_paths`` entries a fixer must not be pointed at.
+
+    Refused at dispatch, by the same rules check-paths applies at commit
+    time: a path that is not shell-safe, and a protected one (see
+    ``core.overview_paths.classify_repo_path``). Accepting either would tell a
+    fixer to edit a file the run can never commit, so it would fail late.
     """
-    return [
-        f"{where}.extra_paths[{j}]: is not a safe repo path"
-        for j, extra in enumerate(data.get("extra_paths") or [])
-        if isinstance(extra, str) and not _is_safe_repo_path(extra)
-    ]
+    extras = _extra_paths(data)
+    if not isinstance(extras, list):
+        return []  # item_owned_paths raises on the malformed shape
+    failures = []
+    for j, extra in enumerate(extras):
+        reason = _extra_path_failure(extra) if isinstance(extra, str) else None
+        if reason:
+            failures.append(f"{where}.extra_paths[{j}]: {reason}")
+    return failures
 
 
 def _ownership_failures(index_path: str | Path) -> list[str]:

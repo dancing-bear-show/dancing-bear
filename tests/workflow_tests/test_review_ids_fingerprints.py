@@ -293,6 +293,22 @@ class TestCheckFixIndexOwnership(_JsonFiles):
                     result.failures, ("items[0].data.extra_paths[1]: is not a safe repo path",)
                 )
 
+    def test_protected_extra_paths_fail_at_dispatch(self) -> None:
+        """check-paths refuses these at commit; the gate must refuse them first."""
+        for bad in (".github/workflows/ci.yml", ".claude/settings.json", ".envrc", "src/.git/x"):
+            with self.subTest(extra_path=bad):
+                result = self.check({"path": "src/a.py", "extra_paths": [bad]})
+                self.assertEqual(
+                    result.failures, ("items[0].data.extra_paths[0]: is a protected path",)
+                )
+
+    def test_dotfile_that_is_not_protected_passes(self) -> None:
+        self.assertTrue(self.check({"path": "src/a.py", "extra_paths": ["src/.hidden.py"]}).ok)
+
+    def test_null_extra_paths_means_none(self) -> None:
+        """The refix-dispatch prompt says omit when none; null must not abort the gate."""
+        self.assertTrue(self.check({"path": "src/a.py", "extra_paths": None}).ok)
+
     def test_malformed_extra_paths_raise(self) -> None:
         for bad in ("src/a.py", [1], {"x": 1}):
             with self.subTest(extra_paths=bad), self.assertRaises(ValueError):
