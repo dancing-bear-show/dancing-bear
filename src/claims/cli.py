@@ -21,7 +21,8 @@ from core.cli_errors import UsageError
 from core.cli_framework import CLIApp
 from core.cli_output import normalize_for_output
 
-from .config import ClaimsConfig, load_config
+from .config import load_config
+from .config_types import ClaimsConfig
 from .meta import META
 from .report import Reconciliation, reconcile
 from .store import ImportResult, import_statements

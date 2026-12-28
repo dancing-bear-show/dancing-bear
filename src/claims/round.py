@@ -21,7 +21,8 @@ from typing import Any
 
 from core.cli_errors import ConfigError
 
-from .config import ClaimsConfig, Round, parse_forms
+from .config_form import parse_forms
+from .config_types import ClaimsConfig, Round
 
 ROUND_FILE = "round.yaml"
 CENT = Decimal("0.01")

@@ -12,7 +12,7 @@ from typing import Any
 
 from core.cli_errors import ConfigError
 
-from .config import OTHER_GROUP, ClaimsConfig, Round
+from .config_types import OTHER_GROUP, ClaimsConfig, Round
 from .round import ROUND_FILE, load_round_file
 from .statements import StatementLine, classify
 

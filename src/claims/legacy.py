@@ -29,7 +29,7 @@ from typing import Any
 from core.cli_errors import ConfigError, UsageError
 from core.fileutil import atomic_write_text
 
-from .config import ClaimsConfig, Round
+from .config_types import ClaimsConfig, Round
 from .receipts import (
     CSV_COLUMNS,
     ROWS_CSV,

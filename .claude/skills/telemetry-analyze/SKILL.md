@@ -64,7 +64,7 @@ quotes a model, name which command it came from.
 
 So "dominant model" is not something either command gives you. A per-tier cost
 breakdown is not available at all. If someone needs one, the accumulator already
-exists internally (`totals["models"]` at `transcript.py:290`) and would need
+exists internally (`totals["models"]`, filled by `transcript_billing.accumulate_windowed_event`) and would need
 exposing through a CLI flag first — that is a code change, not something this
 skill can work around.
 

@@ -15,7 +15,8 @@ from typing import Any
 
 import yaml
 
-from claims.config import ClaimsConfig, load_config
+from claims.config import load_config
+from claims.config_types import ClaimsConfig
 from claims.receipts import Receipt
 from claims.statements import StatementLine
 
