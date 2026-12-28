@@ -204,7 +204,7 @@ def _index_entries(index_path: str | Path) -> list[tuple[str, dict[str, Any]]]:
 
 
 def check_fix_index(index_path: str | Path) -> FixIndexResult:
-    """Validate every finding's ``id`` and ``file_id`` in a fix-index.json.
+    """Validate a fix-index.json: finding identities and item file ownership.
 
     ``id`` must be a non-empty string, unique across the whole index: it is
     what aggregation matches a result back to. ``file_id`` must be a string,
@@ -212,8 +212,15 @@ def check_fix_index(index_path: str | Path) -> FixIndexResult:
     file, so a repeat makes one fixer overwrite another's result. Several
     missing values are reported as missing, never as duplicates of one another.
 
+    Each item owns its ``path`` plus any ``extra_paths``. No file may be owned
+    by two items, and every extra path must be shell-safe and not protected
+    (see :func:`_unsafe_extra_path_failures`). A ``null`` ``extra_paths``
+    means none.
+
     Raises:
-        ValueError: if the file is unreadable or not the expected shape.
+        ValueError: if the file is unreadable or not the expected shape,
+            including an ``extra_paths`` that is neither null nor a list of
+            strings.
     """
     entries = _index_entries(index_path)
     failures: list[str] = _ownership_failures(index_path)

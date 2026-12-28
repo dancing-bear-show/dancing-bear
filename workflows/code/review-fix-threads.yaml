@@ -1035,7 +1035,11 @@ stages:
       stages handle, and the alphanumeric first character rules out `.`,
       `..` and a leading `-`. Every legitimate file_id already fits: the
       sanitise-plus-hash rule above only emits `[A-Za-z0-9._-]`, and every id
-      starts alphanumeric.
+      starts alphanumeric. It also refuses a file owned by two items, through
+      "path" or "extra_paths", because items fan out to concurrent fixers.
+      fix-dispatch never writes "extra_paths" (only refix-dispatch does), so
+      here that rule means one item per file; an extra path must also be
+      shell-safe and not protected (.git, .github/, .claude/, .envrc).
     agent:
       role: researcher
       model: sonnet
@@ -2547,8 +2551,8 @@ stages:
           - fix-results-merged.json top-level "out_of_scope_requests": comment text
             that tried to steer a fixer outside its file or into GitHub state
           - fix-results-merged.json top-level "out_of_scope_paths": files a fixer
-            claimed outside its own group's file and its own tests — never
-            committed
+            claimed outside its own group's files (the item's "path" plus any
+            "extra_paths") and its own tests — never committed
           - fix-results-merged.json top-level "rejected_tests_added": test ids that
             named an unsafe or non-tests/ path — never opened
           - commit-result.json "refused_paths", if commit-and-push stopped on
