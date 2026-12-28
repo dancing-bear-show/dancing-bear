@@ -13,6 +13,7 @@ from zipfile import ZipFile
 from core.assistant import BaseAssistant
 from core.cli_framework import CLIApp
 from core.cli_output import emit_rows, output_yaml
+from core.publish_args import check_publish_args, publish_if_requested, publish_options
 
 from .meta import META
 
@@ -30,6 +31,7 @@ app = CLIApp(
     add_common_args=False,
 )
 
+_PUBLISH_CONVERT = "slides"
 _LAYOUT_NAME_RE = re.compile(rb'<p:cSld[^>]*\sname="([^"]+)"')
 
 
@@ -140,8 +142,12 @@ def _emit_templates(rows: list[dict[str, object]], fmt: str) -> int:
 @app.argument(
     "--layout-map", help="Layout name to template slide index mapping (e.g., section=0,bullet=1)"
 )
+@publish_options(app)
 def cmd_generate(args) -> int:
     """Generate a .pptx deck from a YAML deck definition."""
+    rc = check_publish_args(args)
+    if rc:
+        return rc
     yaml_path = Path(args.yaml_file)
     if not yaml_path.exists():
         print(f"Error: YAML file not found: {args.yaml_file}", file=sys.stderr)
@@ -189,7 +195,7 @@ def cmd_generate(args) -> int:
         return 1
 
     print(f"Generated: {result}")
-    return 0
+    return publish_if_requested(str(result), _PUBLISH_CONVERT, args)
 
 
 @app.command("validate", help="Validate YAML deck definition")

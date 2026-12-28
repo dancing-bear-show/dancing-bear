@@ -37,6 +37,8 @@ _KNOWN_MIMES: dict[str, str] = {
     ".md": "text/plain",
     ".html": "text/html",
     ".htm": "text/html",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
 }
 
 ROLES = ("reader", "commenter", "writer")
@@ -224,17 +226,32 @@ class DriveClient:
         folder_id: str | None = None,
         convert: str | None = None,
         overwrite: bool = False,
+        *,
+        update_file_id: str | None = None,
     ) -> UploadResult:
         """Upload a file as-is, or converted to a Google format when ``convert`` is set.
 
         With ``overwrite``, the newest same-name file in the target folder is
         updated in place (same id and link) instead of creating a duplicate.
+        With ``update_file_id``, that exact file is updated after its MIME type
+        is verified; it cannot combine with ``overwrite`` or ``folder_id``.
         """
         path = Path(local_path)
         if not path.is_file():
             raise DriveError(f"file not found: {local_path}", ExitCode.NOT_FOUND)
         google_mime = self._convert_mime(convert)
-        media = self._media(str(path), guess_mime(path))
+        local_mime = guess_mime(path)
+        if update_file_id is not None:
+            if not update_file_id.strip():
+                raise DriveError("update_file_id must not be empty", ExitCode.USAGE)
+            if overwrite or folder_id is not None:
+                raise DriveError(
+                    "update_file_id cannot combine with overwrite or folder_id", ExitCode.USAGE
+                )
+            expected = frozenset({google_mime or local_mime, local_mime})
+            media = self._media(str(path), local_mime)
+            return self._update_by_id(path, media, update_file_id, expected)
+        media = self._media(str(path), local_mime)
 
         if overwrite:
             # Pin to the exact MIME so a same-named Google-native file is never overwritten.
@@ -260,6 +277,27 @@ class DriveClient:
             f"upload '{path.name}'",
         )
         return UploadResult(DriveFile.from_api(data), "created")
+
+    def _update_by_id(
+        self, path: Path, media: Any, file_id: str, expected_mimes: frozenset[str]
+    ) -> UploadResult:
+        """Update ``file_id`` in place after checking its MIME type matches."""
+        current = _execute(
+            self._service.files().get(fileId=file_id, fields=FILE_FIELDS),
+            f"get {file_id}",
+        )
+        actual = current.get("mimeType") or ""
+        if actual not in expected_mimes:
+            raise DriveError(
+                f"{file_id} is {actual or 'unknown type'}; expected one of: "
+                f"{', '.join(sorted(expected_mimes))}",
+                ExitCode.USAGE,
+            )
+        data = _execute(
+            self._service.files().update(fileId=file_id, media_body=media, fields=FILE_FIELDS),
+            f"update '{path.name}'",
+        )
+        return UploadResult(DriveFile.from_api(data), "updated")
 
     @staticmethod
     def _convert_mime(convert: str | None) -> str | None:

@@ -20,6 +20,15 @@ Supports `--agentic`: `./bin/diagrams --agentic --agentic-format yaml --agentic-
 
 `render` and `validate` require [mmdc](https://github.com/mermaid-js/mermaid-cli) on `PATH`.
 
+## Publishing
+
+`render --publish google [--folder-id ID | --update FILE_ID] [--publish-dry-run] [--profile NAME]`
+uploads the rendered file to Drive as-is, without conversion (`--profile` selects a `[drive.<name>]` profile).
+- The local file is always written first. If the upload fails it stays in place and the command exits non-zero: 5 for transport/API errors, otherwise the error's own code (e.g. 2 for a rejected `--update`).
+- `--publish-dry-run` prints a `would-upload` line and makes no API calls.
+- `--folder-id`, `--update`, `--profile` and `--publish-dry-run` without `--publish` exit 2, as do `--update` with `--folder-id` and an empty ID.
+- `--update` replaces the file in place and refuses a MIME-type mismatch with the existing file.
+
 ## Architecture
 
 ```mermaid

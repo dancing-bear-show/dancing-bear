@@ -8,6 +8,7 @@ from functools import lru_cache
 from core.assistant import BaseAssistant
 from core.cli_framework import CLIApp
 from core.cli_output import OutputWriter
+from core.publish_args import check_publish_args, publish_if_requested, publish_options
 
 from .cli_telemetry import (  # noqa: F401
     _format_tokens,
@@ -136,8 +137,12 @@ def cmd_telemetry(args) -> int:
 @app.argument("--background", "-b", type=str, help="Background color (e.g. 'white', 'transparent')")
 @app.argument("--width", "-w", type=int, help="Width in pixels (PNG only)")
 @app.argument("--height", type=int, help="Height in pixels (PNG only)")
+@publish_options(app)
 def cmd_render(args) -> int:
     """Render a .mmd file to PNG/SVG/PDF via mmdc."""
+    rc = check_publish_args(args)
+    if rc:
+        return rc
     mermaid_text = _read_input(args.input, _DEFAULT_MMD_LABEL)
     if mermaid_text is None:
         return 1
@@ -158,7 +163,10 @@ def cmd_render(args) -> int:
         height=getattr(args, "height", None),
         timeout=args.timeout,
     )
-    return run_pipeline(request, RenderDiagramProcessor, RenderDiagramProducer)
+    rc = run_pipeline(request, RenderDiagramProcessor, RenderDiagramProducer)
+    if rc:
+        return rc
+    return publish_if_requested(args.output, None, args)
 
 
 @app.command("validate", help="Validate mermaid syntax via mmdc")

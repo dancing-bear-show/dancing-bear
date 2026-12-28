@@ -74,9 +74,9 @@ def _command(
 
 def _open_client(args: argparse.Namespace) -> DriveClient:
     """Authenticate and build the client. Lazy so --help and --dry-run need no Google libs."""
-    from .auth import build_service, resolve_paths
+    from .publish import open_client
 
-    return DriveClient(build_service(resolve_paths(args.profile)))
+    return open_client(args.profile)
 
 
 def _usage(message: str) -> DriveError:

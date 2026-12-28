@@ -10,6 +10,10 @@ def build_agentic_capsule() -> str:
     lines.append("purpose: Generate styled .xlsx spreadsheets from YAML workbook definitions")
     lines.append("commands:")
     lines.append("  - generate: ./bin/sheets generate workbook.yaml -o out.xlsx")
+    lines.append(
+        "  - publish: ./bin/sheets generate workbook.yaml --publish google"
+        " [--folder-id ID] [--update FILE_ID] [--profile NAME] [--publish-dry-run]"
+    )
     lines.append("  - validate: ./bin/sheets validate workbook.yaml")
     lines.append(
         "Notes:\n"

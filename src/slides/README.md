@@ -90,11 +90,19 @@ flowchart LR
 - `agentic.py` — `--agentic` capsule
 - `meta.py` — `AppMeta` (app id, purpose, example command)
 
+## Publishing
+
+`generate --publish google [--folder-id ID | --update FILE_ID] [--publish-dry-run] [--profile NAME]`
+uploads the `.pptx` to Drive, converted to Google Slides (`--profile` selects a `[drive.<name>]` profile).
+- The local file is always written first. If the upload fails it stays in place and the command exits non-zero: 5 for transport/API errors, otherwise the error's own code (e.g. 2 for a rejected `--update`).
+- `--publish-dry-run` prints a `would-upload` line and makes no API calls.
+- `--folder-id`, `--update`, `--profile` and `--publish-dry-run` without `--publish` exit 2, as do `--update` with `--folder-id` and an empty ID.
+- `--update` replaces the file in place and refuses a MIME-type mismatch with the existing file.
+
 ## Not Included
 
-Google Slides / Drive publishing is deferred pending an OAuth scope decision.
-The Slides API cannot ingest a `.pptx`, so a native backend would be a second
-renderer, not a swap for this one.
+A native Slides API backend: the API cannot ingest a `.pptx`, so it would be a
+second renderer, not a swap for this one.
 
 ## Tests
 

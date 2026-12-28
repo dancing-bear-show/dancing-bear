@@ -474,6 +474,12 @@ class TestCmdRender(unittest.TestCase):
         args.width = None
         args.height = None
         args.timeout = 60
+        # MagicMock invents truthy attributes, so the publish flags must be unset explicitly.
+        args.publish = None
+        args.folder_id = None
+        args.update_file_id = None
+        args.profile = None
+        args.publish_dry_run = False
         return args
 
     def test_missing_binary_returns_1(self):
