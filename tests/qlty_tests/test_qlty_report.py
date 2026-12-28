@@ -605,5 +605,39 @@ class RenderEdgeCaseTests(unittest.TestCase):
             setattr(strategy, "tier", Tier.D)  # noqa: B010
 
 
+class RulesAndScanMarkdownEdgeTests(unittest.TestCase):
+    """Edges for the rules renderers and non-empty scan markdown."""
+
+    def test_rules_text_empty_counts_dict_shows_zero_not_blank(self):
+        # An empty dict means a scan ran and found nothing; None means no scan.
+        strategy = RuleStrategy("only-rule", Tier.A, "act", "why")
+        self.assertIn("only-rule  tier A  n=0", render_rules_text([strategy], {}))
+        self.assertNotIn("n=", render_rules_text([strategy], None))
+
+    def test_rules_csv_empty_counts_dict_and_missing_tooling(self):
+        strategy = RuleStrategy("only-rule", Tier.A, "act", "why")
+        rows = list(csv.reader(io.StringIO(render_rules_csv([strategy], {}))))
+        self.assertEqual(rows[1], ["only-rule", "A", "0", "none", "act"])
+
+    def test_rules_json_empty_counts_dict_reports_zero_and_null_tooling(self):
+        strategy = RuleStrategy("only-rule", Tier.A, "act", "why")
+        rule = json.loads(render_rules_json([strategy], {}))["rules"][0]
+        self.assertEqual(rule["count"], 0)
+        self.assertIsNone(rule["tooling"])
+
+    def test_scan_markdown_with_findings_lists_rows_and_drops_empty_note(self):
+        findings = [
+            make_finding(rule="similar-code"),
+            make_finding(rule="totally-unknown-rule"),
+            make_finding(rule="totally-unknown-rule"),
+        ]
+        md = render_scan_markdown(_result(findings, scope=Scope.CHANGED))
+        self.assertIn("| rule | tier | count |", md)
+        self.assertIn(f"| `similar-code` | {strategy_for('similar-code').tier.value} | 1 |", md)
+        self.assertIn(f"| `totally-unknown-rule` | {Tier.UNKNOWN.value} | 2 |", md)
+        self.assertNotIn("run with --all", md)
+        self.assertIn("run with --all", render_scan_markdown(_result([], scope=Scope.CHANGED)))
+
+
 if __name__ == "__main__":
     unittest.main()

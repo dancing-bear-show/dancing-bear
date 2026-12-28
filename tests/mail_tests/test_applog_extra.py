@@ -48,6 +48,21 @@ class AppLoggerInitNoDirTests(TempDirMixin, unittest.TestCase):
         mock_makedirs.assert_not_called()
 
 
+class AppLoggerInitNestedDirTests(TempDirMixin, unittest.TestCase):
+    """__init__ with a directory component creates missing parents."""
+
+    def test_init_creates_missing_nested_dir_and_tolerates_existing(self):
+        nested = os.path.join(self.tmpdir, "a", "b")
+        self.assertFalse(os.path.isdir(nested))
+        logger = AppLogger(os.path.join(nested, "app.log"))
+        self.assertTrue(os.path.isdir(nested))
+        # Second construction over the existing dir must not raise (exist_ok=True)
+        AppLogger(os.path.join(nested, "app.log"))
+        sid = logger.start("cmd")
+        with open(os.path.join(nested, "app.log"), encoding="utf-8") as fh:
+            self.assertEqual(json.loads(fh.readline())["session_id"], sid)
+
+
 class AppLoggerWriteExceptionTests(_AppLoggerTestBase):
     """_write must swallow exceptions silently (lines 27-28)."""
 
@@ -125,6 +140,16 @@ class AppLoggerEndTests(_AppLoggerTestBase):
         self.logger.end(sid, status="ok", error=None)
         rec = self._read_records()[1]
         self.assertNotIn("error", rec)
+
+    def test_end_zero_duration_kept_and_empty_error_omitted(self):
+        # duration_ms=0 is not None so it is recorded; error="" is falsy so it is dropped
+        sid = self.logger.start("cmd")
+        self.logger.end(sid, duration_ms=0, error="")
+        self.logger.end(sid, duration_ms=0, error="boom")
+        _, empty_err, real_err = self._read_records()
+        self.assertEqual(empty_err["duration_ms"], 0)
+        self.assertNotIn("error", empty_err)
+        self.assertEqual(real_err["error"], "boom")
 
 
 class AppLoggerInfoTests(_AppLoggerTestBase):

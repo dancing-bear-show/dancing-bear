@@ -138,6 +138,24 @@ class TestDetermineCreates(unittest.TestCase):
         )
         self.assertEqual(len(to_create_series), 1)
 
+    def test_oneoff_already_in_calendar_is_not_created(self):
+        event = {"subject": "Dentist", "start": "2025-01-15T10:00", "end": "2025-01-15T11:00"}
+        key = "dentist|2025-01-15T10:00|2025-01-15T11:00"
+
+        def ctx_with(have_keys: set[str]) -> SyncMatchContext:
+            return SyncMatchContext(
+                plan_st_keys={key},
+                planned_subjects_set={"dentist"},
+                have_keys=have_keys,
+                have_map={},
+                match_mode="subject-time",
+            )
+
+        _series, missing = _determine_creates([event], {}, set(), ctx_with(set()))
+        self.assertEqual(missing, [event])
+        _series, present = _determine_creates([event], {}, {"dentist"}, ctx_with({key}))
+        self.assertEqual(present, [])
+
 
 if __name__ == "__main__":
     unittest.main()

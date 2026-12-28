@@ -255,3 +255,58 @@ class TestCalendarPermissions(OutlookCalendarTestBase):
 
         self.assertEqual(result["role"], "write")
         mock_requests.patch.assert_called_once()
+
+    @patch("core.outlook.calendar._requests")
+    def test_list_calendar_permissions_missing_value_key_returns_empty(self, mock_requests_fn):
+        mock_requests = self._setup_mock_requests(mock_requests_fn)
+        mock_requests.get.return_value = make_mock_response({})
+
+        result = OutlookCalendarMixin.list_calendar_permissions(FakeClient(), "cal-id")
+
+        self.assertEqual(result, [])
+
+    @patch("core.outlook.calendar._requests")
+    def test_ensure_calendar_permission_existing_without_id_not_patched(self, mock_requests_fn):
+        mock_requests = self._setup_mock_requests(mock_requests_fn)
+        no_id = {"emailAddress": {"address": "user@example.com"}, "role": "read"}
+        mock_requests.get.return_value = make_mock_response({"value": [no_id]})
+
+        result = OutlookCalendarMixin.ensure_calendar_permission(
+            FakeClient(), "cal-id", "user@example.com", "write"
+        )
+
+        self.assertEqual(result, no_id)
+        mock_requests.patch.assert_not_called()
+        mock_requests.post.assert_not_called()
+
+        with_id = {"id": "p9", **no_id}
+        mock_requests.get.return_value = make_mock_response({"value": [with_id]})
+        mock_requests.patch.return_value = make_mock_response({"id": "p9", "role": "write"})
+        updated = OutlookCalendarMixin.ensure_calendar_permission(
+            FakeClient(), "cal-id", "user@example.com", "write"
+        )
+        self.assertEqual(updated["role"], "write")
+        mock_requests.patch.assert_called_once()
+
+    @patch("core.outlook.calendar._requests")
+    def test_ensure_calendar_permission_matches_email_and_role_case_insensitively(
+        self, mock_requests_fn
+    ):
+        mock_requests = self._setup_mock_requests(mock_requests_fn)
+        existing = {"id": "p1", "emailAddress": {"address": " User@Example.COM "}, "role": "Write"}
+        mock_requests.get.return_value = make_mock_response({"value": [existing]})
+        mock_requests.post.return_value = make_mock_response({"id": "new", "role": "write"})
+
+        result = OutlookCalendarMixin.ensure_calendar_permission(
+            FakeClient(), "cal-id", "user@example.com", "write"
+        )
+
+        self.assertEqual(result, existing)
+        mock_requests.post.assert_not_called()
+        mock_requests.patch.assert_not_called()
+
+        other = OutlookCalendarMixin.ensure_calendar_permission(
+            FakeClient(), "cal-id", "other@example.com", "write"
+        )
+        self.assertEqual(other["id"], "new")
+        mock_requests.post.assert_called_once()

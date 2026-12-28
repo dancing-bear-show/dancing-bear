@@ -126,6 +126,31 @@ class TestMainColumnRenderers(unittest.TestCase):
 
         self.assertEqual(len(cell.paragraphs), 1)
 
+    def test_render_main_section_heading_applies_valid_h1_color(self):
+        from resume.docx_sidebar_cells import _render_main_section_heading
+
+        cell = _make_fake_cell()
+        with patch("resume.docx_sidebar_cells.RGBColor") as rgb_color:
+            _render_main_section_heading(cell, "Experience", {"h1_color": "#D4A84B"})
+
+        rgb_color.assert_called_once_with(0xD4, 0xA8, 0x4B)
+        run = cell.paragraphs[0].runs[0]
+        self.assertEqual(run.text, "Experience")
+        self.assertIs(run.font.color.rgb, rgb_color.return_value)
+
+    def test_render_main_section_heading_skips_invalid_h1_color(self):
+        from resume.docx_sidebar_cells import _render_main_section_heading
+
+        cell = _make_fake_cell()
+        with patch("resume.docx_sidebar_cells.RGBColor") as rgb_color:
+            _render_main_section_heading(cell, "Experience", {"h1_color": "not-a-color"})
+
+        rgb_color.assert_not_called()
+        self.assertEqual(len(cell.paragraphs), 1)
+        run = cell.paragraphs[0].runs[0]
+        self.assertEqual(run.text, "Experience")
+        self.assertTrue(run.bold)
+
     def test_render_main_education(self):
         """Test rendering education in main column."""
         from resume.docx_sidebar_main import _render_main_education
@@ -284,6 +309,68 @@ class TestBackwardCompatibility(unittest.TestCase):
 
         mock_writer_class.assert_called_once_with(resume, template)
         mock_writer.write.assert_called_once()
+
+
+@mock_docx_modules
+class TestSidebarRendererEdgeBranches(unittest.TestCase):
+    """Edge branches of the sidebar and main-column renderers."""
+
+    def test_render_sidebar_section_unbulleted_items_have_no_bullet_run(self):
+        from resume.docx_sidebar_cells import _render_sidebar_section
+
+        bulleted = _make_fake_cell()
+        plain = _make_fake_cell()
+        _render_sidebar_section(bulleted, "Skills", ["Python"], {}, bulleted=True)
+        _render_sidebar_section(plain, "Skills", ["Python"], {}, bulleted=False)
+
+        self.assertEqual([r.text for r in bulleted.paragraphs[1].runs], ["• ", "Python"])
+        self.assertEqual([r.text for r in plain.paragraphs[1].runs], ["Python"])
+
+    def test_render_main_teaching_unclosed_paren_keeps_whole_text_as_title(self):
+        from resume.docx_sidebar_main import _render_main_teaching
+
+        closed = _make_fake_cell()
+        unclosed = _make_fake_cell()
+        _render_main_teaching(closed, Resume.from_dict({"teaching": ["Python (MIT)"]}), {})
+        _render_main_teaching(unclosed, Resume.from_dict({"teaching": ["Python (MIT"]}), {})
+
+        self.assertEqual(len(closed.paragraphs), 2)
+        self.assertEqual(closed.paragraphs[1].runs[0].text, "MIT")
+        self.assertEqual(len(unclosed.paragraphs), 1)
+        self.assertEqual(unclosed.paragraphs[0].runs[0].text, "PYTHON (MIT")
+
+    def test_render_main_experience_without_company_omits_company_paragraph(self):
+        from resume.docx_sidebar_main import _render_main_experience
+
+        with_company = _make_fake_cell()
+        without_company = _make_fake_cell()
+        sec = {"recent_max_bullets": 3}
+        entry = {"title": "Engineer", "bullets": []}
+        _render_main_experience(
+            with_company,
+            Resume.from_dict({"experience": [{**entry, "company": "Acme"}]}),
+            {},
+            sec,
+        )
+        _render_main_experience(without_company, Resume.from_dict({"experience": [entry]}), {}, sec)
+
+        self.assertEqual(len(with_company.paragraphs), 2)
+        self.assertEqual(len(without_company.paragraphs), 1)
+
+    def test_render_main_education_without_institution_or_year_omits_meta_paragraph(self):
+        from resume.docx_sidebar_main import _render_main_education
+
+        full = _make_fake_cell()
+        bare = _make_fake_cell()
+        _render_main_education(
+            full,
+            Resume.from_dict({"education": [{"degree": "BS", "institution": "MIT"}]}),
+            {},
+        )
+        _render_main_education(bare, Resume.from_dict({"education": [{"degree": "BS"}]}), {})
+
+        self.assertEqual(len(full.paragraphs), 2)
+        self.assertEqual(len(bare.paragraphs), 1)
 
 
 if __name__ == "__main__":
