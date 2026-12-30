@@ -295,7 +295,9 @@ class TestPublishOnceWithoutHardLinks(unittest.TestCase):
         return unittest.mock.patch("core.fileutil.os.link", side_effect=OSError(code, "no links"))
 
     def test_creates_file_via_rename_for_each_unsupported_errno(self) -> None:
-        for code in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS, errno.EXDEV):
+        # ENOTSUP == EOPNOTSUPP on Linux; dedupe so each target name is fresh.
+        codes = (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS, errno.EXDEV)
+        for code in dict.fromkeys(codes):
             with self.subTest(errno=errno.errorcode[code]):
                 target = self.dir / f"f{code}"
                 with self._no_links(code):
