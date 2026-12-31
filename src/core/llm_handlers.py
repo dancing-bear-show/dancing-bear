@@ -23,6 +23,7 @@ from core.llm_builders import (
     DEFAULT_INVENTORY_FILENAME,
     DEFAULT_POLICIES_FILENAME,
 )
+from core.llm_flows import CURATED_FILENAME, load_curated_flows, merge_flows
 from core.llm_staleness import (
     _handle_check,
     _handle_deps,
@@ -492,7 +493,14 @@ def _flow_detail_content(flows: list[dict[str, Any]], flow_id: str, fmt: str) ->
 
 def _handle_flows(args: argparse.Namespace, _llm_dir: Path) -> int:
     """Handle flows command."""
-    flows = _filter_flows_by_tags(_mail_flows(), args.tags)
+    try:
+        catalog = merge_flows(
+            _mail_flows(), load_curated_flows(repo_root() / ".llm" / CURATED_FILENAME)
+        )
+    except ValueError as exc:
+        print(f"llm flows: {exc}", file=sys.stderr)
+        return 1
+    flows = _filter_flows_by_tags(catalog, args.tags)
 
     if args.list:
         content = _flows_list_content(flows)

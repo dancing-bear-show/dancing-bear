@@ -2,7 +2,7 @@ curated:
   maintenance:
     - id: inventory_refresh
       desc: Refresh inventory
-      cmd: ./bin/llm inventory --preserve
+      cmd: ./bin/llm inventory
     - id: derive_all
       desc: Regenerate all .llm artifacts
       cmd: ./bin/llm derive-all --out-dir .llm --include-generated
@@ -11,10 +11,10 @@ curated:
       cmd: ./bin/llm stale --with-status --limit 10
     - id: deps_hotspots
       desc: Dependency hotspots
-      cmd: ./bin/llm deps --by combined --order desc --limit 10
+      cmd: ./bin/llm deps --order desc --limit 10
     - id: sla_check
       desc: Fail build on stale
-      cmd: ./bin/llm check --fail-on-stale
+      cmd: ./bin/llm check
     - id: agentic_full
       desc: Full agentic capsule
       cmd: ./bin/llm agentic --stdout
@@ -54,12 +54,12 @@ curated:
   mail:
     - id: unified_derive
       desc: Derive provider configs from unified
-      cmd: ./bin/mail config derive filters --out-gmail out/filters.gmail.from_unified.yaml --out-outlook out/filters.outlook.from_unified.yaml
+      cmd: ./bin/mail config derive.filters --out-gmail out/filters.gmail.from_unified.yaml --out-outlook out/filters.outlook.from_unified.yaml
 
     - id: gmail_filters_plan_apply_verify
       desc: Gmail Filters — Plan → Apply → Verify
       steps:
-        - ./bin/mail filters plan --config out/filters.gmail.from_unified.yaml --delete-missing
+        - ./bin/mail filters plan --config out/filters.gmail.from_unified.yaml
         - ./bin/mail filters sync --config out/filters.gmail.from_unified.yaml --delete-missing
         - ./bin/mail filters export --out out/filters.gmail.export.after.yaml
 
@@ -73,16 +73,16 @@ curated:
     - id: gmail_labels_plan_apply_verify
       desc: Gmail Labels — Plan → Apply → Verify
       steps:
-        - ./bin/mail labels plan --config config/labels_current.yaml --delete-missing
+        - ./bin/mail labels plan --config config/labels_current.yaml
         - ./bin/mail labels sync --config config/labels_current.yaml --delete-missing
         - ./bin/mail labels export --out out/labels.export.after.yaml
 
     - id: gmail_signatures_export_normalize_sync
       desc: Gmail Signatures — Export → Normalize → Sync
       steps:
-        - ./bin/mail signatures export --out out/signatures.export.yaml
-        - ./bin/mail signatures normalize --config config/signatures.yaml --out-html out/signature.preview.html
-        - ./bin/mail signatures sync --config config/signatures.yaml
+        - ./bin/mail signatures export --out-dir out/signatures
+        - ./bin/mail signatures normalize --input out/signatures/signature.html --output out/signature.preview.html
+        - ./bin/mail signatures sync --in-dir out/signatures
 
     - id: gmail_forwarding_list_add_status
       desc: Gmail Forwarding — List/Add/Status
@@ -154,30 +154,6 @@ curated:
     - id: ios_merge_folders
       desc: Redistribute the Other dump folder + loose apps into existing folders (conservation-checked)
       cmd: ./bin/phone merge-folders --layout out/ios.IconState.yaml --plan out/ios.plan.merged.yaml
-    - id: ios_export_layout
-      desc: Export current Home Screen layout from connected device
-      cmd: ./bin/phone export-device --out out/ios.IconState.yaml
-    - id: ios_scaffold_plan
-      desc: Scaffold plan (pins + folders) from exported layout
-      cmd: ./bin/phone plan --layout out/ios.IconState.yaml --out out/ios.plan.yaml
-    - id: ios_manual_checklist
-      desc: Generate manual move checklist from plan + layout
-      cmd: ./bin/phone checklist --plan out/ios.plan.yaml --layout out/ios.IconState.yaml --out out/ios.checklist.txt
-    - id: ios_profile_build
-      desc: Build Home Screen Layout configuration profile (.mobileconfig)
-      cmd: ./bin/phone profile build --plan out/ios.plan.yaml --layout out/ios.IconState.yaml --out out/ios.hslayout.mobileconfig --identifier com.example.profile --hs-identifier com.example.hslayout --display-name "Home Screen Layout" --organization "Personal"
-    - id: ios_unused_candidates
-      desc: Suggest rarely-used app candidates (heuristic)
-      cmd: ./bin/phone unused --layout out/ios.IconState.yaml --limit 50
-    - id: ios_unused_prune_offload
-      desc: Generate OFFLOAD checklist (no device writes)
-      cmd: ./bin/phone prune --layout out/ios.IconState.yaml --mode offload --limit 50
-    - id: ios_unused_prune_delete
-      desc: Generate DELETE checklist (no device writes)
-      cmd: ./bin/phone prune --layout out/ios.IconState.yaml --mode delete --limit 50
-    - id: ios_analyze_layout
-      desc: Analyze layout balance and folder structure
-      cmd: ./bin/phone analyze --layout out/ios.IconState.yaml
     - id: ios_auto_folders
       desc: Auto-assign apps into folders and distribute folders across pages
       steps:

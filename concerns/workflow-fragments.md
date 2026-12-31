@@ -17,12 +17,12 @@ concerns live in `workflow.md`.
 - **check**: Verify that generated `.llm/` files (those with `.generated.` in
   their name, or documented as derived outputs) are not hand-edited. Hand edits
   are silently overwritten on the next `./bin/llm derive-all` run.
-- **triggers**: Diff modifies `.llm/FLOWS.generated.yaml`, `.llm/AGENTIC.md`,
+- **triggers**: Diff modifies `.llm/AGENTIC.md`,
   `.llm/DOMAIN_MAP.md`, or other files documented as generated outputs when no
   corresponding change to the generator source is included in the same PR.
-- **example**: PR directly edits `.llm/FLOWS.generated.yaml` to add a flow entry —
-  the next `./bin/llm derive-all` run overwrites the edit. Fix: add the flow to
-  `.llm/FLOWS.yaml` (the canonical source) and regenerate.
+- **example**: PR directly edits `.llm/AGENTIC.md` to add a command —
+  the next `./bin/llm derive-all` run overwrites the edit. Fix: change the
+  generator source and regenerate.
 
 ### context-file-param-not-wired
 - **severity**: major

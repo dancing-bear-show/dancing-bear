@@ -358,7 +358,7 @@ Flows:
 ```bash
 ./bin/llm flows --list
 ./bin/llm flows --id <flow_id> --format md
-./bin/llm flows --tags mail,gmail
+./bin/llm flows --tags gmail,filters
 ```
 
 Code health:

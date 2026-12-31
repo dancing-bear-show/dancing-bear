@@ -125,10 +125,10 @@ Agentic Shortcuts
 - `./bin/llm familiar --verbose --write .llm/familiarize.yaml` - token-safe familiarization plan
 - `./bin/llm stale --with-status --limit 10` - staleness overview; see also `deps` and `check`
 
-Flows (Curated Workflows)
+Flows (built mail/phone flows + curated `.llm/FLOWS.yaml`; ids must be unique)
 - List all: `./bin/llm flows --list`
 - Show one: `./bin/llm flows --id <flow_id> --format md|yaml|json`
-- Examples: `gmail.filters.plan-apply-verify`, `outlook.rules.plan-apply-verify`, `unified.derive`
+- Examples: `gmail.filters.plan-apply-verify`, `unified.derive`, `qwen_patch_enqueue` (curated)
 
 Messages (Provider-Agnostic)
 - `messages search` auto-detects Gmail vs Outlook from `--profile`:
@@ -162,8 +162,8 @@ Operational Checks (Mail filters/rules)
 LLM Maintenance & SLA
 - Refresh inventory after CLI/docs changes: `./bin/llm inventory --write .llm/INVENTORY.md`
 - Review stale areas weekly: `./bin/llm stale --with-status --limit 10`
-- Check dependency hotspots: `./bin/llm deps --by combined --order desc --limit 10`
-- Enforce freshness locally: `./bin/llm check --fail-on-stale`
+- Check dependency hotspots: `./bin/llm deps --order desc --limit 10`
+- Enforce freshness locally: `./bin/llm check`
 - Exclude noisy areas by default via env: `export LLM_EXCLUDE=backups,_disasm,out,_out`
 
 File-First Credentials (Preferred)

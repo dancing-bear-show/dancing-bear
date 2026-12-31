@@ -114,7 +114,7 @@ All CLIs use argparse with positional subcommand dispatch. Arguments are passed 
 - Verify agentic schema (`--agentic`) accurately reflects CLI structure
 - Use `--agentic-compact` output for token efficiency
 - Test CLI discovery: `./bin/llm agentic --stdout` must be accurate
-- Flows in `.llm/FLOWS.yaml` must reference valid CLI paths
+- Flows in `.llm/FLOWS.yaml` must reference valid CLI paths (`llm flows` serves them; `tests/core_tests/test_llm_flows.py` enforces)
 
 **Avoid:**
 - Broad refactors that rename modules or move public entry points

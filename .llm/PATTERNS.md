@@ -44,12 +44,12 @@ Agentic Shortcuts (LLM CLI)
 
 # Flows (curated workflows)
 ./bin/llm flows --list
-./bin/llm flows --id gmail_filters_plan_apply_verify --format md
-./bin/llm flows --tags mail,gmail
+./bin/llm flows --id gmail.filters.plan-apply-verify --format md
+./bin/llm flows --tags gmail,filters
 
 # Staleness/Dependencies for prioritization
 ./bin/llm stale --with-status --limit 10
-./bin/llm deps --by combined --order desc --limit 10
+./bin/llm deps --order desc --limit 10
 ./bin/llm check --fail-on-stale
 ```
 

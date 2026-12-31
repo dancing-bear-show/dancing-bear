@@ -213,7 +213,7 @@ def _mail_flows() -> list[dict[str, Any]]:
             "id": "unified.derive",
             "title": "Derive provider configs from unified",
             "tags": ["unified", "derive", "gmail", "outlook", "safe"],
-            "requires": [["config", "derive", "filters"]],
+            "requires": [["config", "derive.filters"]],
             "commands": [
                 "./bin/mail config derive.filters --out-gmail ./filters.gmail.from_unified.yaml --out-outlook ./filters.outlook.from_unified.yaml",
             ],
@@ -223,7 +223,7 @@ def _mail_flows() -> list[dict[str, Any]]:
             "id": "labels.derive",
             "title": "Derive labels for providers",
             "tags": ["labels", "derive", "gmail", "outlook", "safe"],
-            "requires": [["config", "derive", "filters"], ["config", "derive", "labels"]],
+            "requires": [["config", "derive.filters"], ["config", "derive.labels"]],
             "commands": [
                 "./bin/mail config derive.labels --out-gmail ./labels.gmail.from_unified.yaml --out-outlook ./labels.outlook.from_unified.yaml",
             ],
@@ -234,7 +234,7 @@ def _mail_flows() -> list[dict[str, Any]]:
             "tags": ["gmail", "filters", "plan", "apply", "verify", "safe"],
             "requires": [["filters", "plan"], ["filters", "sync"], ["filters", "export"]],
             "commands": [
-                "./bin/mail filters plan --config ./filters.gmail.from_unified.yaml --delete-missing",
+                "./bin/mail filters plan --config ./filters.gmail.from_unified.yaml",
                 "./bin/mail filters sync --config ./filters.gmail.from_unified.yaml --delete-missing",
                 "./bin/mail filters export --out ./filters.gmail.export.after.yaml",
             ],
@@ -262,16 +262,16 @@ def _mail_flows() -> list[dict[str, Any]]:
             "tags": ["gmail", "filters", "sweep", "dry-run", "safe"],
             "requires": [["filters", "sweep"]],
             "commands": [
-                "./bin/mail filters sweep --config ./filters.gmail.from_unified.yaml --days 90 --only-inbox --dry-run",
+                "./bin/mail filters sweep --config ./filters.gmail.from_unified.yaml --days 90 --dry-run",
             ],
         },
         {
             "id": "gmail.filters.sweep-range",
-            "title": "Filters Sweep — Progressive windows",
+            "title": "Filters Sweep — Date range",
             "tags": ["gmail", "filters", "sweep", "range", "dry-run", "safe"],
             "requires": [["filters", "sweep-range"]],
             "commands": [
-                "./bin/mail filters sweep-range --config ./filters.gmail.from_unified.yaml --from-days 0 --to-days 3650 --step-days 90 --dry-run",
+                "./bin/mail filters sweep-range --config ./filters.gmail.from_unified.yaml --start 2016-01-01 --end 2026-01-01 --dry-run",
             ],
         },
         {
@@ -296,9 +296,9 @@ def _mail_flows() -> list[dict[str, Any]]:
                 ["signatures", "sync"],
             ],
             "commands": [
-                "./bin/mail signatures export --out out/signatures.export.yaml",
-                "./bin/mail signatures normalize --config config/signatures.yaml --out-html out/signature.preview.html",
-                "./bin/mail signatures sync --config config/signatures.yaml",
+                "./bin/mail signatures export --out-dir out/signatures",
+                "./bin/mail signatures normalize --input out/signatures/signature.html --output out/signature.preview.html",
+                "./bin/mail signatures sync --in-dir out/signatures",
             ],
         },
         {
@@ -343,7 +343,7 @@ def _mail_flows() -> list[dict[str, Any]]:
             "tags": ["gmail", "forwarding", "filters", "safe"],
             "requires": [["filters", "add-forward-by-label"], ["filters", "sync"]],
             "commands": [
-                "./bin/mail filters add-forward-by-label --label Finance/Statements --forward you@example.com --dry-run",
+                "./bin/mail filters add-forward-by-label --label Finance/Statements --to you@example.com --dry-run",
                 "# Enforce verified forwarders on sync:",
                 "./bin/mail filters sync --config ./filters.gmail.from_unified.yaml --require-forward-verified --dry-run",
             ],

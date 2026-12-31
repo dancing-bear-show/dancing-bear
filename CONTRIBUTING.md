@@ -104,7 +104,7 @@ Key principles:
 - Breaking changes to stable CLI interfaces
 - Heavy new dependencies without discussion
 - Broad refactors that rename/move public entry points
-- Generated files (`.llm/INVENTORY.md`, `.llm/FLOWS.generated.yaml`) — fix the generator instead
+- Generated files (`.llm/INVENTORY.md`) — fix the generator instead
 
 ## Credentials and Testing
 

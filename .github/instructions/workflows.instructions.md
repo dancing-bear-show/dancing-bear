@@ -26,4 +26,4 @@ Source of truth: `concerns/{workflow,workflow-stages,workflow-fanout,workflow-fr
 
 ## Fragments and includes
 - `include:` blocks sit at top level, not inside `stages`. Multiple includes each need params.
-- `.llm/FLOWS.generated.yaml` is not hand-edited; regenerate it. `used_by` lists, role dispatch tables and DAG header comments must match the real graph.
+- `used_by` lists, role dispatch tables and DAG header comments must match the real graph.

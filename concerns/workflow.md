@@ -2,7 +2,7 @@
 
 ## When loaded
 
-Load this guide when the diff contains `.llm/FLOWS.yaml`, `.llm/FLOWS.generated.yaml`,
+Load this guide when the diff contains `.llm/FLOWS.yaml`,
 or any agent definition YAML under `.claude/agents/`.
 
 Dancing-bear workflows are defined in `.llm/FLOWS.yaml` as curated step sequences —
@@ -85,7 +85,7 @@ param wiring, and agent definition quality.
 ### flow-references-nonexistent-bin
 - **severity**: critical
 - **check**: Verify that every `./bin/<entrypoint>` referenced in `.llm/FLOWS.yaml`
-  or `.llm/FLOWS.generated.yaml` corresponds to an actual executable file in `bin/`.
+  corresponds to an actual executable file in `bin/`.
 - **triggers**: New flow entries added without verifying the bin/ entry point exists;
   renamed or removed `bin/` scripts without updating FLOWS.yaml references.
 - **example**: A flow references `./bin/wifi-assistant diagnose` but `bin/wifi-assistant`

@@ -55,10 +55,10 @@ Auto (categorize + archive) (Gmail):
 - Apply (dry-run first): `./bin/mail auto apply --proposal ./auto.proposal.json --cutoff-days 7 --dry-run`
 
 LLM maintenance:
-- Inventory: `./bin/llm inventory --preserve`
+- Inventory: `./bin/llm inventory`
 - Stale with status: `./bin/llm stale --with-status --limit 10`
-- Dependency hotspots: `./bin/llm deps --by combined --order desc --limit 10`
-- SLA check (fail on stale): `./bin/llm check --fail-on-stale`
+- Dependency hotspots: `./bin/llm deps --order desc --limit 10`
+- SLA check (fail on stale): `./bin/llm check`
 
 Tests:
 - `make test` (preferred). Fallback: `./bin/py -m unittest discover -s tests`. Never bare `python3 -m unittest` in a worktree.
