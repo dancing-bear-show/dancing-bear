@@ -8,6 +8,7 @@ a synthetic database; summaries land under a patched DANCING_BEAR_DATA_HOME.
 from __future__ import annotations
 
 import dataclasses
+import http.client
 import json
 import os
 import sqlite3
@@ -386,6 +387,21 @@ class TestFailureOutcomes(SummarizeHandlerCase):
         ok, out = self.run_summarize()
         self.assertFalse(ok)
         self.assertTrue(str(out).startswith(f"{qwen_contract.TRANSIENT_OUTCOME_PREFIX}: "))
+
+    def test_incomplete_http_reply_is_transient_and_content_free(self):
+        self.generate_error = http.client.IncompleteRead(b"secret chat text", 10)
+        ok, out = self.run_summarize()
+        self.assertFalse(ok)
+        self.assertEqual(
+            out,
+            f"{qwen_contract.TRANSIENT_OUTCOME_PREFIX}: incomplete http response (IncompleteRead)",
+        )
+        self.assertEqual(self.summary_files(), [])
+
+    def test_non_http_programming_error_is_still_terminal_internal(self):
+        self.generate_error = RuntimeError("boom")
+        ok, out = self.run_summarize()
+        self.assertEqual((ok, out), (False, "terminal-internal-error: RuntimeError"))
 
     def test_model_not_found_is_terminal(self):
         self.generate_error = http_error(404)

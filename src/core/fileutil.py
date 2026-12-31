@@ -232,8 +232,16 @@ def _lexists(path: str, dir_fd: int | None) -> bool:
 def _holds(path: str, dir_fd: int | None, size: int, digest: bytes) -> bool:
     """True if the regular file at ``path`` has exactly ``size`` bytes hashing to ``digest``."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+        # O_NONBLOCK: a FIFO swapped in by a rival must not hang the open.
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
     except OSError:
+        return False
+    try:
+        regular = stat.S_ISREG(os.fstat(fd).st_mode)
+    except OSError:
+        regular = False
+    if not regular:
+        os.close(fd)
         return False
     hasher = hashlib.sha256()
     total = 0
@@ -253,9 +261,10 @@ def publish_temp(
     ``target`` exists, including as a symlink. On a filesystem that cannot
     hard-link (``links_unsupported``) it checks that ``target`` is absent,
     renames ``tmp`` over it, and re-reads it against ``size`` and the SHA-256
-    ``digest`` of the bytes written; ``NoClobberRaceLost`` means a rival got in
-    between. The window is narrow but cannot be closed without a no-replace
-    rename. After a link, ``tmp`` remains as a second name; the caller removes it.
+    ``digest`` of the bytes written. ``NoClobberRaceLost`` means a rival wrote
+    ``target`` after the rename; one that created it between the last check and
+    the rename is silently overwritten and not detected. The window is narrow
+    but cannot be closed without a no-replace rename. After a link, ``tmp`` remains as a second name; the caller removes it.
     With ``dir_fd``, both names are relative to that open directory.
     """
     try:

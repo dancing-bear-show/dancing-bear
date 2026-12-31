@@ -241,7 +241,9 @@ def _call_ollama_generate(host: str, body: dict[str, object], timeout: float) ->
     _ollama_request translates urlopen's errors before they reach here:
     HTTPError becomes QwenGuardError("http-error-<code>") and URLError
     becomes ConnectionError. A socket timeout during resp.read() escapes
-    as a bare TimeoutError, which the OSError branch covers.
+    as a bare TimeoutError, which the OSError branch covers. A cut-off reply
+    raises http.client.HTTPException (e.g. IncompleteRead), which is not an
+    OSError; it is also mapped to QwenTransientError.
     """
     try:
         return _ollama_request(host, body, timeout)
@@ -255,3 +257,8 @@ def _call_ollama_generate(host: str, body: dict[str, object], timeout: float) ->
     except OSError as exc:
         # ConnectionError and TimeoutError are both OSError subclasses.
         raise QwenTransientError(str(exc)) from exc
+    except http.client.HTTPException as exc:
+        # IncompleteRead, BadStatusLine, RemoteDisconnected...: a cut-off or
+        # garbled reply is a transport failure, retryable. Name only the type;
+        # the exception text can carry partial response bytes.
+        raise QwenTransientError(f"incomplete http response ({type(exc).__name__})") from exc

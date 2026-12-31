@@ -18,7 +18,12 @@ from pathlib import Path
 
 from core.cli_errors import UsageError
 from core.cli_output import csv_safe_rows, normalize_for_output
-from core.fileutil import SymlinkDestinationError, atomic_write_text, publish_once
+from core.fileutil import (
+    NoClobberRaceLost,
+    SymlinkDestinationError,
+    atomic_write_text,
+    publish_once,
+)
 from core.paths import output_dir
 from core.text_utils import slugify
 from whatsapp.search import open_readonly, resolve_db_path
@@ -133,6 +138,8 @@ def _write_export(dest: Path, text: str, *, overwrite: bool) -> None:
         publish_once(dest, text)
     except FileExistsError as exc:
         raise UsageError(f"export exists: {dest} (use --overwrite)") from exc
+    except NoClobberRaceLost as exc:
+        raise UsageError(f"export {dest} was replaced concurrently; re-run") from exc
 
 
 def run_export(request: ExportRequest) -> ExportResult:

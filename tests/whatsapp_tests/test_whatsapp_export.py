@@ -18,7 +18,7 @@ from typing import Any
 from unittest.mock import patch
 
 from core.cli_errors import ExitCode, NotFoundError, UsageError
-from core.fileutil import atomic_write_text, file_sha256, publish_once
+from core.fileutil import NoClobberRaceLost, atomic_write_text, file_sha256, publish_once
 from tests.fixtures import TempDirMixin
 from tests.whatsapp_tests.fixtures import (
     SAMPLE_ALICE_ID,
@@ -352,6 +352,12 @@ class TestRunExportRace(ExportCase):
                 run_export(self.request())
         self.assertEqual(mocked.call_count, 1)
         self.assertEqual(Path(planted[0]).read_text(encoding="utf-8"), "created by someone else")
+
+    def test_no_clobber_race_lost_is_a_usage_error(self):
+        with patch.object(export, "publish_once", side_effect=NoClobberRaceLost("x")):
+            with self.assertRaises(UsageError) as ctx:
+                run_export(self.request())
+        self.assertIn("replaced concurrently", str(ctx.exception))
 
     def test_failed_write_leaves_no_partial_file_and_retry_succeeds(self):
         """Fails if a write error leaves a partial transcript at the final path."""

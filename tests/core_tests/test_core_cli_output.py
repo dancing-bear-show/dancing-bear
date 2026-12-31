@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import unittest
 import unittest.mock
 from dataclasses import dataclass
@@ -789,6 +790,64 @@ class TestOutputQuietAndFallbackSadPath(unittest.TestCase):
             output("plain", cast(Any, "bogus"))
             output("plain", OutputFormat.JSON)
         self.assertEqual(buf.getvalue(), 'plain\n"plain"\n')
+
+
+class TestEmitDoesNotSwapProcessStreams(unittest.TestCase):
+    """Emitters write to the writer's streams without redirecting sys.stdout/stderr."""
+
+    def _emit_all(self, writer):
+        emit_one({"a": 1}, writer=writer)
+        emit_one({"a": 1}, "yaml", writer=writer)
+        emit_one({"a": 1}, "csv", writer=writer)
+        emit_rows([{"a": 1}], "json", writer=writer)
+        emit_rows([{"a": 1}], "csv", writer=writer)
+        emit_rows([{"a": 1}], "table", writer=writer)
+        emit_rows([], "json", writer=writer)
+
+    def test_sys_streams_untouched_while_emitting_to_writer(self):
+        from core.cli_output import OutputConfig, OutputWriter
+
+        seen = []
+
+        class Probe(StringIO):
+            def write(self, text):
+                seen.append((sys.stdout, sys.stderr))
+                return super().write(text)
+
+        probe = Probe()
+        out_before, err_before = sys.stdout, sys.stderr
+        self._emit_all(OutputWriter(OutputConfig(file=probe)))
+        self.assertIn('"a": 1', probe.getvalue())
+        self.assertTrue(seen)
+        for out, err in seen:
+            self.assertIs(out, out_before)
+            self.assertIs(err, err_before)
+
+    def test_writer_output_not_captured_by_process_stdout(self):
+        from core.cli_output import OutputConfig, OutputWriter
+
+        proc_out, proc_err, own = StringIO(), StringIO(), StringIO()
+        with (
+            unittest.mock.patch("sys.stdout", proc_out),
+            unittest.mock.patch("sys.stderr", proc_err),
+        ):
+            self._emit_all(OutputWriter(OutputConfig(file=own)))
+        self.assertEqual(proc_out.getvalue(), "")
+        self.assertEqual(proc_err.getvalue(), "")
+        self.assertIn("No results.", own.getvalue())
+
+    def test_quiet_writer_discards_stdout_but_keeps_diagnostics(self):
+        from core.cli_output import OutputConfig, OutputWriter
+
+        proc_out, proc_err = StringIO(), StringIO()
+        with (
+            unittest.mock.patch("sys.stdout", proc_out),
+            unittest.mock.patch("sys.stderr", proc_err),
+        ):
+            emit_rows([{"a": 1}], "json", writer=OutputWriter(OutputConfig(quiet=True)))
+            emit_rows([], "json", writer=OutputWriter(OutputConfig(quiet=True)))
+        self.assertEqual(proc_out.getvalue(), "")
+        self.assertEqual(proc_err.getvalue(), "No results.\n")
 
 
 if __name__ == "__main__":
