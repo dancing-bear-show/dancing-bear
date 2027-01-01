@@ -220,7 +220,6 @@ def _rename(src: Path, dst: Path) -> None:
 class _TransitionLockTimeout(Exception):
     """Raised when ``_transition_lock`` cannot acquire the lock within its timeout.
 
-    Follows the ``_NoClobberRaceLost`` naming convention of ``queue_publish``.
     Callers that need a best-effort-only attempt (e.g.
     ``drain_live_threads`` after the shutdown deadline has passed) catch this
     and continue rather than blocking indefinitely.

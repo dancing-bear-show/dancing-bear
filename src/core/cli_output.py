@@ -6,6 +6,7 @@ Supports JSON, YAML, and table formats.
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 from collections.abc import Mapping, Sequence
@@ -334,8 +335,27 @@ def output_table(data: Any, headers: list[str] | None = None) -> None:
     writer.print_data(data, headers)
 
 
-def emit_one(data: object, fmt: str = "json") -> int:
-    """Emit a single object to stdout. Returns 0.
+def _streams(writer: OutputWriter | None) -> tuple[TextIO, TextIO]:
+    """Resolve the (stdout, stderr) pair emitters should write to.
+
+    Streams are resolved at call time (tests patch ``sys.stdout``). A quiet
+    writer discards stdout (as ``OutputWriter.print`` does); diagnostics still
+    reach its error stream. Nothing here swaps the process-global streams, so
+    concurrent emitters cannot capture each other's output.
+    """
+    if writer is None:
+        return sys.stdout, sys.stderr
+    out = io.StringIO() if writer.config.quiet else writer.config.stream
+    return out, writer.config.error_stream
+
+
+def _emit_yaml(data: Any, out: TextIO) -> None:
+    """Write ``data`` as YAML to ``out`` (JSON if yaml is unavailable)."""
+    OutputWriter(OutputConfig(format=OutputFormat.YAML, file=out)).print_data(data)
+
+
+def emit_one(data: object, fmt: str = "json", *, writer: OutputWriter | None = None) -> int:
+    """Emit a single object to stdout (or ``writer``'s streams). Returns 0.
 
     ``json`` (default) and ``jsonl`` print the object itself; ``yaml`` prints it
     as a YAML mapping; ``table``/``csv`` render a dict as a one-row table. A
@@ -344,35 +364,58 @@ def emit_one(data: object, fmt: str = "json") -> int:
     ``normalize_for_output``).
     """
     data = normalize_for_output(data)
+    out, err = _streams(writer)
     if fmt == "jsonl":
-        print(json.dumps(data, separators=(",", ":"), ensure_ascii=False, default=str))
+        print(json.dumps(data, separators=(",", ":"), ensure_ascii=False, default=str), file=out)
     elif fmt == "yaml":
-        output_yaml(data)
+        _emit_yaml(data, out)
     elif fmt in ("table", "csv") and isinstance(data, dict):
-        emit_rows([data], fmt)
+        _emit_rows([data], fmt, None, "No results.", False, False, out, err)
     else:
-        print(json.dumps(data, indent=2, ensure_ascii=False, default=str))
+        print(json.dumps(data, indent=2, ensure_ascii=False, default=str), file=out)
     return 0
 
 
-def _emit_rows_csv(rows: Sequence[Mapping[str, object]], cols: list[str]) -> None:
-    """Write rows as CSV to stdout."""
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def csv_safe_cell(value: object) -> object:
+    """Prefix a string a spreadsheet would read as a formula with ``'``; others pass through."""
+    if isinstance(value, str) and value.startswith(_CSV_FORMULA_PREFIXES):
+        return "'" + value
+    return value
+
+
+def csv_safe_rows(rows: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
+    """Rows with every cell passed through ``csv_safe_cell``."""
+    return [{key: csv_safe_cell(val) for key, val in row.items()} for row in rows]
+
+
+def _emit_rows_csv(
+    rows: Sequence[Mapping[str, object]],
+    cols: list[str],
+    out: TextIO,
+    *,
+    csv_safe: bool = False,
+) -> None:
+    """Write rows as CSV to ``out``; ``csv_safe`` neutralizes formula-like cells."""
     import csv
-    import sys as _sys
 
-    w = csv.DictWriter(_sys.stdout, fieldnames=cols, extrasaction="ignore")
+    w = csv.DictWriter(out, fieldnames=cols, extrasaction="ignore")
     w.writeheader()
-    w.writerows(rows)
+    w.writerows(csv_safe_rows(rows) if csv_safe else rows)
 
 
-def _emit_rows_table_plain(rows: Sequence[Mapping[str, object]], cols: list[str]) -> None:
-    """Write rows as a tab-separated plain-text table to stdout."""
-    print("\t".join(cols))
+def _emit_rows_table_plain(
+    rows: Sequence[Mapping[str, object]], cols: list[str], out: TextIO
+) -> None:
+    """Write rows as a tab-separated plain-text table to ``out``."""
+    print("\t".join(cols), file=out)
     for row in rows:
-        print("\t".join(str(row.get(c, "")) for c in cols))
+        print("\t".join(str(row.get(c, "")) for c in cols), file=out)
 
 
-def _emit_rows_table(rows: Sequence[Mapping[str, object]], cols: list[str]) -> None:
+def _emit_rows_table(rows: Sequence[Mapping[str, object]], cols: list[str], out: TextIO) -> None:
     """Write rows as a rich table, falling back to plain text if rich is unavailable."""
     try:
         from rich.console import Console
@@ -381,9 +424,9 @@ def _emit_rows_table(rows: Sequence[Mapping[str, object]], cols: list[str]) -> N
         t = Table(*cols, show_header=True, header_style="bold")
         for row in rows:
             t.add_row(*[str(row.get(c, "")) for c in cols])
-        Console().print(t)
+        Console(file=out).print(t)
     except ImportError:  # nosec B110 - rich is optional, fall back to plain text
-        _emit_rows_table_plain(rows, cols)
+        _emit_rows_table_plain(rows, cols, out)
 
 
 def emit_rows(  # NOSONAR S3516 - always returns 0 by design; callers chain return emit_rows() as exit code
@@ -393,31 +436,53 @@ def emit_rows(  # NOSONAR S3516 - always returns 0 by design; callers chain retu
     empty_msg: str = "No results.",
     *,
     structured_empty: bool = False,
+    writer: OutputWriter | None = None,
+    csv_safe: bool = False,
 ) -> int:
     """Emit list of dicts as table, json, yaml, or csv. Returns 0 on success.
+
+    ``csv_safe`` prefixes csv cells that start with ``= + - @`` (formula
+    markers) with ``'`` so untrusted text is inert in a spreadsheet.
+
+    ``writer`` routes output and diagnostics through that writer's streams
+    (and honors its quiet flag) instead of the process streams.
 
     With no rows, ``empty_msg`` goes to stderr. ``structured_empty`` also emits
     an empty document (``[]`` or a header-only csv) for machine formats so a
     piped consumer still receives parseable output. Dataclass rows are
     normalized to dicts (see ``normalize_for_output``).
     """
+    out, err = _streams(writer)
+    _emit_rows(rows, fmt, headers, empty_msg, structured_empty, csv_safe, out, err)
+    return 0
+
+
+def _emit_rows(
+    rows: Sequence[Any],
+    fmt: str,
+    headers: list[str] | None,
+    empty_msg: str,
+    structured_empty: bool,
+    csv_safe: bool,
+    out: TextIO,
+    err: TextIO,
+) -> None:
     if not rows:
-        print(empty_msg, file=sys.stderr)
+        print(empty_msg, file=err)
         if not structured_empty:
-            return 0
+            return
         if fmt in ("json", "yaml"):
-            print("[]")
+            print("[]", file=out)
         elif fmt == "csv" and headers:
-            _emit_rows_csv([], headers)
-        return 0
+            _emit_rows_csv([], headers, out)
+        return
     rows = [normalize_for_output(r) if is_dataclass(r) else r for r in rows]
     cols = headers or list(rows[0].keys())
     if fmt == "json":
-        print(json.dumps(normalize_for_output(rows), ensure_ascii=False, default=str))
+        print(json.dumps(normalize_for_output(rows), ensure_ascii=False, default=str), file=out)
     elif fmt == "yaml":
-        output_yaml(rows)
+        _emit_yaml(rows, out)
     elif fmt == "csv":
-        _emit_rows_csv(rows, cols)
+        _emit_rows_csv(rows, cols, out, csv_safe=csv_safe)
     else:  # table
-        _emit_rows_table(rows, cols)
-    return 0
+        _emit_rows_table(rows, cols, out)

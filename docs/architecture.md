@@ -18,7 +18,7 @@ per domain, plus `core/` underneath them all.
 | `schedule/` | plan/apply calendar schedules |
 | `resume/` | extract / summarize / render resumes |
 | `phone/` | iOS layout tooling |
-| `whatsapp/` | local-only ChatStorage search |
+| `whatsapp/` | local-only ChatStorage search, threads, export, attachments, summarize |
 | `desk/` | desktop / workspace tooling |
 | `maker/` | utility generators |
 | `charts/` | time-series charts from JSON |

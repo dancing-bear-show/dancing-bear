@@ -26,7 +26,7 @@ src/
   schedule/     # plan/apply calendar schedules
   resume/       # extract/summarize/render resumes
   phone/        # iOS layout tooling
-  whatsapp/     # local-only ChatStorage search
+  whatsapp/     # local-only ChatStorage search, threads, export, attachments, summarize
   desk/         # desktop/workspace tooling
   maker/        # utility generators
   charts/       # render time-series charts from JSON (line/bar/area/dual)

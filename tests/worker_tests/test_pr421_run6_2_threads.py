@@ -30,7 +30,7 @@ Finding 3 (PRRT_kwDOQr1kjM6miGEu):
   checked the trivially-true happy path.  The production code has a genuine
   limitation on no-hardlink filesystems: a rival created between dest.exists()
   and tmp.replace(dest) is silently overwritten (the post-replace content
-  re-read matches our bytes, so _NoClobberRaceLost is not raised).  The fix adds
+  re-read matches our bytes, so NoClobberRaceLost is not raised).  The fix adds
   a second dest.exists() check immediately before the replace, narrowing the
   window to the replace call itself.  A rival created between the second check
   and the replace is still undetectable on standard POSIX (no renameat2
@@ -42,12 +42,14 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import threading
 import unittest
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from core import fileutil
 from tests.worker_tests.helpers import QueueRootIsolationMixin
 from tests.worker_tests.test_daemon_nonblocking import _make_runner, _patch_queue_root
 from worker import queue_ops as q
@@ -700,7 +702,7 @@ class TestCopyExclusiveRivalInWindow(unittest.TestCase, QueueRootIsolationMixin)
     def test_rival_created_between_second_check_and_replace_is_overwritten(self) -> None:
         """Known POSIX limitation: a rival created in the residual window between
         the second dest.exists() check and tmp.replace(dest) is overwritten
-        without raising _NoClobberRaceLost.  There is no renameat2(RENAME_NOREPLACE)
+        without raising NoClobberRaceLost.  There is no renameat2(RENAME_NOREPLACE)
         in the Python stdlib, so this narrow window cannot be closed atomically.
         This test documents the actual behavior rather than asserting it is safe.
         """
@@ -709,11 +711,11 @@ class TestCopyExclusiveRivalInWindow(unittest.TestCase, QueueRootIsolationMixin)
         # also forced to return False (simulating the race window), and then
         # tmp.replace(dest) overwrites the rival.
         exists_calls: list[bool] = []
-        original_exists = Path.exists
+        original_exists = fileutil._lexists
 
-        def patched_exists(self_path: Path) -> bool:
-            if self_path == self.dest:
-                result = original_exists(self_path)
+        def patched_exists(path: str, dir_fd: int | None) -> bool:
+            if Path(path) == self.dest:
+                result = original_exists(path, dir_fd)
                 exists_calls.append(result)
                 if len(exists_calls) == 2:
                     # Second check: create rival as side effect to simulate the
@@ -721,11 +723,11 @@ class TestCopyExclusiveRivalInWindow(unittest.TestCase, QueueRootIsolationMixin)
                     self.dest.write_bytes(self.rival_content)
                     return False
                 return result
-            return original_exists(self_path)
+            return original_exists(path, dir_fd)
 
         with (
             self._no_hardlinks(),
-            patch.object(Path, "exists", patched_exists),
+            patch.object(fileutil, "_lexists", patched_exists),
         ):
             # No exception is raised — this is the known limitation.
             qp._copy_exclusive(self.staged, self.dest)
@@ -738,10 +740,10 @@ class TestCopyExclusiveRivalInWindow(unittest.TestCase, QueueRootIsolationMixin)
         between the first check and the second: FileExistsError is raised and the
         rival's record survives."""
         exists_calls: list[int] = []
-        original_exists = Path.exists
+        original_exists = fileutil._lexists
 
-        def patched_exists(self_path: Path) -> bool:
-            if self_path == self.dest:
+        def patched_exists(path: str, dir_fd: int | None) -> bool:
+            if Path(path) == self.dest:
                 exists_calls.append(1)
                 if len(exists_calls) == 1:
                     # First check: no rival yet; return False
@@ -750,12 +752,12 @@ class TestCopyExclusiveRivalInWindow(unittest.TestCase, QueueRootIsolationMixin)
                 # check find it.
                 if len(exists_calls) == 2:
                     self.dest.write_bytes(self.rival_content)
-                return original_exists(self_path)
-            return original_exists(self_path)
+                return original_exists(path, dir_fd)
+            return original_exists(path, dir_fd)
 
         with (
             self._no_hardlinks(),
-            patch.object(Path, "exists", patched_exists),
+            patch.object(fileutil, "_lexists", patched_exists),
         ):
             with self.assertRaises(FileExistsError):
                 qp._copy_exclusive(self.staged, self.dest)
@@ -775,20 +777,19 @@ class TestCopyExclusiveRivalInWindow(unittest.TestCase, QueueRootIsolationMixin)
 
     def test_later_rival_overwrites_us_raises_no_clobber_race_lost(self) -> None:
         """The post-replace re-read catches a rival that overwrites US after we
-        published: _NoClobberRaceLost is raised."""
-        original_replace = Path.replace
+        published: NoClobberRaceLost is raised."""
+        original_replace = os.replace
 
-        def patched_replace(self_path: Path, target: Path) -> Any:
-            result = original_replace(self_path, target)
+        def patched_replace(src: str, dst: str, **kwargs: Any) -> None:
+            original_replace(src, dst, **kwargs)
             # After our replace, simulate a rival writing different bytes to dest
-            target.write_bytes(self.rival_content)
-            return result
+            Path(dst).write_bytes(self.rival_content)
 
         with (
             self._no_hardlinks(),
-            patch.object(Path, "replace", patched_replace),
+            patch.object(fileutil.os, "replace", patched_replace),
         ):
-            with self.assertRaises(qp._NoClobberRaceLost):
+            with self.assertRaises(fileutil.NoClobberRaceLost):
                 qp._copy_exclusive(self.staged, self.dest)
 
 

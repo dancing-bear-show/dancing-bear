@@ -6,9 +6,11 @@ Each seam is the only place its side effect happens; tests patch them with
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
+from urllib.parse import urlsplit
 
 from worker.qwen.contract import (
     DEFAULT_OLLAMA_HOST,
@@ -75,10 +77,63 @@ def ollama_host() -> str:
     return os.environ.get(OLLAMA_HOST_ENV, DEFAULT_OLLAMA_HOST)
 
 
+def endpoint_identity(host: str) -> str:
+    """``scheme://hostname:port[/path]`` of ``host`` without credentials, query or fragment.
+
+    Lets a job name the endpoint it was planned against so a worker started
+    with a different ``$QWEN_OLLAMA_HOST`` can refuse it. Empty when ``host``
+    cannot be parsed as an http(s) URL.
+    """
+    try:
+        parts = urlsplit(host.strip())
+        port = parts.port
+    except ValueError:
+        return ""
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return ""
+    port = port or (443 if parts.scheme == "https" else 80)
+    return f"{parts.scheme}://{parts.hostname.lower()}:{port}{parts.path.rstrip('/')}"
+
+
+def _names_match(listed: object, wanted: str) -> bool:
+    """Ollama resolves an untagged name to ``:latest``; an explicit tag stays exact."""
+    if not isinstance(listed, str):
+        return False
+    if listed == wanted:
+        return True
+    untagged = ":" not in wanted.rsplit("/", 1)[-1]
+    return untagged and listed == f"{wanted}:latest"
+
+
 def _ollama_tags(host: str, timeout: float) -> dict[str, object]:
     """GET {host}/api/tags (installed models). Its own tiny seam so tests can
     patch it independently of the generate call."""
     return _ollama_get(f"{host}/api/tags", timeout)
+
+
+_OLLAMA_READ_ERRORS = (OSError, ValueError, QwenTransientError, http.client.HTTPException)
+
+
+def ollama_available(
+    host: str | None = None, model: str | None = None, timeout: float = 3.0
+) -> bool:
+    """True when Ollama answers GET {host}/api/tags and, if model is given, lists it.
+
+    host defaults to ollama_host(). Never raises: a connection failure, a
+    malformed body, a non-HTTP peer, or a tags body whose "models" is not a
+    list of objects, or a host urllib cannot parse all answer False, so callers can fall back cleanly.
+    """
+    try:
+        result = _ollama_tags(host or ollama_host(), timeout)
+    except _OLLAMA_READ_ERRORS:
+        # ValueError: urllib rejects a bare host such as "ollama-host" (no scheme).
+        return False
+    models = result.get("models")
+    if not isinstance(models, list) or not all(isinstance(entry, dict) for entry in models):
+        return False
+    if model is None:
+        return True
+    return any(_names_match(entry.get("name"), model) for entry in models)
 
 
 def _ollama_ps(host: str, timeout: float) -> dict[str, object]:
@@ -109,6 +164,30 @@ def _model_digest(host: str, model: str) -> str | None:
         if isinstance(entry, dict) and entry.get("name") == model:
             digest = entry.get("digest")
             return str(digest) if isinstance(digest, str) else None
+    return None
+
+
+_GIB = 1024**3
+_KV_CACHE_OVERHEAD_GB = 1.0  # measured: ~9 GB on disk -> ~10 GB resident at num_ctx 16384
+
+
+def _model_resident_gb(host: str, model: str) -> float | None:
+    """Estimated resident GiB for ``model``: its /api/tags size plus KV-cache overhead.
+
+    None when the size cannot be read; callers then keep the default estimate.
+    """
+    try:
+        result = _ollama_tags(host, timeout=10)
+    except _OLLAMA_READ_ERRORS:  # an unreadable size keeps the default memory estimate
+        return None
+    models = result.get("models")
+    if not isinstance(models, list):
+        return None
+    for entry in models:
+        if isinstance(entry, dict) and _names_match(entry.get("name"), model):
+            size = entry.get("size")
+            if isinstance(size, (int, float)) and not isinstance(size, bool) and size > 0:
+                return size / _GIB + _KV_CACHE_OVERHEAD_GB
     return None
 
 
@@ -162,7 +241,9 @@ def _call_ollama_generate(host: str, body: dict[str, object], timeout: float) ->
     _ollama_request translates urlopen's errors before they reach here:
     HTTPError becomes QwenGuardError("http-error-<code>") and URLError
     becomes ConnectionError. A socket timeout during resp.read() escapes
-    as a bare TimeoutError, which the OSError branch covers.
+    as a bare TimeoutError, which the OSError branch covers. A cut-off reply
+    raises http.client.HTTPException (e.g. IncompleteRead), which is not an
+    OSError; it is also mapped to QwenTransientError.
     """
     try:
         return _ollama_request(host, body, timeout)
@@ -176,3 +257,8 @@ def _call_ollama_generate(host: str, body: dict[str, object], timeout: float) ->
     except OSError as exc:
         # ConnectionError and TimeoutError are both OSError subclasses.
         raise QwenTransientError(str(exc)) from exc
+    except http.client.HTTPException as exc:
+        # IncompleteRead, BadStatusLine, RemoteDisconnected...: a cut-off or
+        # garbled reply is a transport failure, retryable. Name only the type;
+        # the exception text can carry partial response bytes.
+        raise QwenTransientError(f"incomplete http response ({type(exc).__name__})") from exc

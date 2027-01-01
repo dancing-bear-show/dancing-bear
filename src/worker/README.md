@@ -21,7 +21,7 @@ Supports `--agentic`: `./bin/worker --agentic --agentic-format yaml --agentic-co
 ./bin/worker purge --folders qwen-responses  # prune saved qwen responses (opt-in)
 ```
 
-Job types: `run_cli` (allowlisted `./bin/` command), `run_shell` (allowlisted shell script), `workflow_stage` (workflow engine stage), `qwen_patch` (local Ollama-backed code-patch generation).
+Job types: `run_cli` (allowlisted `./bin/` command), `run_shell` (allowlisted shell script), `workflow_stage` (workflow engine stage), `qwen_patch` (local Ollama-backed code-patch generation), `chat_summarize` (local Ollama-backed WhatsApp chat summary; enqueued by `./bin/whatsapp summarize`). `worker enqueue --type` choices come from `sorted(HANDLERS)`, so its agentic schema lists `chat_summarize` with no worker code change.
 
 ### qwen_patch job type
 
@@ -80,7 +80,7 @@ Jobs are file-based JSON under `QUEUE_ROOT`. Atomicity is via write-to-temp + re
 - `job_processing.py` — `JobSafeProcessor(SafeProcessor)`, `JobResultProducer(BaseProducer)`, `WorkerConfig`, `JobContext`, `JobRequest`, `JobResult`, `JobProcessor`
 - `job_runtime.py` — `DaemonRunner` poll loop
 - `daemon_support.py` — unrun-claim release, startup recovery, capacity probes, stop-signal handling
-- `handlers.py` — `handle_run_cli`, `handle_run_shell`, `handle_workflow_stage`; `REGISTRY["qwen_patch"] = handle_qwen_patch`; allowlist enforced in `_is_allowed_bin` / `_shell_allowlist`
+- `handlers.py` — `handle_run_cli`, `handle_run_shell`, `handle_workflow_stage`; `REGISTRY["qwen_patch"] = handle_qwen_patch`; `REGISTRY["chat_summarize"] = handle_chat_summarize` (`qwen/chat_summarize.py`); allowlist enforced in `_is_allowed_bin` / `_shell_allowlist`
 - `qwen/` — package; `qwen/handler.py` has `handle_qwen_patch` (see `qwen/__init__.py` for the module map): SEARCH/REPLACE edit blocks, local difflib diff, `git apply --check`, never applies; memory precheck; `terminal-*` outcome strings
 - `qwen_edits.py` — parse SEARCH/REPLACE blocks, apply to file contents in memory, build unified diff
 - `qwen_telemetry.py` — telemetry for qwen job runs
