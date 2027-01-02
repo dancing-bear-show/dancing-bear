@@ -14,6 +14,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import tempfile
 import unittest
 from collections.abc import Sequence
 from typing import Any
@@ -247,6 +249,185 @@ class TestCheckFixIndex(_JsonFiles):
         for doc in malformed:
             with self.subTest(doc=doc), self.assertRaises(ValueError):
                 check_fix_index(self.write("fix-index.json", doc))
+
+
+class TestCheckFixIndexOwnership(_JsonFiles):
+    """Each file is owned by one item: items fan out to concurrent fixers,
+    and two editing one file lose an update. extra_paths must not reopen it."""
+
+    def check(self, *datas: dict[str, Any]) -> FixIndexResult:
+        items = [
+            {"index": str(i), "data": {"threads": _ids(f"id-{i}"), **d}}
+            for i, d in enumerate(datas)
+        ]
+        return check_fix_index(self.write("fix-index.json", {"total": len(items), "items": items}))
+
+    def test_disjoint_extra_paths_pass(self) -> None:
+        result = self.check({"path": "src/a.py", "extra_paths": ["src/c.py"]}, {"path": "src/b.py"})
+        self.assertTrue(result.ok, result.failures)
+
+    def test_two_items_on_one_path_fail(self) -> None:
+        result = self.check({"path": "src/a.py"}, {"path": "src/a.py"})
+        self.assertEqual(
+            result.failures, ("items[1].data: owns a file items[0].data already owns",)
+        )
+
+    def test_extra_path_owned_by_another_item_fails(self) -> None:
+        """The PR 604 shape: a sweep finding in a file another group owns."""
+        result = self.check({"path": "src/a.py"}, {"path": "src/b.py", "extra_paths": ["src/a.py"]})
+        self.assertEqual(
+            result.failures, ("items[1].data: owns a file items[0].data already owns",)
+        )
+        self.assertNotIn("src/a.py", "\n".join(result.failures))
+
+    def test_repeat_within_one_item_is_not_a_collision(self) -> None:
+        self.assertTrue(self.check({"path": "src/a.py", "extra_paths": ["src/a.py"]}).ok)
+
+    def test_null_paths_never_collide(self) -> None:
+        """PR-level groups have no file; several may exist."""
+        self.assertTrue(self.check({"path": None}, {"path": None}).ok)
+
+    def test_unsafe_extra_paths_fail_without_echo(self) -> None:
+        for bad in ("../outside.py", "/etc/passwd", "src/$(id).py", "-rf", "a b.py"):
+            with self.subTest(extra_path=bad):
+                result = self.check({"path": "src/a.py", "extra_paths": ["src/ok.py", bad]})
+                self.assertEqual(
+                    result.failures, ("items[0].data.extra_paths[1]: is not a safe repo path",)
+                )
+
+    def test_protected_extra_paths_fail_at_dispatch(self) -> None:
+        """check-paths refuses these at commit; the gate must refuse them first."""
+        for bad in (".github/workflows/ci.yml", ".claude/settings.json", ".envrc", "src/.git/x"):
+            with self.subTest(extra_path=bad):
+                result = self.check({"path": "src/a.py", "extra_paths": [bad]})
+                self.assertEqual(
+                    result.failures, ("items[0].data.extra_paths[0]: is a protected path",)
+                )
+
+    def test_dotfile_that_is_not_protected_passes(self) -> None:
+        self.assertTrue(self.check({"path": "src/a.py", "extra_paths": ["src/.hidden.py"]}).ok)
+
+    def test_null_extra_paths_means_none(self) -> None:
+        """The refix-dispatch prompt says omit when none; null must not abort the gate."""
+        self.assertTrue(self.check({"path": "src/a.py", "extra_paths": None}).ok)
+
+    def test_malformed_extra_paths_raise(self) -> None:
+        for bad in ("src/a.py", [1], {"x": 1}):
+            with self.subTest(extra_paths=bad), self.assertRaises(ValueError):
+                self.check({"path": "src/a.py", "extra_paths": bad})
+
+
+class TestCheckFixIndexSymlinks(_JsonFiles):
+    """Ownership and the protected-path rule follow symlinks, not spellings."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = os.path.realpath(tmp.name)
+        self.repo = os.path.join(base, "repo")
+        self.outside = os.path.join(base, "outside")
+        for d in ("src", "bin", ".claude", self.outside):
+            os.makedirs(os.path.join(self.repo, d) if d != self.outside else d)
+        for f in ("bin/_router.py", "src/a.py"):
+            open(os.path.join(self.repo, f), "w").close()
+        open(os.path.join(self.outside, "x.py"), "w").close()
+        self.link("bin/mail", "_router.py")
+        self.link("bin/calendar", "_router.py")
+        self.link("alias", ".claude")
+        self.link("escape", self.outside)
+        self.link("src/ok.py", "a.py")
+
+    def link(self, name: str, target: str) -> None:
+        os.symlink(target, os.path.join(self.repo, name))
+
+    def check(self, *datas: dict[str, Any]) -> FixIndexResult:
+        items = [
+            {"index": str(i), "data": {"threads": _ids(f"id-{i}"), **d}}
+            for i, d in enumerate(datas)
+        ]
+        index = self.write("fix-index.json", {"total": len(items), "items": items})
+        return check_fix_index(index, repo_root=self.repo)
+
+    def test_plain_file_and_in_repo_symlink_pass(self) -> None:
+        result = self.check({"path": "bin/mail", "extra_paths": ["src/ok.py"]})
+        self.assertTrue(result.ok, result.failures)
+
+    def test_symlink_into_protected_dir_is_refused(self) -> None:
+        result = self.check({"path": "src/a.py", "extra_paths": ["alias/settings.json"]})
+        self.assertEqual(
+            result.failures, ("items[0].data.extra_paths[0]: resolves to a protected path",)
+        )
+
+    def test_symlink_out_of_checkout_is_refused_without_echo(self) -> None:
+        result = self.check({"path": "src/a.py", "extra_paths": ["escape/x.py"]})
+        self.assertEqual(
+            result.failures, ("items[0].data.extra_paths[0]: resolves outside the checkout",)
+        )
+        self.assertNotIn("escape", "\n".join(result.failures))
+
+    def test_two_symlinks_to_one_file_have_one_owner(self) -> None:
+        result = self.check({"path": "bin/mail"}, {"path": "bin/calendar"})
+        self.assertEqual(
+            result.failures, ("items[1].data: owns a file items[0].data already owns",)
+        )
+
+    def test_symlink_and_its_target_have_one_owner(self) -> None:
+        result = self.check(
+            {"path": "bin/_router.py"}, {"path": "src/x.py", "extra_paths": ["bin/mail"]}
+        )
+        self.assertEqual(
+            result.failures, ("items[1].data: owns a file items[0].data already owns",)
+        )
+
+    def test_case_only_spellings_have_one_owner(self) -> None:
+        result = self.check({"path": "src/A.py"}, {"path": "src/a.py"})
+        self.assertEqual(
+            result.failures, ("items[1].data: owns a file items[0].data already owns",)
+        )
+
+    def test_two_spellings_inside_one_item_are_not_a_collision(self) -> None:
+        self.assertTrue(self.check({"path": "bin/mail", "extra_paths": ["bin/calendar"]}).ok)
+
+    def test_primary_path_through_protected_symlink_is_refused(self) -> None:
+        result = self.check({"path": "alias/settings.json"})
+        self.assertEqual(result.failures, ("items[0].data.path: resolves to a protected path",))
+
+    def test_primary_path_out_of_checkout_is_refused_without_echo(self) -> None:
+        result = self.check({"path": "escape/x.py"})
+        self.assertEqual(result.failures, ("items[0].data.path: resolves outside the checkout",))
+        self.assertNotIn("escape", "\n".join(result.failures))
+
+    def test_null_primary_path_is_skipped(self) -> None:
+        self.assertTrue(self.check({"path": None, "extra_paths": ["src/a.py"]}).ok)
+
+
+class TestCheckFixIndexDefaultRoot(_JsonFiles):
+    """With no repo_root the gate uses this checkout, not the process cwd."""
+
+    def check_from_foreign_cwd(self, *paths: str) -> FixIndexResult:
+        items = [
+            {"index": str(i), "data": {"path": p, "threads": _ids(f"id-{i}")}}
+            for i, p in enumerate(paths)
+        ]
+        index = self.write("fix-index.json", {"total": len(items), "items": items})
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        os.symlink(".claude", os.path.join(tmp.name, "alias"))
+        original = os.getcwd()
+        self.addCleanup(os.chdir, original)
+        os.chdir(tmp.name)
+        return check_fix_index(index)
+
+    def test_repo_symlink_collision_is_found_from_a_foreign_cwd(self) -> None:
+        result = self.check_from_foreign_cwd("bin/mail", "bin/calendar")
+        self.assertEqual(
+            result.failures, ("items[1].data: owns a file items[0].data already owns",)
+        )
+
+    def test_cwd_symlink_is_not_judged_against_the_cwd(self) -> None:
+        """``alias`` links into .claude only in the cwd; this checkout has no such path."""
+        self.assertTrue(self.check_from_foreign_cwd("alias/settings.json").ok)
 
 
 class TestCheckFixIndexHandler(_JsonFiles):
