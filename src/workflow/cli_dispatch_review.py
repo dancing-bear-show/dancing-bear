@@ -68,7 +68,10 @@ def _load_threads_json(path: Path) -> dict:
 def _cmd_check_fix_index(args: argparse.Namespace) -> int:
     """Fail unless every fix-index.json entry has a unique ``id`` and a unique,
     filename-safe ``file_id``, no file is owned by two items (``path`` or
-    ``extra_paths``), and every extra path is shell-safe and not protected.
+    ``extra_paths``, compared symlink-resolved and case-folded), every extra
+    path is shell-safe and not protected, and no path (primary or extra)
+    resolves via a symlink outside the checkout or into a protected path. The
+    root is this checkout, not the cwd.
     Exit 0 pass, 1 fail. Offending entries are named
     by position only -- a rejected value is untrusted text and is never echoed.
     """

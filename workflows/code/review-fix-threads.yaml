@@ -1039,7 +1039,10 @@ stages:
       "path" or "extra_paths", because items fan out to concurrent fixers.
       fix-dispatch never writes "extra_paths" (only refix-dispatch does), so
       here that rule means one item per file; an extra path must also be
-      shell-safe and not protected (.git, .github/, .claude/, .envrc).
+      shell-safe and not protected (.git, .github/, .claude/, .envrc). Paths
+      are resolved through symlinks: a primary or extra path whose target is
+      outside the checkout or in a protected path is refused, and ownership
+      compares the resolved, case-folded file.
     agent:
       role: researcher
       model: sonnet
@@ -1443,7 +1446,7 @@ stages:
   - name: refix-dispatch
     kind: gather
     depends_on: [sweep-fix-regressions]
-    reads_from: [sweep-fix-regressions, fix-dispatch]
+    reads_from: [sweep-fix-regressions, fix-dispatch, fix-aggregate]
     description: >
       Build the retry index for refix-threads: the fix-index.json entries
       that sweep-fix-regressions found at least one blocking finding for.
@@ -1477,18 +1480,27 @@ stages:
 
       A blocking finding's "path" may name a file other than its item's
       "path" (a stale docstring in a caller, say). List each such file under
-      the item's "data.extra_paths" so its retry may edit it, and skip it
-      when it is one of the item's own test files. Never leave such a finding
-      for the orchestrator to fix by hand: an edit no fixer reported is
-      exactly what check-unlisted refuses to commit. A file may be owned by
-      ONE item only, because items fan out to concurrent fixers. When a
-      finding's file is already another kept item's "path" or extra path,
-      fold this item into that one: move its kept entries and blocking
-      findings there, and add this item's own "path" and extra paths to
-      that item's "extra_paths", so one fixer owns every file the moved
-      findings name. check-fix-index fails on any file owned twice and on
-      an extra path that is not a plain repo-relative path or that is
-      protected (.git, .github/, .claude/, .envrc). Such a finding stays
+      the item's "data.extra_paths" so its retry may edit it. Never leave
+      such a finding for the orchestrator to fix by hand: an edit no fixer
+      reported is exactly what check-unlisted refuses to commit. A file may
+      be owned by ONE item only, because items fan out to concurrent fixers.
+      The test files an item's first pass added are also its files: read
+      {workspace}/outputs/fix-results.json and, for each kept entry's id,
+      take the file part (before "::") of each test id in its
+      "tests_by_result" list and add it to that item's "data.extra_paths"
+      (skip one equal to the item's own "path"). check-fix-index then sees
+      them, so a finding naming another item's test file folds by the rule
+      below. When a finding's file is already another kept item's "path" or
+      extra path, fold this item into that one: move its kept entries and
+      blocking findings there, and add this item's own "path" (only when it
+      is non-null; a PR-level item has none) and extra paths to that item's
+      "extra_paths", so one fixer owns every file the moved findings name.
+      When two kept items share a first-pass test file, fold one into the
+      other by the same rule. check-fix-index fails on any file owned twice
+      (compared as the symlink-resolved, case-folded file), on an extra path
+      that is not a plain repo-relative path or that is protected (.git,
+      .github/, .claude/, .envrc), and on any path whose symlinks resolve
+      outside the checkout or into a protected path. Such a finding stays
       blocking: report it rather than routing it to a fixer.
 
       Write {workspace}/outputs/refix-index.json in fix-index.json's shape,
@@ -1501,7 +1513,7 @@ stages:
               "index": "0",
               "data": {
                 "path": "<the fix-index item's path, verbatim>",
-                "extra_paths": [ <other files its blocking findings name; omit if none> ],
+                "extra_paths": [ <other files its blocking findings name, plus its first-pass test files; omit if none> ],
                 "threads": [ <kept fix-index entries, verbatim> ],
                 "blocking_findings": [
                   {"id": "...", "concern_id": "...", "path": "...", "line": 42,

@@ -13,8 +13,10 @@ subcommand; this one holds the shared readers, fingerprints and the fix-index ga
 * :func:`check_fix_index` -- every fixer writes ``fixes/<file_id>.json`` and
   aggregation matches it back by ``id``, so an id or file_id that is missing,
   repeated, or (for file_id) not filename-safe loses or misplaces a result.
-  It also refuses a file owned by two items (``path`` or ``extra_paths``)
-  and an extra path that is not shell-safe or is protected; a non-list
+  It also refuses a file owned by two items (``path`` or ``extra_paths``,
+  compared as the resolved, case-folded file), an extra path that is not
+  shell-safe or is protected, and any path (primary or extra) whose symlinks
+  resolve outside the checkout or into a protected path; a non-list
   ``extra_paths`` raises ``ValueError``, and ``null`` means none.
 * :func:`check_thread_ids` -- the id-coherence gate: triage has been observed
   shifting thread ids by one position and fabricating one, and a shifted id
@@ -31,6 +33,7 @@ rejected id, file_id or thread_id is untrusted text by definition.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -203,7 +206,7 @@ def _index_entries(index_path: str | Path) -> list[tuple[str, dict[str, Any]]]:
     return entries
 
 
-def check_fix_index(index_path: str | Path) -> FixIndexResult:
+def check_fix_index(index_path: str | Path, repo_root: str | Path | None = None) -> FixIndexResult:
     """Validate a fix-index.json: finding identities and item file ownership.
 
     ``id`` must be a non-empty string, unique across the whole index: it is
@@ -213,9 +216,12 @@ def check_fix_index(index_path: str | Path) -> FixIndexResult:
     missing values are reported as missing, never as duplicates of one another.
 
     Each item owns its ``path`` plus any ``extra_paths``. No file may be owned
-    by two items, and every extra path must be shell-safe and not protected
-    (see :func:`_unsafe_extra_path_failures`). A ``null`` ``extra_paths``
-    means none.
+    by two items (compared as the symlink-resolved, case-folded file), every
+    extra path must be shell-safe and not protected, and no path, primary or
+    extra, may resolve through a symlink outside the checkout or into a
+    protected path (see :func:`_unsafe_extra_path_failures`). A ``null``
+    ``extra_paths`` means none. ``repo_root`` defaults to this checkout's
+    root (``core.paths.repo_root``), never the process cwd.
 
     Raises:
         ValueError: if the file is unreadable or not the expected shape,
@@ -223,7 +229,7 @@ def check_fix_index(index_path: str | Path) -> FixIndexResult:
             strings.
     """
     entries = _index_entries(index_path)
-    failures: list[str] = _ownership_failures(index_path)
+    failures: list[str] = _ownership_failures(index_path, repo_root)
     seen_ids: dict[str, str] = {}
     seen_files: dict[str, str] = {}
     for where, entry in entries:
@@ -263,7 +269,37 @@ def _extra_paths(data: dict[str, Any]) -> object:
     return [] if extra is None else extra
 
 
-def _extra_path_failure(extra: str) -> str | None:
+def _resolve_in_repo(path: str, root: str | Path | None) -> tuple[str, str | None]:
+    """``path`` resolved through symlinks, as ``(real_root, repo_relative)``.
+
+    ``repo_relative`` is None when the resolved target lies outside the
+    checkout. ``root`` defaults to this checkout's root, independent of cwd.
+    """
+    from core.paths import repo_root
+
+    real_root = os.path.realpath(root if root is not None else repo_root())
+    target = os.path.realpath(os.path.join(real_root, path))
+    if os.path.commonpath([real_root, target]) != real_root:
+        return real_root, None
+    return real_root, Path(os.path.relpath(target, real_root)).as_posix()
+
+
+def _canonical_identity(path: str, root: str | Path | None) -> str:
+    """A key that two spellings of one file share.
+
+    Symlinks are resolved and case is folded, since a case-insensitive disk
+    opens ``src/A.py`` and ``src/a.py`` as one file. Case is folded
+    unconditionally, so on a case-sensitive disk two case-only spellings are
+    refused as one file (deliberately conservative). A path that resolves
+    outside the checkout keeps its absolute resolved form.
+    """
+    real_root, rel = _resolve_in_repo(path, root)
+    if rel is None:
+        return os.path.realpath(os.path.join(real_root, path)).casefold()
+    return rel.casefold()
+
+
+def _extra_path_failure(extra: str, root: str | Path | None = None) -> str | None:
     """Why one extra path may not be handed to a fixer, or None if it may."""
     from core.overview_paths import classify_repo_path
 
@@ -271,35 +307,58 @@ def _extra_path_failure(extra: str) -> str | None:
         return "is not a safe repo path"
     if classify_repo_path(extra)[1] is not None:
         return "is a protected path"
+    return _resolved_path_failure(extra, root)
+
+
+def _resolved_path_failure(path: str, root: str | Path | None = None) -> str | None:
+    """Why ``path``, once symlinks are followed, may not be edited, or None."""
+    from core.overview_paths import classify_repo_path
+
+    _, rel = _resolve_in_repo(path, root)
+    if rel is None:
+        return "resolves outside the checkout"
+    if classify_repo_path(rel)[1] is not None or classify_repo_path(rel.casefold())[1] is not None:
+        return "resolves to a protected path"
     return None
 
 
-def _unsafe_extra_path_failures(data: dict[str, Any], where: str) -> list[str]:
-    """Positions of ``extra_paths`` entries a fixer must not be pointed at.
+def _unsafe_extra_path_failures(
+    data: dict[str, Any], where: str, root: str | Path | None = None
+) -> list[str]:
+    """Positions of paths a fixer must not be pointed at.
 
-    Refused at dispatch, by the same rules check-paths applies at commit
-    time: a path that is not shell-safe, and a protected one (see
-    ``core.overview_paths.classify_repo_path``). Accepting either would tell a
-    fixer to edit a file the run can never commit, so it would fail late.
+    Refused at dispatch, stricter than check-paths (which is lexical): an
+    extra path that is not shell-safe or is protected (see
+    ``core.overview_paths.classify_repo_path``), and any path, the primary
+    ``path`` included, that only reaches a protected or out-of-checkout file
+    through a symlink. Accepting any would tell a fixer to edit a file the
+    run can never commit, so it would fail late.
     """
+    failures = []
+    primary = data.get("path")
+    reason = _resolved_path_failure(primary, root) if isinstance(primary, str) else None
+    if reason:
+        failures.append(f"{where}.path: {reason}")
     extras = _extra_paths(data)
     if not isinstance(extras, list):
-        return []  # item_owned_paths raises on the malformed shape
-    failures = []
+        return failures  # item_owned_paths raises on the malformed shape
     for j, extra in enumerate(extras):
-        reason = _extra_path_failure(extra) if isinstance(extra, str) else None
+        reason = _extra_path_failure(extra, root) if isinstance(extra, str) else None
         if reason:
             failures.append(f"{where}.extra_paths[{j}]: {reason}")
     return failures
 
 
-def _ownership_failures(index_path: str | Path) -> list[str]:
+def _ownership_failures(index_path: str | Path, root: str | Path | None = None) -> list[str]:
     """Every file must be owned by at most one item.
 
     Items are fanned out to concurrent fixers. Two fixers editing one file is
     a lost-update race: the second writes over the first's edit with a read
     that predates it. Grouping by file in fix-dispatch prevents that, and
-    ``extra_paths`` must not reopen it. Diagnostics name positions only.
+    ``extra_paths`` must not reopen it. Ownership is keyed on canonical file
+    identity (symlinks resolved, case folded), so ``bin/mail`` and
+    ``bin/calendar`` (both links to ``bin/_router.py``) are one file.
+    Diagnostics name positions only.
     """
     items = _list_at(load_params(index_path, key=None), "items", index_path)
     owner: dict[str, str] = {}
@@ -309,8 +368,9 @@ def _ownership_failures(index_path: str | Path) -> list[str]:
         data = item.get("data") if isinstance(item, dict) else None
         if not isinstance(data, dict):
             continue  # _index_entries reports the malformed item
-        failures.extend(_unsafe_extra_path_failures(data, where))
-        for path in dict.fromkeys(item_owned_paths(data, where)):
+        failures.extend(_unsafe_extra_path_failures(data, where, root))
+        owned = item_owned_paths(data, where)
+        for path in dict.fromkeys(_canonical_identity(p, root) for p in owned):
             if path in owner:
                 failures.append(f"{where}: owns a file {owner[path]} already owns")
             else:
