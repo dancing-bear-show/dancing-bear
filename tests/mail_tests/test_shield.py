@@ -238,8 +238,8 @@ class TestMaskValue(unittest.TestCase):
 
     # --- Non-sensitive keys ---
     def test_non_sensitive_key_returns_value_unchanged(self):
-        result = self._mask("display_name", "Brian")
-        self.assertEqual(result, "Brian")
+        result = self._mask("display_name", "Sam")
+        self.assertEqual(result, "Sam")
 
     def test_email_key_not_masked(self):
         result = self._mask("email", "user@example.com")

@@ -288,6 +288,23 @@ def _apply_outlook_events(
     calendar_name: str | None,
     service: Any,
 ) -> tuple[int, list[str]]:
+    rc, logs, _created = _apply_outlook_events_counted(
+        events, calendar_name=calendar_name, service=service
+    )
+    return rc, logs
+
+
+def _apply_outlook_events_counted(
+    events: list[dict[str, Any]],
+    *,
+    calendar_name: str | None,
+    service: Any,
+) -> tuple[int, list[str], int]:
+    """Create events; return (rc, logs, created).
+
+    rc is 0 for both a creation and a skipped event (no subject, insufficient
+    fields), so callers needing a count must use `created`.
+    """
     logs: list[str] = []
     cal_id = _ensure_calendar_id(service, calendar_name)
     created = 0
@@ -317,6 +334,6 @@ def _apply_outlook_events(
             logs.append(f"Created: {subject} (id={eid})" if eid else f"Created: {subject}")
         except Exception as exc:
             logs.append(f"Failed to create event '{subject}': {exc}")
-            return 2, logs
+            return 2, logs, created
     logs.append(f"Applied {created} events.")
-    return 0, logs
+    return 0, logs, created

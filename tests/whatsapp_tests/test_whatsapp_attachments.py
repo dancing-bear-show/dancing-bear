@@ -18,7 +18,7 @@ from typing import Any
 from unittest.mock import patch
 
 from core.cli_errors import ExitCode, NotFoundError, UsageError
-from core.fileutil import file_sha256
+from core.fileutil import NoClobberRaceLost, file_sha256
 from tests.fixtures import TempDirMixin, capture_stderr, capture_stdout
 from tests.whatsapp_tests.fixtures import (
     SAMPLE_ALICE_NAME,
@@ -654,6 +654,35 @@ class TestExtractAttachments(AttachmentsCase):
         self.assertEqual(statuses, {PRESENT_ID: "failed", DOC_ID: "copied"})
         self.assertEqual(Path(plan[1].dest).read_bytes(), DOC)
 
+    def test_no_clobber_race_lost_marks_failed_keeps_rival_and_continues(self):
+        plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"), _row(DOC_ID, "Media/b/doc.pdf"))
+        real = attachments.publish_once
+
+        def racing(name, source, **kwargs):
+            if name.endswith("photo.jpg"):
+                Path(plan[0].dest).write_bytes(b"rival")
+                raise NoClobberRaceLost(name)
+            real(name, source, **kwargs)
+
+        with patch.object(attachments, "publish_once", side_effect=racing):
+            done = extract_attachments(plan, self.extract, self.message)
+        statuses = {d.message_id: d.status for d in done}
+        self.assertEqual(statuses, {PRESENT_ID: "failed", DOC_ID: "copied"})
+        self.assertEqual(Path(plan[0].dest).read_bytes(), b"rival")
+
+    def test_destination_mkdir_permission_error_is_failed_not_refused(self):
+        plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"))
+        self.extract.rmdir()
+        with patch("whatsapp.attachments.os.mkdir", side_effect=PermissionError(13, "denied")):
+            done = extract_attachments(plan, self.extract, self.message)
+        self.assertEqual([d.status for d in done], ["failed"])
+
+    def test_missing_destination_is_created_when_openable(self):
+        plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"))
+        self.extract.rmdir()
+        done = extract_attachments(plan, self.extract, self.message)
+        self.assertEqual([d.status for d in done], ["copied"])
+
     def test_copy_goes_through_publish_once_create_only(self):
         plan = self.planned(_row(PRESENT_ID, "Media/a/photo.jpg"))
         with patch.object(attachments, "publish_once", wraps=attachments.publish_once) as spy:
@@ -707,6 +736,21 @@ class TestExtractionRaces(AttachmentsCase):
         deep = self.extract / "one" / "two"
         plan = plan_extraction([_row(PRESENT_ID, "Media/a/photo.jpg")], self.message, deep)
         done = extract_attachments(plan, deep, self.message)
+        self.assertEqual([d.status for d in done], ["copied"])
+        self.assertEqual(Path(done[0].dest).read_bytes(), PHOTO)
+
+    def test_destination_dir_created_concurrently_is_reused_not_failed(self):
+        """Fails if mkdir losing a creation race (EEXIST) marks the batch failed."""
+        deep = self.extract / "raced"
+        plan = plan_extraction([_row(PRESENT_ID, "Media/a/photo.jpg")], self.message, deep)
+        real_mkdir = os.mkdir
+
+        def rival_wins(path, mode=0o777, *, dir_fd=None):
+            real_mkdir(path, mode, dir_fd=dir_fd)  # the rival creates it first
+            real_mkdir(path, mode, dir_fd=dir_fd)  # ours then raises EEXIST
+
+        with patch("whatsapp.attachments.os.mkdir", side_effect=rival_wins):
+            done = extract_attachments(plan, deep, self.message)
         self.assertEqual([d.status for d in done], ["copied"])
         self.assertEqual(Path(done[0].dest).read_bytes(), PHOTO)
 

@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from core.cli_errors import UsageError
-from core.fileutil import publish_once, safe_basename
+from core.fileutil import NoClobberRaceLost, publish_once, safe_basename
 from whatsapp.common import SENDER_ME, SENDER_THEM, utc_iso
 from whatsapp.search import default_media_root, open_readonly, resolve_db_path
 from whatsapp.threads import ChatRef, resolve_chat
@@ -238,15 +238,22 @@ def _open_dir_nofollow(path: Path, *, create: bool = False) -> int:
     parent's descriptor with ``O_NOFOLLOW``, so a component swapped for a symlink
     after validation raises OSError(ELOOP) instead of redirecting the walk. With
     ``create``, a missing component is made with ``mkdir`` relative to that same
-    descriptor, so nothing is ever created through a symlink.
+    descriptor, and only after opening it failed with ENOENT, so nothing is ever
+    created through a symlink and an existing component costs no mkdir.
     """
     fd = os.open(path.anchor or os.sep, os.O_RDONLY | os.O_DIRECTORY)
     try:
         for part in path.parts[1:]:
-            if create:
+            try:
+                child = os.open(part, _DIR_FLAGS, dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                # A concurrent creator may win between the open and the mkdir;
+                # its directory is reopened (still O_NOFOLLOW) like any other.
                 with contextlib.suppress(FileExistsError):
                     os.mkdir(part, dir_fd=fd)
-            child = os.open(part, _DIR_FLAGS, dir_fd=fd)
+                child = os.open(part, _DIR_FLAGS, dir_fd=fd)
             os.close(fd)
             fd = child
     except BaseException:
@@ -296,7 +303,7 @@ def _copy_one(
             publish_once(dest.name, source, dir_fd=dest_fd)
     except FileExistsError:
         return ExtractRow(entry.message_id, entry.source, entry.dest, "exists")
-    except OSError:
+    except (OSError, NoClobberRaceLost):  # race lost: the rival's file is left untouched
         return ExtractRow(entry.message_id, entry.source, entry.dest, "failed")
     return ExtractRow(entry.message_id, entry.source, entry.dest, "copied")
 
@@ -326,8 +333,10 @@ def extract_attachments(
     try:
         try:
             dest_fd = _open_dir_nofollow(dest_dir, create=True)
-        except OSError:
-            return _fail_planned(plan, "refused-escape")
+        except OSError as exc:
+            return _fail_planned(
+                plan, "refused-escape" if exc.errno in _REFUSED_ERRNOS else "failed"
+            )
         try:
             return [
                 _copy_one(entry, root, root_fd, dest_dir, dest_fd)

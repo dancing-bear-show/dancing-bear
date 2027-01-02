@@ -41,6 +41,16 @@ accepts only `reader` or `commenter`. `--email` accepts `writer` when asked and
 sends Drive's notification email unless `--no-notify` is given (also on
 `upload --share EMAIL`).
 
+## Publishing from generators
+
+`slides generate`, `sheets generate` and `diagrams render` accept
+`--publish google [--folder-id ID | --update FILE_ID] [--publish-dry-run] [--profile NAME]`,
+implemented in `drive/publish.py`. Slides and sheets are converted to Google formats; diagrams are not.
+- The local file is always written first. If the upload fails it stays in place and the command exits non-zero: 5 for transport/API errors, otherwise the error's own code (e.g. 2 for a rejected `--update`).
+- `--publish-dry-run` prints a `would-upload` line and makes no API calls.
+- `--folder-id`, `--update`, `--profile` and `--publish-dry-run` without `--publish` exit 2, as do `--update` with `--folder-id` and an empty ID.
+- `--update` replaces the file in place and refuses a MIME-type mismatch with the existing file.
+
 ## Batch uploads
 
 If a file in a multi-file `upload` fails, the batch stops. Rows for files already

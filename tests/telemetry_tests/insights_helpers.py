@@ -6,7 +6,7 @@ import itertools
 from datetime import timedelta
 
 from telemetry.models import SessionEvent
-from telemetry.providers.transcript import BilledSession
+from telemetry.providers.transcript_billing import BilledSession
 from tests.telemetry_tests.test_transcript_billed_sessions import NOW
 
 __all__ = [

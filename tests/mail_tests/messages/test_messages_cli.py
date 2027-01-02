@@ -109,7 +109,7 @@ class MessagesCLITests(unittest.TestCase):
                     points="Please confirm receipt.",
                     points_file=None,
                     tone="friendly",
-                    signoff="Thanks, Brian",
+                    signoff="Thanks, Sam",
                     include_summary=False,
                     include_quote=False,
                     cc=[],

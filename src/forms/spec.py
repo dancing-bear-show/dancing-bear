@@ -15,15 +15,13 @@ from typing import Any, cast
 
 from .report import ACCEPTABLE_WARNINGS
 from .spec_builders import (
-    _INJECT_KEYS,
-    _INJECT_REQUIRED,
     _build_field,
-    _build_inject,
     _build_rule,
     _build_table,
     _enum,
     _ignore,
 )
+from .spec_inject_builders import _INJECT_KEYS, _INJECT_REQUIRED, _build_inject
 from .spec_model import (
     FORM_ID_RE,
     FieldSpec,

@@ -60,6 +60,16 @@ class TestFindOccurrencesToDeleteBySubject(unittest.TestCase):
         self.assertIn("del-id", result)
         self.assertNotIn("keep-id", result)
 
+    def test_skips_planned_subjects_and_events_without_id(self):
+        have_map = {
+            "planned|t1|t2": {"id": "keep-id", "subject": "  Planned  "},
+            "noid|t3|t4": {"subject": "Unplanned"},
+            "blank|t5|t6": {"id": "blank-id", "subject": None},
+            "other|t7|t8": {"id": "del-id", "subject": "Other"},
+        }
+        result = _find_occurrences_to_delete_by_subject(have_map, {"planned"})
+        self.assertEqual(result, ["blank-id", "del-id"])
+
 
 class TestBuildSeriesMaps(unittest.TestCase):
     def test_builds_maps(self):
@@ -79,6 +89,17 @@ class TestBuildSeriesMaps(unittest.TestCase):
         self.assertIn("master1", series_keys)
         self.assertEqual(len(series_keys["master1"]), 2)
         self.assertEqual(series_subject["master1"], "Recurring")
+
+    def test_skips_occurrences_without_series_master_and_blank_subjects(self):
+        have_map = {
+            "single|t1|t2": {"id": "s1", "subject": "Single"},
+            "a|t3|t4": {"id": "o1", "subject": "  ", "seriesMasterId": "m1"},
+            "b|t5|t6": {"id": "o2", "subject": " First ", "seriesMasterId": "m1"},
+            "c|t7|t8": {"id": "o3", "subject": "Second", "seriesMasterId": "m1"},
+        }
+        series_keys, series_subject = _build_series_maps(have_map)
+        self.assertEqual(series_keys, {"m1": ["a|t3|t4", "b|t5|t6", "c|t7|t8"]})
+        self.assertEqual(series_subject, {"m1": "First"})
 
 
 class TestShouldDeleteSeries(unittest.TestCase):
@@ -106,6 +127,42 @@ class TestShouldDeleteSeries(unittest.TestCase):
         result = _should_delete_series("master1", ["unplanned|t3|t4"], series_subject, ctx)
         self.assertTrue(result)
 
+    def test_keeps_series_with_a_planned_time_key_in_subject_time_mode(self):
+        ctx = SyncMatchContext(
+            plan_st_keys={"unplanned|t3|t4"},
+            planned_subjects_set={"planned"},
+            have_keys=set(),
+            have_map={},
+            match_mode="subject-time",
+        )
+        series_subject = {"master1": "Unplanned"}
+        result = _should_delete_series(
+            "master1", ["unplanned|t1|t2", "unplanned|t3|t4"], series_subject, ctx
+        )
+        self.assertFalse(result)
+
+    def test_deletes_unplanned_series_in_subject_mode_even_with_matching_time_key(self):
+        ctx = SyncMatchContext(
+            plan_st_keys={"unplanned|t1|t2"},
+            planned_subjects_set={"planned"},
+            have_keys=set(),
+            have_map={},
+            match_mode="subject",
+        )
+        series_subject = {"master1": "Unplanned"}
+        result = _should_delete_series("master1", ["unplanned|t1|t2"], series_subject, ctx)
+        self.assertTrue(result)
+
+    def test_series_without_known_subject_is_not_treated_as_planned(self):
+        ctx = SyncMatchContext(
+            plan_st_keys=set(),
+            planned_subjects_set={"planned"},
+            have_keys=set(),
+            have_map={},
+            match_mode="subject",
+        )
+        self.assertTrue(_should_delete_series("missing", ["x|t1|t2"], {}, ctx))
+
 
 class TestFindSeriesToDelete(unittest.TestCase):
     def test_finds_unplanned_series(self):
@@ -124,6 +181,21 @@ class TestFindSeriesToDelete(unittest.TestCase):
         )
         result = _find_series_to_delete(ctx)
         self.assertIn("master-unplanned", result)
+
+    def test_keeps_planned_series_and_ignores_non_series_events(self):
+        have_map = {
+            "planned|t1|t2": {"subject": "Planned", "seriesMasterId": "master-planned"},
+            "unplanned|t3|t4": {"subject": "Unplanned", "seriesMasterId": "master-unplanned"},
+            "single|t5|t6": {"subject": "Single"},
+        }
+        ctx = SyncMatchContext(
+            plan_st_keys=set(),
+            planned_subjects_set={"planned"},
+            have_keys=set(have_map),
+            have_map=have_map,
+            match_mode="subject",
+        )
+        self.assertEqual(_find_series_to_delete(ctx), ["master-unplanned"])
 
 
 class TestDetermineDeletes(unittest.TestCase):

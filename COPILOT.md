@@ -33,6 +33,11 @@ Prefer agentic schemas over `--help`:
 
 All 25 apps support `--agentic`. `./bin/llm inventory --stdout` prints the exact invocation for each — `./bin/<app>` is wrong for three of them.
 
+## Code Review
+Review rules for Copilot live in `.github/copilot-instructions.md` (repo-wide) and
+`.github/instructions/*.instructions.md` (per path). They are condensed from the
+`concerns/` guides, which win on disagreement. This file is for orientation, not review.
+
 ## Token Budgets
 Honor token budgets from `.llm/AGENTIC_BUDGETS.yaml`.
 

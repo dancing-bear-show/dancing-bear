@@ -16,9 +16,10 @@ import re as _re
 import unittest
 from pathlib import Path
 
+from core.paths import repo_root
 from workflow.concern_select import all_concern_guides
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+_REPO_ROOT = repo_root()
 
 # ---------------------------------------------------------------------------
 # Guard: consumers reference select-concerns, not hand-written tables
@@ -106,8 +107,7 @@ class TestConsumersReferenceSelector(unittest.TestCase):
     """Ensure each consumer calls select-concerns rather than inlining rules."""
 
     def _read(self, rel_path: str) -> str:
-        root = Path(__file__).parent.parent.parent
-        return (root / rel_path).read_text(encoding="utf-8")
+        return (_REPO_ROOT / rel_path).read_text(encoding="utf-8")
 
     # --- each consumer references select-concerns or selection.yaml ---
 

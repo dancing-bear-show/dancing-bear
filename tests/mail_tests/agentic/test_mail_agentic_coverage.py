@@ -229,6 +229,39 @@ class TestMailBuildDomainMap(unittest.TestCase):
         self.assertIn("Binaries", result)
         self.assertIn("mail-assistant", result)
 
+    def test_omits_optional_sections_when_cwd_has_no_matching_files(self):
+        """Empty cwd drops Key Modules/CLI Modules/Binaries; populated cwd keeps them."""
+        import mail.agentic as mod
+
+        with tempfile.TemporaryDirectory() as empty, tempfile.TemporaryDirectory() as full:
+            (Path(full) / "agentic.py").touch()
+            (Path(full) / "cli").mkdir()
+            (Path(full) / "cli" / "x.py").write_text("x = 1\n", encoding="utf-8")
+            (Path(full) / "bin").mkdir()
+            (Path(full) / "bin" / "tool").touch()
+            with patch("mail.agentic.os.getcwd", return_value=empty):
+                bare = mod.build_domain_map()
+            with patch("mail.agentic.os.getcwd", return_value=full):
+                populated = mod.build_domain_map()
+        for title in ("Key Modules", "CLI Modules", "Binaries"):
+            self.assertIn(title, populated)
+            self.assertNotIn(title, bare)
+
+    def test_binaries_section_omitted_when_bin_has_only_subdirectories(self):
+        """bin/ containing only directories yields no Binaries section."""
+        import mail.agentic as mod
+
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "bin" / "nested").mkdir(parents=True)
+            with patch("mail.agentic.os.getcwd", return_value=td):
+                without_files = mod.build_domain_map()
+            (Path(td) / "bin" / "tool").touch()
+            with patch("mail.agentic.os.getcwd", return_value=td):
+                with_file = mod.build_domain_map()
+        self.assertNotIn("Binaries", without_files)
+        self.assertIn("- bin/tool", with_file)
+        self.assertNotIn("- bin/nested", with_file)
+
 
 class TestMailBuildFlows(unittest.TestCase):
     """mod.build_flows() phone-conditional behavior."""
@@ -253,6 +286,37 @@ class TestMailBuildFlows(unittest.TestCase):
             result = mod.build_flows()
         ids = [f["id"] for f in result]
         self.assertTrue(any("ios" in fid for fid in ids))
+
+    def test_flows_with_missing_cli_paths_are_dropped(self):
+        """Flows whose required CLI paths are absent are filtered out of build_flows."""
+        import mail.agentic as mod
+
+        with patch.object(mod, "_bin_exists", return_value=False):
+            with patch.object(mod, "_cli_path_exists", return_value=True):
+                available = mod.build_flows()
+            with patch.object(mod, "_cli_path_exists", return_value=False):
+                unavailable = mod.build_flows()
+        self.assertIn("unified.derive", [f["id"] for f in available])
+        self.assertNotIn("unified.derive", [f["id"] for f in unavailable])
+
+    def test_flow_kept_only_when_all_required_paths_exist(self):
+        """A flow needing several CLI paths is dropped if any one is missing."""
+        import mail.agentic as mod
+
+        def only_filters_plan(path):
+            return path == ["filters", "plan"]
+
+        def plan_and_sync(path):
+            return path in (["filters", "plan"], ["filters", "sync"], ["filters", "export"])
+
+        flow_id = "gmail.filters.plan-apply-verify"
+        with patch.object(mod, "_bin_exists", return_value=False):
+            with patch.object(mod, "_cli_path_exists", side_effect=only_filters_plan):
+                partial = [f["id"] for f in mod.build_flows()]
+            with patch.object(mod, "_cli_path_exists", side_effect=plan_and_sync):
+                complete = [f["id"] for f in mod.build_flows()]
+        self.assertNotIn(flow_id, partial)
+        self.assertIn(flow_id, complete)
 
 
 if __name__ == "__main__":

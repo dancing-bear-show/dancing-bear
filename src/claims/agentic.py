@@ -81,7 +81,7 @@ def build_domain_map() -> str:
         "Top-Level\n"
         "- bin/claims — CLI wrapper (routed through _router.py)\n"
         "- claims/cli.py — CLIApp commands (statements import, reconcile, caps, build-round, round from-legacy/sweep)\n"
-        "- claims/config.py — claims.yaml loading + strict validation\n"
+        "- claims/config.py — claims.yaml loading + strict validation (config_types/checks/form/sweep)\n"
         "- claims/statements.py — statement text parser, integrity gate, identity dedupe\n"
         "- claims/store.py — statement PDF import (content-hash dedupe)\n"
         "- claims/receipts.py — round.yaml / rows.csv / legacy xlsx loading, grouping\n"

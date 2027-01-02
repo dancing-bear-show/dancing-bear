@@ -357,6 +357,44 @@ class TestPublishOnceWithoutHardLinks(unittest.TestCase):
             publish_once(self.dir / "f", "mine")
         self.assertEqual(self.names(), ["f"])
 
+    def test_fifo_swapped_in_after_the_rename_is_reported_not_hung(self) -> None:
+        real_replace = os.replace
+
+        def fifo_after(
+            src: str, dst: str, *, src_dir_fd: int | None, dst_dir_fd: int | None
+        ) -> None:
+            real_replace(src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+            os.unlink(dst)
+            os.mkfifo(dst)
+
+        real_open, real_close = os.open, os.close
+        opened: list[tuple[int, int]] = []
+        closed: list[int] = []
+
+        def spy_open(path: str, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
+            fd = real_open(path, flags, mode, dir_fd=dir_fd)
+            if flags & os.O_NONBLOCK:
+                # fd numbers are reused: only closes after this open count.
+                opened.append((fd, len(closed)))
+            return fd
+
+        def spy_close(fd: int) -> None:
+            closed.append(fd)
+            real_close(fd)
+
+        with (
+            self._no_links(),
+            unittest.mock.patch("core.fileutil.os.replace", fifo_after),
+            unittest.mock.patch("core.fileutil.os.open", spy_open),
+            unittest.mock.patch("core.fileutil.os.close", spy_close),
+            self.assertRaises(NoClobberRaceLost),
+        ):
+            publish_once(self.dir / "f", "mine")
+        self.assertEqual(self.names(), ["f"])
+        self.assertEqual(len(opened), 1)
+        fifo_fd, closes_before = opened[0]
+        self.assertIn(fifo_fd, closed[closes_before:])
+
 
 class TestSafeBasename(unittest.TestCase):
     def test_strips_unix_path_separators(self) -> None:

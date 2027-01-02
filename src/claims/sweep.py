@@ -31,7 +31,7 @@ from typing import Any
 from core.cli_errors import CLIError, ConfigError
 from core.fileutil import atomic_write_text, file_sha256
 
-from .config import UNKNOWN_PROVIDER, ClaimsConfig, Round
+from .config_types import UNKNOWN_PROVIDER, ClaimsConfig, Round
 from .round import ROUND_FILE, read_round_text
 from .sweep_sources import Candidate
 

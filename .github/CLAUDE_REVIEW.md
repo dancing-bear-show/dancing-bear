@@ -219,6 +219,18 @@ Solid implementation of the new `filters sweep-range` command. One security conc
 | `config/*.yaml` | Schema validity, no secrets |
 | `.github/**` | Workflow security, permissions |
 
+## Concern Guides
+
+Domain checklists live in `concerns/`. Which guides apply to a diff is decided
+only by `concerns/selection.yaml`; get the list with
+`./bin/workflow select-concerns --paths-file FILE`, and don't hand-pick guides
+from this document. Copilot reviews use condensed copies in
+`.github/instructions/*.instructions.md`. A drift test
+(`tests/workflow_tests/test_copilot_instructions_scope.py`) checks their
+`applyTo` scope and guide citations against `concerns/selection.yaml`, but not
+their prose, so the condensed text can still drift. The guides win on any
+disagreement.
+
 ## Skip These Paths
 
-Don't review files in: `.venv/`, `.cache/`, `.git/`, `out/`, `_out/`, `backups/`, `*.egg-info/`
+Don't review files in: `.venv/`, `.cache/`, `.git/`, `src/maker/`, `_disasm/`, `out/`, `_out/`, `backups/`, `*.egg-info/`

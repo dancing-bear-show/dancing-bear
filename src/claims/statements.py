@@ -17,7 +17,7 @@ from pathlib import Path
 
 from core.cli_errors import CLIError, ConfigError, ExitCode
 
-from .config import OTHER_GROUP, ClaimsConfig, Group
+from .config_types import OTHER_GROUP, ClaimsConfig, Group
 
 MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
 RE_CLAIM_FOR = re.compile(r"^\s*Claim for (.+?)\s*$")

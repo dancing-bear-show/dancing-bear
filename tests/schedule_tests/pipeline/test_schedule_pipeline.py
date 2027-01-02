@@ -591,3 +591,75 @@ class ApplyProducerTests(TestCase):
         with redirect_stderr(buf):
             ApplyProducer().produce(env)
         self.assertIn("Apply failed", buf.getvalue())
+
+
+def _verify_payload(match: str):
+    from schedule.pipeline import VerifyRequest
+
+    return VerifyRequest(
+        plan_path=Path("plan.yaml"),
+        calendar="Test",
+        from_date="2025-01-15",
+        to_date="2025-01-17",
+        match=match,
+        auth=OutlookServiceConfig(),
+    )
+
+
+class BuildVerifyLinesSubjectTimeEdgeTests(TestCase):
+    """Extras and list-cap branches of _build_verify_lines_subject_time."""
+
+    def test_extras_listed_when_found_not_in_plan(self):
+        payload = _verify_payload("subject-time")
+        plan_keys = {"a|2025-01-15T10:00|2025-01-15T11:00"}
+        have_keys = {"a|2025-01-15T10:00|2025-01-15T11:00", "z|2025-01-16T10:00|2025-01-16T11:00"}
+        lines = _build_verify_lines_subject_time(payload, plan_keys, have_keys)
+        self.assertIn("Extras not in plan (sample 1/1):", lines)
+        self.assertIn("  - z|2025-01-16T10:00|2025-01-16T11:00", lines)
+        self.assertIn("Missing: none", lines)
+        self.assertNotIn("Extras not in plan: none", lines)
+
+    def test_missing_list_capped_at_twenty(self):
+        payload = _verify_payload("subject-time")
+        plan_keys = {f"s{i:02d}|k" for i in range(25)}
+        lines = _build_verify_lines_subject_time(payload, plan_keys, set())
+        bullets = [ln for ln in lines if ln.startswith("  - ")]
+        self.assertEqual(len(bullets), 20)
+        self.assertEqual(bullets[-1], "  - s19|k")
+        self.assertIn("Planned occurrences: 25; Found occurrences: 0", lines)
+
+
+class BuildVerifyLinesSubjectEdgeTests(TestCase):
+    """Extras, case-folding and blank-subject branches of _build_verify_lines_subject."""
+
+    def test_extras_listed_when_found_subject_not_planned(self):
+        lines = _build_verify_lines_subject(
+            _verify_payload("subject"),
+            [{"subject": "Meeting"}],
+            [{"subject": "Meeting"}, {"subject": "Surprise"}],
+        )
+        self.assertIn("Extras not in plan (sample 1/1):", lines)
+        self.assertIn("  - Surprise", lines)
+        self.assertNotIn("Extras not in plan: none", lines)
+
+    def test_subject_match_is_case_insensitive_and_trimmed(self):
+        lines = _build_verify_lines_subject(
+            _verify_payload("subject"),
+            [{"subject": "  Meeting "}],
+            [{"subject": "MEETING"}],
+        )
+        self.assertIn("Missing: none", lines)
+        self.assertIn("Extras not in plan: none", lines)
+
+    def test_blank_planned_subjects_ignored(self):
+        lines = _build_verify_lines_subject(
+            _verify_payload("subject"), [{"subject": "  "}, {"subject": None}, {}], []
+        )
+        self.assertIn("Planned subjects: 0; Found subjects: 0", lines)
+        self.assertIn("Missing: none", lines)
+
+    def test_extras_sample_capped_at_ten(self):
+        occ = [{"subject": f"x{i:02d}"} for i in range(12)]
+        lines = _build_verify_lines_subject(_verify_payload("subject"), [], occ)
+        self.assertIn("Extras not in plan (sample 10/12):", lines)
+        self.assertEqual(len([ln for ln in lines if ln.startswith("  - ")]), 10)

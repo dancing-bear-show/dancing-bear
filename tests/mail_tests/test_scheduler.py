@@ -198,6 +198,68 @@ class PopDueRestBranchTests(_ScheduleQueuePathTestBase):
         self.assertEqual(len(remaining), 2)
 
 
+class QueuePathEnvOverrideTests(TempDirMixin, unittest.TestCase):
+    """MAIL_ASSISTANT_SCHEDULE_PATH wins over XDG and is returned as-is."""
+
+    def test_env_override_beats_xdg_and_skips_mkdir(self):
+        override = os.path.join(self.tmpdir, "missing_dir", "q.json")
+        xdg = os.path.join(self.tmpdir, "xdg")
+        with patch.dict(
+            os.environ,
+            {"MAIL_ASSISTANT_SCHEDULE_PATH": override, "XDG_CONFIG_HOME": xdg},
+        ):
+            path = _queue_path()
+        self.assertEqual(str(path), override)
+        self.assertFalse(os.path.exists(os.path.dirname(override)))
+        self.assertFalse(os.path.exists(xdg))
+
+    def test_empty_env_override_falls_back_to_xdg(self):
+        xdg = os.path.join(self.tmpdir, "xdg")
+        with patch.dict(os.environ, {"MAIL_ASSISTANT_SCHEDULE_PATH": "", "XDG_CONFIG_HOME": xdg}):
+            path = _queue_path()
+        self.assertEqual(str(path), os.path.join(xdg, "mail", "scheduled_sends.json"))
+        self.assertTrue(os.path.isdir(os.path.join(xdg, "mail")))
+
+
+class EnqueueAppendTests(_ScheduleQueuePathTestBase):
+    """enqueue() appends to an existing queue rather than replacing it."""
+
+    def test_enqueue_keeps_existing_items(self):
+        first = ScheduledItem(provider="gmail", profile="a", due_at=10, raw_b64="x")
+        second = ScheduledItem(provider="gmail", profile="b", due_at=20, raw_b64="y")
+        enqueue(first)
+        enqueue(second)
+        queue = _load_queue()
+        self.assertEqual([it["profile"] for it in queue], ["a", "b"])
+
+
+class PopDueFilterEdgeTests(_ScheduleQueuePathTestBase):
+    """pop_due() profile filter, zero limit and missing due_at edges."""
+
+    NOW = 1700000000
+
+    def _item(self, profile, due_at):
+        return {"provider": "gmail", "profile": profile, "due_at": due_at, "raw_b64": profile}
+
+    def test_other_profile_items_stay_queued(self):
+        _save_queue([self._item("a", self.NOW - 5), self._item("b", self.NOW - 5)])
+        due = pop_due(now_ts=self.NOW, profile="a")
+        self.assertEqual([it["profile"] for it in due], ["a"])
+        self.assertEqual([it["profile"] for it in _load_queue()], ["b"])
+
+    def test_zero_limit_pops_nothing_and_keeps_due_items(self):
+        _save_queue([self._item("a", self.NOW - 5), self._item("a", self.NOW - 1)])
+        self.assertEqual(pop_due(now_ts=self.NOW, limit=0), [])
+        self.assertEqual(len(_load_queue()), 2)
+        self.assertEqual(len(pop_due(now_ts=self.NOW, limit=None)), 2)
+
+    def test_item_due_exactly_now_is_popped_and_one_second_later_is_not(self):
+        _save_queue([self._item("a", self.NOW), self._item("b", self.NOW + 1)])
+        due = pop_due(now_ts=self.NOW)
+        self.assertEqual([it["profile"] for it in due], ["a"])
+        self.assertEqual([it["profile"] for it in _load_queue()], ["b"])
+
+
 class ParseSendAtTests(unittest.TestCase):
     """Exercise parse_send_at() - all four datetime formats (lines 81-97)."""
 
