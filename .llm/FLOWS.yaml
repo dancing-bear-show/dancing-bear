@@ -120,6 +120,33 @@ curated:
       desc: Summarize a message by query
       cmd: ./bin/mail messages summarize --query "from:sender@example.com" --latest
 
+  whatsapp:
+    - id: whatsapp_threads
+      desc: List local chats (read-only; names feed --chat)
+      cmd: ./bin/whatsapp threads --limit 20 --format table
+
+    - id: whatsapp_export_chat
+      desc: "Export a chat window: plan, then write (create-only; --overwrite to replace)"
+      steps:
+        - ./bin/whatsapp threads --limit 20 --format table
+        - ./bin/whatsapp export --chat Family --since 7d --format md --dry-run
+        - ./bin/whatsapp export --chat Family --since 7d --format md
+
+    - id: whatsapp_attachments_extract
+      desc: "Copy a chat's media out: list → plan → --apply (copy-only; never moves or deletes)"
+      steps:
+        - ./bin/whatsapp attachments --chat Family --since 7d --format table
+        - ./bin/whatsapp attachments --chat Family --since 7d --extract-to DIR
+        - ./bin/whatsapp attachments --chat Family --since 7d --extract-to DIR --apply
+
+    - id: whatsapp_summarize_chat
+      desc: "Summarize a chat via local Ollama worker job (--no-llm: stats only, no network)"
+      steps:
+        - ./bin/whatsapp summarize --chat Family --since 7d --no-llm
+        - ./bin/whatsapp summarize --chat Family --since 7d --dry-run
+        - ./bin/whatsapp summarize --chat Family --since 7d
+        - ./bin/worker show JOB_ID
+
   calendar:
     - id: email_to_calendar_recurring
       desc: Email/WhatsApp → recurring calendar event (search → extract → verify → add)
