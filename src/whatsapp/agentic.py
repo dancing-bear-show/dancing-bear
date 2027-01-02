@@ -42,14 +42,49 @@ def _cli_tree() -> str:
 
 
 def _flow_map() -> str:
-    if not _cli_path_exists(_get_parser(), ["search"]):
-        return ""
-    return "\n".join(
-        [
-            "- Local search",
-            "  - Search ChatStorage: ./bin/whatsapp search --contains school --limit 20",
-        ]
-    )
+    parser = _get_parser()
+    sections = [
+        (
+            "search",
+            [
+                "- Local search",
+                "  - Search ChatStorage: ./bin/whatsapp search --contains school --limit 20",
+            ],
+        ),
+        (
+            "threads",
+            [
+                "- Chats",
+                "  - List chats: ./bin/whatsapp threads --limit 20",
+            ],
+        ),
+        (
+            "export",
+            [
+                "- Export",
+                "  - Plan export (writes nothing): ./bin/whatsapp export --chat Family --since 7d --dry-run",
+            ],
+        ),
+        (
+            "attachments",
+            [
+                "- Attachments",
+                "  - List media: ./bin/whatsapp attachments --chat Family --since 7d",
+                "  - Plan copy (writes nothing): ./bin/whatsapp attachments --chat Family --since 7d --extract-to DIR",
+                "  - Output with --extract-to: json/yaml one {attachments, extraction} mapping; csv extraction only",
+            ],
+        ),
+        (
+            "summarize",
+            [
+                "- Summarize",
+                "  - Stats only: ./bin/whatsapp summarize --chat Family --since 7d --no-llm",
+                "  - Plan job: ./bin/whatsapp summarize --chat Family --since 7d --dry-run",
+            ],
+        ),
+    ]
+    lines = [line for path, block in sections if _cli_path_exists(parser, [path]) for line in block]
+    return "\n".join(lines)
 
 
 def build_agentic_capsule() -> str:
@@ -57,6 +92,10 @@ def build_agentic_capsule() -> str:
         "help: ./bin/whatsapp --help",
         "search text: ./bin/whatsapp search --contains school --limit 20",
         "search contact: ./bin/whatsapp search --contact 'Teacher' --since-days 30",
+        "list chats: ./bin/whatsapp threads --limit 20",
+        "export chat: ./bin/whatsapp export --chat Family --since 7d --dry-run",
+        "list attachments: ./bin/whatsapp attachments --chat Family --since 7d",
+        "summarize chat: ./bin/whatsapp summarize --chat Family --since 7d --no-llm",
     ]
     return _build_capsule(
         META.app_id,
@@ -68,7 +107,14 @@ def build_agentic_capsule() -> str:
 
 def build_domain_map() -> str:
     return _core_build_domain_map(
-        "Top-Level\n- whatsapp/search.py — ChatStorage search helpers",
+        "Top-Level\n"
+        "- whatsapp/search.py — ChatStorage search helpers, read-only opener\n"
+        "- whatsapp/timewindow.py — UTC --since/--until parsing\n"
+        "- whatsapp/common.py — shared SENDER_ME/SENDER_THEM, utc_iso\n"
+        "- whatsapp/threads.py — chat listing, resolution, transcript loading\n"
+        "- whatsapp/export.py — chat export (md/json/csv)\n"
+        "- whatsapp/attachments.py — media listing and copy-only extraction\n"
+        "- whatsapp/summarize.py — chat stats and summary job",
         _cli_tree(),
         _flow_map(),
     )

@@ -9,7 +9,6 @@ from unittest.mock import patch
 
 from mail.messages_cli.commands_attachments import (
     AttachmentInfo,
-    _sanitize_filename,
     list_message_attachments,
     run_messages_download_attachment,
     run_messages_list_attachments,
@@ -188,35 +187,6 @@ class TestListMessageAttachments(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0].filename, "nested.zip")
         self.assertEqual(result[0].attachment_id, "ATT_NESTED")
-
-
-class TestSanitizeFilename(unittest.TestCase):
-    def test_strips_unix_path_separators(self):
-        self.assertEqual(_sanitize_filename("some/path/file.pdf"), "file.pdf")
-
-    def test_strips_windows_path_separators(self):
-        self.assertEqual(_sanitize_filename("some\\path\\file.pdf"), "file.pdf")
-
-    def test_passthrough_plain_filename(self):
-        self.assertEqual(_sanitize_filename("report.pdf"), "report.pdf")
-
-    def test_path_traversal_attempt(self):
-        self.assertEqual(_sanitize_filename("../../etc/passwd"), "passwd")
-
-    def test_dotdot_falls_back_to_placeholder(self):
-        self.assertEqual(_sanitize_filename(".."), "attachment")
-
-    def test_single_dot_falls_back_to_placeholder(self):
-        self.assertEqual(_sanitize_filename("."), "attachment")
-
-    def test_empty_falls_back_to_placeholder(self):
-        self.assertEqual(_sanitize_filename(""), "attachment")
-
-    def test_trailing_separator_falls_back_to_placeholder(self):
-        self.assertEqual(_sanitize_filename("foo/"), "attachment")
-
-    def test_whitespace_only_falls_back_to_placeholder(self):
-        self.assertEqual(_sanitize_filename("   "), "attachment")
 
 
 class TestRunMessagesListAttachments(unittest.TestCase):

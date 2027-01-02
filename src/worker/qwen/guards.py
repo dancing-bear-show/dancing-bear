@@ -186,19 +186,21 @@ class MemoryCheck:
     available_bytes: int | None
 
 
-def _assess_memory(host: str, model: str) -> MemoryCheck:
+def _assess_memory(host: str, model: str, model_resident_gb: float | None = None) -> MemoryCheck:
     """Apply the memory precheck for model on host. Fails open on no reading.
 
     A cold load needs model_resident_gb + memory_margin_gb. Only when that
     is not met is Ollama asked whether model is already loaded; if it is,
     the generation allocates no new model memory and only the margin is
     required. An unanswered /api/ps keeps the full requirement.
+    ``model_resident_gb`` overrides the default model's estimate.
     """
     available = _available_memory_bytes()
     if available is None:
         _log.warning("qwen: memory reading unavailable; proceeding without a memory guard")
         return MemoryCheck(None, "unguarded", None, None)
-    full_gb = contract.THRESHOLDS.model_resident_gb + contract.THRESHOLDS.memory_margin_gb
+    resident_gb = model_resident_gb or contract.THRESHOLDS.model_resident_gb
+    full_gb = resident_gb + contract.THRESHOLDS.memory_margin_gb
     if available >= full_gb * _GIB:
         return MemoryCheck(None, "model_resident+margin", full_gb, available)
     margin_gb = contract.THRESHOLDS.memory_margin_gb
@@ -207,9 +209,11 @@ def _assess_memory(host: str, model: str) -> MemoryCheck:
     return MemoryCheck("deferred-low-memory", "model_resident+margin", full_gb, available)
 
 
-def _check_memory_guard(host: str, model: str) -> str | None:
+def _check_memory_guard(
+    host: str, model: str, model_resident_gb: float | None = None
+) -> str | None:
     """Return "deferred-low-memory" if insufficient, else None. Fails open."""
-    return _assess_memory(host, model).verdict
+    return _assess_memory(host, model, model_resident_gb).verdict
 
 
 def _check_disk_guard() -> str | None:

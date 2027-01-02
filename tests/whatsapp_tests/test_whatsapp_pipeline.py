@@ -2,13 +2,27 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import io
 import unittest
 from unittest.mock import patch
 
-from core.cli_output import OutputFormat
+from core.cli_output import OutputConfig, OutputFormat, OutputWriter
+from whatsapp.attachments import (
+    AttachmentRow,
+    AttachmentsOutcome,
+    AttachmentsRequest,
+    ExtractRow,
+)
+from whatsapp.export import ExportResult
 from whatsapp.pipeline import (
+    ExportChatProducer,
+    ListAttachmentsProducer,
+    ListAttachmentsRequest,
+    ListAttachmentsResult,
+    ListThreadsProducer,
+    ListThreadsResult,
     SearchProcessor,
     SearchProducer,
     SearchRequest,
@@ -16,6 +30,8 @@ from whatsapp.pipeline import (
     SearchResult,
 )
 from whatsapp.search import MessageRow
+from whatsapp.threads import ThreadRow
+from whatsapp.timewindow import parse_time_window
 
 
 class TestSearchRequest(unittest.TestCase):
@@ -248,6 +264,77 @@ class TestSearchQueryRemoved(unittest.TestCase):
         req = SearchRequest()
         self.assertIsInstance(req, SearchRequest)
         self.assertEqual(req.output_format, OutputFormat.TEXT)
+
+
+class TestFrozenRequests(unittest.TestCase):
+    def test_assigning_a_field_raises(self):
+        request = ListAttachmentsRequest(
+            AttachmentsRequest(chat="x", window=parse_time_window(None, None))
+        )
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            setattr(request, "output_format", "csv")  # noqa: B010 - direct assignment to a frozen field is a mypy error; the runtime FrozenInstanceError is under test
+        self.assertEqual(request.output_format, OutputFormat.JSON)
+
+
+class TestProducersUseInjectedWriter(unittest.TestCase):
+    """Fails if a producer writes to process stdout/stderr instead of its OutputWriter."""
+
+    def setUp(self) -> None:
+        self.buf = io.StringIO()
+
+    def writer(self, *, quiet: bool = False) -> OutputWriter:
+        return OutputWriter(OutputConfig(file=self.buf, quiet=quiet))
+
+    def produce(self, producer, payload) -> str:
+        with (
+            patch("sys.stdout", new=io.StringIO()) as out,
+            patch("sys.stderr", new=io.StringIO()) as err,
+        ):
+            producer._produce_success(payload, None)
+        self.assertEqual(out.getvalue(), "")
+        self.assertEqual(err.getvalue(), "")
+        return self.buf.getvalue()
+
+    def test_threads_rows_go_to_writer(self):
+        rows = [ThreadRow(chat_id=1, name="Alice", messages=2, last_activity="2024-01-01")]
+        result = ListThreadsResult(rows=rows, output_format="json")
+        self.assertIn("Alice", self.produce(ListThreadsProducer(self.writer()), result))
+
+    def test_quiet_writer_suppresses_threads_output(self):
+        rows = [ThreadRow(chat_id=1, name="Alice", messages=2, last_activity="")]
+        result = ListThreadsResult(rows=rows, output_format="json")
+        self.assertEqual(self.produce(ListThreadsProducer(self.writer(quiet=True)), result), "")
+
+    def test_export_result_and_cap_warning_go_to_writer(self):
+        result = ExportResult("/x.md", 1, "Alice", "md", 5, True, True, 10)
+        text = self.produce(ExportChatProducer(self.writer()), result)
+        self.assertIn('"chat_id": 1', text)
+        self.assertIn("export truncated", text)
+
+    def test_attachments_listing_note_and_warning_go_to_writer(self):
+        row = AttachmentRow(1, "2024-01-01T00:00:00Z", "me", "/abs/x.jpg", "absolute-path", None)
+        outcome = AttachmentsOutcome(rows=(row,), extraction=(), applied=False, truncated=True)
+        result = ListAttachmentsResult(outcome=outcome, output_format="json")
+        text = self.produce(ListAttachmentsProducer(self.writer()), result)
+        self.assertIn("attachments truncated at 1 rows", text)
+        self.assertIn("every media path is absolute", text)
+        self.assertIn("Nothing to extract.", text)
+        self.assertIn('"attachments"', text)
+
+    def test_complete_listing_has_no_cap_warning(self):
+        row = AttachmentRow(1, "2024-01-01T00:00:00Z", "me", "Media/a.jpg", "present", 3)
+        outcome = AttachmentsOutcome(rows=(row,), extraction=None, applied=False)
+        result = ListAttachmentsResult(outcome=outcome, output_format="json")
+        self.assertNotIn("truncated", self.produce(ListAttachmentsProducer(self.writer()), result))
+
+    def test_attachments_csv_neutralizes_formula_cells(self):
+        row = AttachmentRow(1, "2024-01-01T00:00:00Z", "=evil", "Media/a.jpg", "present", 3)
+        extract = ExtractRow(1, "=src", "d", "planned")
+        outcome = AttachmentsOutcome(rows=(row,), extraction=(extract,), applied=False)
+        result = ListAttachmentsResult(outcome=outcome, output_format="csv")
+        text = self.produce(ListAttachmentsProducer(self.writer()), result)
+        self.assertIn("'=src", text)
+        self.assertNotIn(",=src", text)
 
 
 if __name__ == "__main__":

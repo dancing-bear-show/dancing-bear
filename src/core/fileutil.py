@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
+import secrets
 import stat
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from core.cli_errors import CLIError, ExitCode
 from core.pathguard import require_path
 
 _HASH_CHUNK = 1 << 16
+_COPY_CHUNK = 1 << 20
 
 __all__ = [
     "atomic_copy",
@@ -24,11 +27,16 @@ __all__ = [
     "atomic_write_text",
     "SymlinkDestinationError",
     "file_sha256",
+    "NoClobberRaceLost",
     "find_rotated_files",
     "iter_jsonl_file",
     "iter_rotated_jsonl",
     "load_json_object",
     "load_json_or_exit",
+    "links_unsupported",
+    "publish_once",
+    "publish_temp",
+    "safe_basename",
     "safe_load_json",
     "write_once",
 ]
@@ -158,9 +166,168 @@ def write_once(path: str | Path, data: str | bytes) -> None:
         data = data.encode("utf-8")
     fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        os.write(fd, data)
+        view = memoryview(data)
+        while view:
+            # os.write may write fewer bytes than asked; loop so the file is never truncated
+            view = view[os.write(fd, view) :]
     finally:
         os.close(fd)
+
+
+def _source_chunks(source: str | bytes | BinaryIO) -> Iterator[bytes]:
+    if isinstance(source, str):
+        yield source.encode("utf-8")
+    elif isinstance(source, bytes):
+        yield source
+    else:
+        while chunk := source.read(_COPY_CHUNK):
+            yield chunk
+
+
+# errno values link(2) returns when the filesystem cannot hard-link at all.
+# Only these select the check-then-replace fallback of publish_temp; any other
+# link failure (EIO, EACCES, ENOSPC, EMLINK, ...) re-raises, because treating
+# a transient or permission error as "no links" would give up the atomic
+# no-clobber publish on a filesystem that supports it.
+# - EPERM: Linux's "filesystem does not support hard links" (vfat/exFAT, some
+#   FUSE/SMB mounts). link(2) reports a denied directory write as EACCES, not
+#   EPERM; if another EPERM cause (directory source, immutable file,
+#   protected_hardlinks) ever arose, the fallback is still safe: it only
+#   renames our own just-written temp file.
+# - ENOTSUP / EOPNOTSUPP: macOS and FUSE "operation not supported" (the two
+#   are distinct values on macOS, equal on Linux).
+# - ENOSYS: a FUSE filesystem that does not implement link at all.
+# - EXDEV: cross-device; cannot happen for a same-directory temp, but it is a
+#   "no link possible here" condition, not a transient one.
+_LINK_UNSUPPORTED_ERRNOS: frozenset[int] = frozenset(
+    {errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS, errno.EXDEV}
+)
+
+
+def links_unsupported(exc: OSError) -> bool:
+    """True if ``exc`` from ``os.link`` means hard links are unavailable here."""
+    return exc.errno in _LINK_UNSUPPORTED_ERRNOS
+
+
+class NoClobberRaceLost(Exception):
+    """The no-hardlink fallback of ``publish_temp`` cannot rule out an overwrite.
+
+    Without hard links no single syscall both refuses to replace an existing
+    destination and never exposes a partly written one. The fallback therefore
+    checks the destination, renames the finished temp file over it, and re-reads
+    the result; this is raised when the re-read does not match what was just
+    written, meaning a rival landed a write in the gap. The caller must not
+    assume it published.
+    """
+
+
+def _lexists(path: str, dir_fd: int | None) -> bool:
+    try:
+        os.lstat(path, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _holds(path: str, dir_fd: int | None, size: int, digest: bytes) -> bool:
+    """True if the regular file at ``path`` has exactly ``size`` bytes hashing to ``digest``."""
+    try:
+        # O_NONBLOCK: a FIFO swapped in by a rival must not hang the open.
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    except OSError:
+        return False
+    try:
+        regular = stat.S_ISREG(os.fstat(fd).st_mode)
+    except OSError:
+        regular = False
+    if not regular:
+        os.close(fd)
+        return False
+    hasher = hashlib.sha256()
+    total = 0
+    with os.fdopen(fd, "rb") as fh:
+        while chunk := fh.read(_HASH_CHUNK):
+            hasher.update(chunk)
+            total += len(chunk)
+    return total == size and hasher.digest() == digest
+
+
+def publish_temp(
+    tmp: str, target: str, *, size: int, digest: bytes, dir_fd: int | None = None
+) -> None:
+    """Publish the finished temp file ``tmp`` as ``target`` without replacing anything.
+
+    Hard-links ``tmp`` into place: the link fails with FileExistsError when
+    ``target`` exists, including as a symlink. On a filesystem that cannot
+    hard-link (``links_unsupported``) it checks that ``target`` is absent,
+    renames ``tmp`` over it, and re-reads it against ``size`` and the SHA-256
+    ``digest`` of the bytes written. ``NoClobberRaceLost`` means a rival wrote
+    ``target`` after the rename; one that created it between the last check and
+    the rename is silently overwritten and not detected. The window is narrow
+    but cannot be closed without a no-replace rename. After a link, ``tmp`` remains as a second name; the caller removes it.
+    With ``dir_fd``, both names are relative to that open directory.
+    """
+    try:
+        os.link(tmp, target, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        return
+    except OSError as exc:
+        if not links_unsupported(exc):
+            raise
+    for _ in range(2):  # the second look narrows the window before the rename
+        if _lexists(target, dir_fd):
+            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), target)
+    os.replace(tmp, target, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    if not _holds(target, dir_fd, size, digest):
+        raise NoClobberRaceLost(target)
+
+
+def publish_once(
+    path: str | Path, source: str | bytes | BinaryIO, *, dir_fd: int | None = None
+) -> None:
+    """Create ``path`` (0600) holding ``source``, complete or not at all; never replace.
+
+    The content goes to a private temp file beside ``path`` (a stream is read in
+    bounded chunks), which is then published by ``publish_temp``: a hard link that
+    fails with FileExistsError when ``path`` exists (including as a symlink), or,
+    where the filesystem cannot hard-link (exFAT/FAT, some SMB mounts), a checked
+    rename. Another writer's file is never knowingly overwritten and a failure
+    never leaves a partial file at ``path``; ``NoClobberRaceLost`` reports a rival
+    that won the narrow no-hardlink window. Only the temp file this call created
+    is removed on failure; a process killed mid-copy leaves ``.publish-*.partial``
+    behind. With ``dir_fd``, ``path`` is a bare name inside that already-open
+    directory.
+    """
+    target = os.fspath(path)
+    tmp = os.path.join(os.path.dirname(target), f".publish-{secrets.token_hex(8)}.partial")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+    hasher = hashlib.sha256()
+    size = 0
+    try:
+        try:
+            for chunk in _source_chunks(source):
+                hasher.update(chunk)
+                size += len(chunk)
+                view = memoryview(chunk)
+                while view:
+                    view = view[os.write(fd, view) :]
+        finally:
+            os.close(fd)
+        publish_temp(tmp, target, size=size, digest=hasher.digest(), dir_fd=dir_fd)
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp, dir_fd=dir_fd)
+
+
+def safe_basename(name: str, fallback: str = "attachment") -> str:
+    """Return a safe basename, stripping path separators to prevent path traversal.
+
+    Degenerate results ("", ".", "..") resolve to a directory rather than a file,
+    so they fall back to ``fallback``.
+    """
+    base = os.path.basename(name.replace("\\", "/")).strip()
+    if base in ("", ".", ".."):
+        return fallback
+    return base
 
 
 def safe_load_json(

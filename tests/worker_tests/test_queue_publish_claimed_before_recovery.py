@@ -40,7 +40,11 @@ _real_link = os.link
 
 
 def _link_without_hardlinks_for_staged(
-    src: str | os.PathLike[str], dst: str | os.PathLike[str]
+    src: str | os.PathLike[str],
+    dst: str | os.PathLike[str],
+    *,
+    src_dir_fd: int | None = None,
+    dst_dir_fd: int | None = None,
 ) -> None:
     """``os.link`` that reports "no hard links" for the staged file only.
 
@@ -48,7 +52,7 @@ def _link_without_hardlinks_for_staged(
     """
     if str(src).endswith(qp._REQUEUE_STAGING_SUFFIX):
         raise OSError(errno.EPERM, "hard links unsupported")
-    _real_link(src, dst)
+    _real_link(src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
 
 
 def _no_unlink(self: Path, missing_ok: bool = False) -> None:

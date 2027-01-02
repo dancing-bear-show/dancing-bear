@@ -92,10 +92,9 @@ class TestFamiliarExtendedBuilder(unittest.TestCase):
         self.assertIsInstance(result, str)
 
     def test_returns_fallback(self):
-        from whatsapp.meta import META
-
         result = llm_cli.CONFIG.familiar_extended()
-        self.assertEqual(result, META.familiar_extended_fallback)
+        for command in ("search", "threads", "export", "attachments", "summarize"):
+            self.assertIn(f"./bin/whatsapp {command} ", result)
 
 
 class TestPoliciesBuilder(unittest.TestCase):

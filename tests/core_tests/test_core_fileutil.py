@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ from pathlib import Path
 
 from core.cli_errors import CLIError
 from core.fileutil import (
+    NoClobberRaceLost,
     SymlinkDestinationError,
     atomic_copy,
     atomic_write_bytes,
@@ -20,6 +22,8 @@ from core.fileutil import (
     file_sha256,
     load_json_object,
     load_json_or_exit,
+    publish_once,
+    safe_basename,
     safe_load_json,
     write_once,
 )
@@ -186,6 +190,246 @@ class TestWriteOnce(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 write_once(p, "second")
             self.assertEqual(p.read_bytes(), b"first")
+
+    def test_short_os_write_still_produces_full_file(self) -> None:
+        real_write = os.write
+        calls: list[int] = []
+
+        def short_write(fd: int, data) -> int:
+            calls.append(len(data))
+            return real_write(fd, bytes(data[:3]))  # write at most 3 bytes per call
+
+        payload = b"0123456789"
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "big.bin"
+            with unittest.mock.patch("core.fileutil.os.write", side_effect=short_write):
+                write_once(p, payload)
+            self.assertEqual(p.read_bytes(), payload)
+        # 10 bytes at 3 per call -> 4 calls; a single-write implementation would make 1
+        self.assertEqual(len(calls), 4)
+
+    def test_file_mode_is_owner_only(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "mode.txt"
+            write_once(p, "x")
+            self.assertEqual(p.stat().st_mode & 0o777, 0o600)
+
+
+class TestPublishOnce(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name).resolve()
+
+    def names(self) -> list[str]:
+        return sorted(q.name for q in self.dir.iterdir())
+
+    def test_writes_text_bytes_and_stream_with_mode_0600(self) -> None:
+        old = os.umask(0o022)
+        try:
+            publish_once(self.dir / "t", "text")
+            publish_once(self.dir / "b", b"\x00\x01")
+            with open(self.dir / "t", "rb") as src:
+                publish_once(self.dir / "s", src)
+        finally:
+            os.umask(old)
+        self.assertEqual((self.dir / "t").read_text(), "text")
+        self.assertEqual((self.dir / "b").read_bytes(), b"\x00\x01")
+        self.assertEqual((self.dir / "s").read_bytes(), b"text")
+        self.assertEqual((self.dir / "s").stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.names(), ["b", "s", "t"])
+
+    def test_existing_file_is_never_replaced_and_no_temp_is_left(self) -> None:
+        (self.dir / "f").write_text("first")
+        with self.assertRaises(FileExistsError):
+            publish_once(self.dir / "f", "second")
+        self.assertEqual((self.dir / "f").read_text(), "first")
+        self.assertEqual(self.names(), ["f"])
+
+    def test_existing_symlink_destination_is_not_followed(self) -> None:
+        victim = self.dir / "victim"
+        victim.write_text("precious")
+        os.symlink(victim, self.dir / "link")
+        with self.assertRaises(FileExistsError):
+            publish_once(self.dir / "link", "x")
+        self.assertEqual(victim.read_text(), "precious")
+
+    def test_write_failure_leaves_no_partial_file(self) -> None:
+        with unittest.mock.patch("core.fileutil.os.write", side_effect=OSError(28, "full")):
+            with self.assertRaises(OSError):
+                publish_once(self.dir / "f", "data")
+        self.assertEqual(self.names(), [])
+
+    def test_stream_is_read_in_bounded_chunks(self) -> None:
+        src = self.dir / "src"
+        src.write_bytes(b"q" * 2500)
+        with unittest.mock.patch("core.fileutil._COPY_CHUNK", 1000):
+            with open(src, "rb") as handle:
+                publish_once(self.dir / "dst", handle)
+        self.assertEqual((self.dir / "dst").read_bytes(), b"q" * 2500)
+
+    def test_dir_fd_publishes_inside_the_pinned_directory(self) -> None:
+        fd = os.open(self.dir, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            publish_once("pinned", "data", dir_fd=fd)
+            with self.assertRaises(FileExistsError):
+                publish_once("pinned", "again", dir_fd=fd)
+        finally:
+            os.close(fd)
+        self.assertEqual((self.dir / "pinned").read_text(), "data")
+        self.assertEqual(self.names(), ["pinned"])
+
+
+class TestPublishOnceWithoutHardLinks(unittest.TestCase):
+    """publish_once on a filesystem whose link(2) fails (exFAT/FAT, some SMB mounts)."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name).resolve()
+
+    def names(self) -> list[str]:
+        return sorted(q.name for q in self.dir.iterdir())
+
+    def _no_links(self, code: int = errno.EPERM):
+        return unittest.mock.patch("core.fileutil.os.link", side_effect=OSError(code, "no links"))
+
+    def test_creates_file_via_rename_for_each_unsupported_errno(self) -> None:
+        # ENOTSUP == EOPNOTSUPP on Linux; dedupe so each target name is fresh.
+        codes = (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS, errno.EXDEV)
+        for code in dict.fromkeys(codes):
+            with self.subTest(errno=errno.errorcode[code]):
+                target = self.dir / f"f{code}"
+                with self._no_links(code):
+                    publish_once(target, "data")
+                self.assertEqual(target.read_text(), "data")
+                self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        self.assertFalse([n for n in self.names() if n.startswith(".publish-")])
+
+    def test_dir_fd_and_stream_work_without_links(self) -> None:
+        src = self.dir / "src"
+        src.write_bytes(b"z" * 2500)
+        fd = os.open(self.dir, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            with self._no_links(), unittest.mock.patch("core.fileutil._COPY_CHUNK", 1000):
+                with open(src, "rb") as handle:
+                    publish_once("pinned", handle, dir_fd=fd)
+        finally:
+            os.close(fd)
+        self.assertEqual((self.dir / "pinned").read_bytes(), b"z" * 2500)
+
+    def test_existing_file_is_refused_not_replaced(self) -> None:
+        (self.dir / "f").write_text("first")
+        with self._no_links(), self.assertRaises(FileExistsError):
+            publish_once(self.dir / "f", "second")
+        self.assertEqual((self.dir / "f").read_text(), "first")
+        self.assertEqual(self.names(), ["f"])
+
+    def test_existing_symlink_is_refused_even_when_dangling(self) -> None:
+        os.symlink(self.dir / "nowhere", self.dir / "link")
+        with self._no_links(), self.assertRaises(FileExistsError):
+            publish_once(self.dir / "link", "x")
+        self.assertFalse((self.dir / "nowhere").exists())
+        self.assertEqual(self.names(), ["link"])
+
+    def test_other_link_errors_still_raise_and_leave_nothing(self) -> None:
+        for code in (errno.EIO, errno.EACCES, errno.ENOSPC):
+            with self.subTest(errno=errno.errorcode[code]):
+                with self._no_links(code), self.assertRaises(OSError) as ctx:
+                    publish_once(self.dir / "f", "data")
+                self.assertEqual(ctx.exception.errno, code)
+        self.assertEqual(self.names(), [])
+
+    def test_rival_landing_after_the_rename_is_reported(self) -> None:
+        real_replace = os.replace
+
+        def rival_after(
+            src: str, dst: str, *, src_dir_fd: int | None, dst_dir_fd: int | None
+        ) -> None:
+            real_replace(src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+            Path(dst).write_text("rival")
+
+        with (
+            self._no_links(),
+            unittest.mock.patch("core.fileutil.os.replace", rival_after),
+            self.assertRaises(NoClobberRaceLost),
+        ):
+            publish_once(self.dir / "f", "mine")
+        self.assertEqual(self.names(), ["f"])
+
+    def test_fifo_swapped_in_after_the_rename_is_reported_not_hung(self) -> None:
+        real_replace = os.replace
+
+        def fifo_after(
+            src: str, dst: str, *, src_dir_fd: int | None, dst_dir_fd: int | None
+        ) -> None:
+            real_replace(src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+            os.unlink(dst)
+            os.mkfifo(dst)
+
+        real_open, real_close = os.open, os.close
+        opened: list[tuple[int, int]] = []
+        closed: list[int] = []
+
+        def spy_open(path: str, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
+            fd = real_open(path, flags, mode, dir_fd=dir_fd)
+            if flags & os.O_NONBLOCK:
+                # fd numbers are reused: only closes after this open count.
+                opened.append((fd, len(closed)))
+            return fd
+
+        def spy_close(fd: int) -> None:
+            closed.append(fd)
+            real_close(fd)
+
+        with (
+            self._no_links(),
+            unittest.mock.patch("core.fileutil.os.replace", fifo_after),
+            unittest.mock.patch("core.fileutil.os.open", spy_open),
+            unittest.mock.patch("core.fileutil.os.close", spy_close),
+            self.assertRaises(NoClobberRaceLost),
+        ):
+            publish_once(self.dir / "f", "mine")
+        self.assertEqual(self.names(), ["f"])
+        self.assertEqual(len(opened), 1)
+        fifo_fd, closes_before = opened[0]
+        self.assertIn(fifo_fd, closed[closes_before:])
+
+
+class TestSafeBasename(unittest.TestCase):
+    def test_strips_unix_path_separators(self) -> None:
+        self.assertEqual(safe_basename("some/path/file.pdf"), "file.pdf")
+
+    def test_strips_windows_path_separators(self) -> None:
+        self.assertEqual(safe_basename("some\\path\\file.pdf"), "file.pdf")
+
+    def test_passthrough_plain_filename(self) -> None:
+        self.assertEqual(safe_basename("report.pdf"), "report.pdf")
+
+    def test_path_traversal_attempt(self) -> None:
+        self.assertEqual(safe_basename("../../etc/passwd"), "passwd")
+
+    def test_dotdot_falls_back_to_placeholder(self) -> None:
+        self.assertEqual(safe_basename(".."), "attachment")
+
+    def test_single_dot_falls_back_to_placeholder(self) -> None:
+        self.assertEqual(safe_basename("."), "attachment")
+
+    def test_empty_falls_back_to_placeholder(self) -> None:
+        self.assertEqual(safe_basename(""), "attachment")
+
+    def test_trailing_separator_falls_back_to_placeholder(self) -> None:
+        self.assertEqual(safe_basename("foo/"), "attachment")
+
+    def test_whitespace_only_falls_back_to_placeholder(self) -> None:
+        self.assertEqual(safe_basename("   "), "attachment")
+
+    def test_custom_fallback_used_for_degenerate_names(self) -> None:
+        self.assertEqual(safe_basename("..", fallback="attachment-7"), "attachment-7")
+        self.assertEqual(safe_basename("dir/", fallback="x"), "x")
+
+    def test_custom_fallback_ignored_for_valid_name(self) -> None:
+        self.assertEqual(safe_basename("a/b.txt", fallback="x"), "b.txt")
 
 
 class TestSafeLoadJson(unittest.TestCase):

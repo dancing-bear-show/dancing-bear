@@ -11,12 +11,15 @@ Notes
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from core.cli_errors import NotFoundError
@@ -56,10 +59,39 @@ class MessageQuery:
     limit: int = 50
 
 
-def _connect_ro(path: str) -> sqlite3.Connection:
-    # Use URI mode for read-only
-    uri = f"file:{path}?mode=ro"
-    return sqlite3.connect(uri, uri=True)
+def resolve_db_path(db_path: str | None = None) -> str:
+    """Expand ``db_path`` (default: the system ChatStorage path) and require it to exist."""
+    path = os.path.expanduser(db_path or default_db_path())
+    if not os.path.exists(path):
+        raise NotFoundError(f"WhatsApp ChatStorage not found: {path}")
+    return path
+
+
+@contextlib.contextmanager
+def open_readonly(path: str) -> Iterator[sqlite3.Connection]:
+    """Open the database read-only (``mode=ro`` URI) and close it on exit.
+
+    ``Path.as_uri`` percent-encodes the path, so a directory named ``a#b``,
+    ``a?b`` or ``a%41`` is opened as itself rather than parsed as URI syntax.
+    """
+    uri = f"{Path(path).absolute().as_uri()}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def apple_from_datetime(dt: datetime) -> float:
+    """Apple-epoch seconds for ``dt``; a naive datetime is treated as UTC."""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.timestamp() - APPLE_EPOCH_OFFSET
+
+
+def datetime_from_apple(apple_ts: float) -> datetime:
+    """UTC-aware datetime for Apple-epoch seconds."""
+    return datetime.fromtimestamp(apple_ts + APPLE_EPOCH_OFFSET, tz=UTC)
 
 
 def _build_like_clause(column: str, terms: Iterable[str], match_all: bool) -> tuple[str, list[Any]]:
@@ -118,9 +150,7 @@ def search_messages(
         query: Search parameters. Defaults to MessageQuery() (return recent 50 messages).
     """
     q = query or MessageQuery()
-    path = os.path.expanduser(db_path or default_db_path())
-    if not os.path.exists(path):
-        raise NotFoundError(f"WhatsApp ChatStorage not found: {path}")
+    path = resolve_db_path(db_path)
     where, params = _build_where(q.contains or [], q.match_all, q.contact, q.from_me, q.since_days)
     # Safe: where clause from _build_where uses only hardcoded column names
     # and ? placeholders - no user input in SQL string itself
@@ -133,7 +163,7 @@ def search_messages(
         "LIMIT ?"
     )
     rows: list[MessageRow] = []
-    with _connect_ro(path) as conn:
+    with open_readonly(path) as conn:
         cur = conn.cursor()
         query_args = [APPLE_EPOCH_OFFSET, *params, int(q.limit)]
         for ts, partner, fromme, text in cur.execute(sql, query_args):
@@ -220,7 +250,7 @@ def search_media(
         "AND m.ZMESSAGEDATE >= ? ORDER BY m.ZMESSAGEDATE"
     )
     rows: list[MediaRow] = []
-    with _connect_ro(path) as conn:
+    with open_readonly(path) as conn:
         args = [*names, since_unix - APPLE_EPOCH_OFFSET]
         for ts, partner, rel, title in conn.execute(sql, args):
             full = _media_path(root, str(rel))
