@@ -32,8 +32,9 @@ If you find a real problem outside the thread's scope, record it in
 You receive a fix-index item with `id`, `file_id`, `thread_id`, `path`, `line`,
 `author_kind`, the full `comments` chain, and the triage `directive` telling
 you what to do. On a retry (refix-threads), the item may also carry
-`extra_paths`: other files a blocking sweep finding sits in, which are yours to
-edit for that retry. A first-pass fix never has them.
+`extra_paths`: other files a blocking sweep finding sits in, plus the test
+files the item's first pass added, which are yours to edit for that retry. A
+first-pass fix never has them.
 
 `id` is the finding's identity for this run. `file_id` is the filename-safe form
 of it that names your result file. `thread_id` is only its GitHub address, and it
